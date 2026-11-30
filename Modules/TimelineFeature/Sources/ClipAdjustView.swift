@@ -9,7 +9,7 @@ import DesignSystem
 /// 편집은 EditSession 에 live 반영(회전 기존 동작과 동일, 별도 취소 없음).
 ///
 /// 인터랙션:
-/// - 좌우 가장자리에 가까워지면 잠시 정렬되고, 핀치 중 양쪽이 가까우면 캔버스 폭에 맞춘다.
+/// - 캔버스 가장자리에 가까워지면 잠시 정렬되고, 핀치 중 마주 보는 두 변이 가까우면 폭이나 높이를 맞춘다.
 ///   계속 움직여 스냅 범위를 벗어나면 캔버스보다 작게 줄이거나 밖으로 밀어낼 수 있다.
 /// - 드래그/핀치 중에는 3분할 격자를 더 선명하게 표시한다.
 /// - 더블탭 = 기본 프레이밍(센터 크롭) 리셋. 스프링 애니메이션은 이 리셋에만 남는다.
@@ -20,7 +20,7 @@ public struct ClipAdjustView: View {
     @State private var playback = ClipPlaybackController()
     /// 스냅으로 보정한 위치를 다음 제스처 델타에 누적하면 가장자리에서 떠날 수 없다.
     @State private var rawFraming: ClipTransform?
-    @State private var horizontalSnap: HorizontalFramingSnap?
+    @State private var framingSnap: FramingSnap?
 
     public init(store: StoreOf<ClipAdjustFeature>) {
         self.store = store
@@ -33,7 +33,7 @@ public struct ClipAdjustView: View {
     private var rotation: ClipRotation { session.rotation(for: store.clipID) }
     private var committed: ClipTransform { session.transform(for: store.clipID) }
     private var displaySize: CGSize { clip?.displaySize ?? CGSize(width: 9, height: 16) }
-    private var displayedFraming: ClipTransform { horizontalSnap?.transform ?? rawFraming ?? committed }
+    private var displayedFraming: ClipTransform { framingSnap?.transform ?? rawFraming ?? committed }
 
     public var body: some View {
         ClipEditorWorkspace(title: "화면 조정") {
@@ -172,14 +172,16 @@ public struct ClipAdjustView: View {
         raw = raw.sanitized
         rawFraming = raw
 
-        let previousEdge = horizontalSnap?.edge
-        let isScaling = scaleFactor != 1
-        guard isScaling || translation.width != 0 || previousEdge != nil else { return }
+        let previous = framingSnap
         let rect = ClipFraming.resolvedRect(display: displaySize, rotation: rotation, render: viewBox, transform: raw)
-        horizontalSnap = HorizontalFramingSnap.resolve(
-            raw, rect: rect, canvasWidth: viewBox.width, isScaling: isScaling, retaining: previousEdge
+        framingSnap = FramingSnap.resolve(
+            raw, rect: rect, canvas: viewBox,
+            isScaling: scaleFactor != 1, translation: translation, retaining: previous
         )
-        if let edge = horizontalSnap?.edge, edge != previousEdge, previousEdge != .both {
+        let horizontal = framingSnap?.horizontalEdge
+        let vertical = framingSnap?.verticalEdge
+        if (horizontal != nil && horizontal != previous?.horizontalEdge && previous?.horizontalEdge != .both)
+            || (vertical != nil && vertical != previous?.verticalEdge && previous?.verticalEdge != .both) {
             UISelectionFeedbackGenerator().selectionChanged()
         }
     }
@@ -192,7 +194,7 @@ public struct ClipAdjustView: View {
 
     private func clearGesture() {
         rawFraming = nil
-        horizontalSnap = nil
+        framingSnap = nil
     }
 }
 
