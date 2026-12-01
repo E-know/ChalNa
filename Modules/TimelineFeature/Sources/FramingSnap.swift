@@ -2,17 +2,22 @@ import CoreGraphics
 import Models
 
 struct FramingSnap {
-    enum Edge: Equatable {
-        case leading, trailing, both
+    enum Alignment: Equatable {
+        case center, leading, trailing, both
     }
 
-    let horizontalEdge: Edge?
-    let verticalEdge: Edge?
+    let horizontal: Alignment?
+    let vertical: Alignment?
     let transform: ClipTransform
 
     // 화면 포인트 기준. 나갈 때 여유를 더 줘 미세하게 움직여도 스냅이 유지된다.
-    private static let captureDistance: CGFloat = 7
-    private static let releaseDistance: CGFloat = 12
+    private static let captureDistance: CGFloat = 10
+    private static let releaseDistance: CGFloat = 16
+
+    func enteredAlignment(after previous: Self?) -> Bool {
+        (horizontal != nil && horizontal != previous?.horizontal && previous?.horizontal != .both)
+            || (vertical != nil && vertical != previous?.vertical && previous?.vertical != .both)
+    }
 
     static func resolve(
         _ raw: ClipTransform, rect: CGRect, canvas: CGSize,
@@ -20,16 +25,16 @@ struct FramingSnap {
     ) -> Self? {
         let horizontal = Axis(center: rect.midX, length: rect.width, canvasLength: canvas.width)
         let vertical = Axis(center: rect.midY, length: rect.height, canvasLength: canvas.height)
-        let widthFit = horizontal.fitScale(raw.scale, isScaling: isScaling, retaining: previous?.horizontalEdge)
-        let heightFit = vertical.fitScale(raw.scale, isScaling: isScaling, retaining: previous?.verticalEdge)
+        let widthFit = horizontal.fitScale(raw.scale, isScaling: isScaling, retaining: previous?.horizontal)
+        let heightFit = vertical.fitScale(raw.scale, isScaling: isScaling, retaining: previous?.vertical)
 
         // 두 축은 같은 배율을 공유한다. 유지 중인 맞춤을 우선하고, 새로 맞출 때는 배율 변화가 작은 쪽을 고른다.
         let fitWidth: Bool
         switch (widthFit, heightFit) {
         case let (width?, height?):
-            if previous?.horizontalEdge == .both {
+            if previous?.horizontal == .both {
                 fitWidth = true
-            } else if previous?.verticalEdge == .both {
+            } else if previous?.vertical == .both {
                 fitWidth = false
             } else {
                 fitWidth = abs(width - raw.scale) <= abs(height - raw.scale)
@@ -44,18 +49,18 @@ struct FramingSnap {
         let fittingHeight = heightFit.map { abs($0 - scale) <= 4 * scale.ulp } ?? false
         // 한 축을 맞추는 핀치만으로 다른 축의 새 위치 스냅을 발동시키지 않는다.
         let x = horizontal.snap(at: ratio, fitting: fittingWidth,
-                                isMoving: translation.width != 0 || (isScaling && !fittingHeight),
-                                retaining: previous?.horizontalEdge)
+                                translation: translation.width, isScaling: isScaling && !fittingHeight,
+                                retaining: previous?.horizontal)
         let y = vertical.snap(at: ratio, fitting: fittingHeight,
-                              isMoving: translation.height != 0 || (isScaling && !fittingWidth),
-                              retaining: previous?.verticalEdge)
+                              translation: translation.height, isScaling: isScaling && !fittingWidth,
+                              retaining: previous?.vertical)
         guard x != nil || y != nil else { return nil }
 
         let offset = CGPoint(
-            x: fittingWidth ? 0 : raw.offset.x + (x?.offsetDelta ?? 0),
-            y: fittingHeight ? 0 : raw.offset.y + (y?.offsetDelta ?? 0)
+            x: x?.alignment == .center || fittingWidth ? 0 : raw.offset.x + (x?.offsetDelta ?? 0),
+            y: y?.alignment == .center || fittingHeight ? 0 : raw.offset.y + (y?.offsetDelta ?? 0)
         )
-        return Self(horizontalEdge: x?.edge, verticalEdge: y?.edge,
+        return Self(horizontal: x?.alignment, vertical: y?.alignment,
                     transform: ClipTransform(scale: scale, offset: offset))
     }
 
@@ -64,7 +69,7 @@ struct FramingSnap {
         let length: CGFloat
         let canvasLength: CGFloat
 
-        func fitScale(_ scale: CGFloat, isScaling: Bool, retaining edge: Edge?) -> CGFloat? {
+        func fitScale(_ scale: CGFloat, isScaling: Bool, retaining edge: Alignment?) -> CGFloat? {
             guard length > 0, canvasLength > 0, isScaling || edge == .both else { return nil }
             let offsets = edgeOffsets(at: 1)
             let tolerance = edge == .both ? releaseDistance : captureDistance
@@ -75,21 +80,32 @@ struct FramingSnap {
             return abs(fit - 1) <= 4 * CGFloat.ulpOfOne ? 1 : fit
         }
 
-        func snap(at ratio: CGFloat, fitting: Bool, isMoving: Bool, retaining edge: Edge?)
-            -> (edge: Edge, offsetDelta: CGFloat)? {
+        func snap(at ratio: CGFloat, fitting: Bool, translation: CGFloat, isScaling: Bool, retaining previous: Alignment?)
+            -> (alignment: Alignment, offsetDelta: CGFloat)? {
             guard length > 0, canvasLength > 0 else { return nil }
             if fitting { return (.both, 0) }
-            guard isMoving || edge != nil else { return nil }
+            guard translation != 0 || isScaling || previous != nil else { return nil }
 
             let (leading, trailing) = edgeOffsets(at: ratio)
-            if edge == .leading, abs(leading) <= releaseDistance {
-                return (.leading, leading / canvasLength)
+            let candidates: [(Alignment, CGFloat)] = [(.center, canvasLength / 2 - center),
+                                                       (.leading, leading), (.trailing, trailing)]
+            if let retained = candidates.first(where: { $0.0 == previous }), abs(retained.1) <= releaseDistance {
+                return (retained.0, retained.1 / canvasLength)
             }
-            if edge == .trailing, abs(trailing) <= releaseDistance {
-                return (.trailing, trailing / canvasLength)
+
+            var nearest: (Alignment, CGFloat)?
+            for (alignment, distance) in candidates {
+                if alignment == .center && translation == 0 { continue }
+                let previousDistance = distance + translation
+                let crossed = abs(previousDistance) > captureDistance && previousDistance * distance < 0
+                // 이미 맞춘 위치에서 새 팬으로 벗어날 때 같은 스냅을 다시 잡지 않는다.
+                guard isScaling || crossed || abs(distance) < abs(previousDistance) else { continue }
+                let tolerance = crossed ? releaseDistance : captureDistance
+                if abs(distance) <= tolerance, abs(distance) < abs(nearest?.1 ?? .infinity) {
+                    nearest = (alignment, distance)
+                }
             }
-            guard min(abs(leading), abs(trailing)) <= captureDistance else { return nil }
-            return abs(leading) <= abs(trailing) ? (.leading, leading / canvasLength) : (.trailing, trailing / canvasLength)
+            return nearest.map { ($0.0, $0.1 / canvasLength) }
         }
 
         private func edgeOffsets(at ratio: CGFloat) -> (leading: CGFloat, trailing: CGFloat) {

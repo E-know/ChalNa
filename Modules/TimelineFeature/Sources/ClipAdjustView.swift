@@ -9,7 +9,7 @@ import DesignSystem
 /// 편집은 EditSession 에 live 반영(회전 기존 동작과 동일, 별도 취소 없음).
 ///
 /// 인터랙션:
-/// - 캔버스 가장자리에 가까워지면 잠시 정렬되고, 핀치 중 마주 보는 두 변이 가까우면 폭이나 높이를 맞춘다.
+/// - 캔버스 중앙선과 가장자리에 가까워지면 정렬되고, 핀치 중 마주 보는 두 변이 가까우면 폭이나 높이를 맞춘다.
 ///   계속 움직여 스냅 범위를 벗어나면 캔버스보다 작게 줄이거나 밖으로 밀어낼 수 있다.
 /// - 드래그/핀치 중에는 3분할 격자를 더 선명하게 표시한다.
 /// - 더블탭 = 기본 프레이밍(센터 크롭) 리셋. 스프링 애니메이션은 이 리셋에만 남는다.
@@ -21,6 +21,11 @@ public struct ClipAdjustView: View {
     /// 스냅으로 보정한 위치를 다음 제스처 델타에 누적하면 가장자리에서 떠날 수 없다.
     @State private var rawFraming: ClipTransform?
     @State private var framingSnap: FramingSnap?
+    @State private var snapFeedback = UIImpactFeedbackGenerator(style: .light)
+    #if DEBUG
+    @State private var snapImpactCount = 0
+    private static let isProbingSnap = ProcessInfo.processInfo.environment["CHALNA_UI_TEST_FRAMING_SNAP"] == "1"
+    #endif
 
     public init(store: StoreOf<ClipAdjustFeature>) {
         self.store = store
@@ -74,8 +79,10 @@ public struct ClipAdjustView: View {
                 .animation(ChalNaMotion.fast, value: rawFraming != nil)
         } overlay: { box in
             PinchPanGesture(
+                onBegan: { snapFeedback.prepare() },
                 onChange: { handleGestureChange($0, $1, viewBox: box) },
-                onEnded: { commitLive() }
+                onEnded: { commitLive() },
+                accessibilityProbe: snapProbe(in: box)
             )
             .frame(width: box.width, height: box.height)
             .onTapGesture(count: 2) { resetToCenterCrop() }
@@ -109,6 +116,18 @@ public struct ClipAdjustView: View {
             }
             context.stroke(path, with: .color(ChalNaColor.onMediaDark.opacity(0.35)), lineWidth: 2.5)
             context.stroke(path, with: .color(ChalNaColor.onMedia.opacity(0.85)), lineWidth: 1)
+
+            var centerGuides = Path()
+            if framingSnap?.horizontal == .center {
+                centerGuides.move(to: CGPoint(x: size.width / 2, y: 0))
+                centerGuides.addLine(to: CGPoint(x: size.width / 2, y: size.height))
+            }
+            if framingSnap?.vertical == .center {
+                centerGuides.move(to: CGPoint(x: 0, y: size.height / 2))
+                centerGuides.addLine(to: CGPoint(x: size.width, y: size.height / 2))
+            }
+            context.stroke(centerGuides, with: .color(ChalNaColor.onMediaDark.opacity(0.55)), lineWidth: 3)
+            context.stroke(centerGuides, with: .color(ChalNaColor.onMedia), lineWidth: 1.5)
         }
         .frame(width: box.width, height: box.height)
         .allowsHitTesting(false)
@@ -178,12 +197,23 @@ public struct ClipAdjustView: View {
             raw, rect: rect, canvas: viewBox,
             isScaling: scaleFactor != 1, translation: translation, retaining: previous
         )
-        let horizontal = framingSnap?.horizontalEdge
-        let vertical = framingSnap?.verticalEdge
-        if (horizontal != nil && horizontal != previous?.horizontalEdge && previous?.horizontalEdge != .both)
-            || (vertical != nil && vertical != previous?.verticalEdge && previous?.verticalEdge != .both) {
-            UISelectionFeedbackGenerator().selectionChanged()
+        if framingSnap?.enteredAlignment(after: previous) == true {
+            snapFeedback.impactOccurred()
+            snapFeedback.prepare()
+            #if DEBUG
+            if Self.isProbingSnap { snapImpactCount += 1 }
+            #endif
         }
+    }
+
+    private func snapProbe(in box: CGSize) -> String? {
+        #if DEBUG
+        if Self.isProbingSnap {
+            let framing = displayedFraming
+            return "\(framing.scale),\(framing.offset.x * box.width),\(framing.offset.y * box.height),\(snapImpactCount)"
+        }
+        #endif
+        return nil
     }
 
     private func commitLive() {

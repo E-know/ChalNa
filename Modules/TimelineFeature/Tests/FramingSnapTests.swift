@@ -20,14 +20,14 @@ struct FramingSnapTests {
         let fit = try #require(resolve(raw, display: display, rotation: rotation, isScaling: true))
         let fittedRect = rect(fit.transform, display: display, rotation: rotation)
 
-        #expect(fit.horizontalEdge == .both)
+        #expect(fit.horizontal == .both)
         #expect(abs(fittedRect.minX) < 0.0001)
         #expect(abs(fittedRect.maxX - canvas.width) < 0.0001)
         #expect(fit.transform.offset.y == raw.offset.y)
     }
 
-    @Test(arguments: [FramingSnap.Edge.leading, .trailing])
-    func panSnapsOneEdgeWithoutChangingScaleOrVerticalOffset(edge: FramingSnap.Edge) throws {
+    @Test(arguments: [FramingSnap.Alignment.leading, .trailing])
+    func panSnapsOneEdgeWithoutChangingScaleOrVerticalOffset(edge: FramingSnap.Alignment) throws {
         let display = Self.landscapeSizes[0]
         let fillRect = rect(.fill, display: display)
         let scale = 160 / fillRect.width
@@ -35,22 +35,24 @@ struct FramingSnapTests {
         let raw = ClipTransform(scale: scale,
                                 offset: CGPoint(x: (edge == .leading ? -shift : shift) / canvas.width, y: -0.23))
 
-        let snap = try #require(resolve(raw, display: display))
+        let motion = CGSize(width: edge == .leading ? -1 : 1, height: 0)
+        let snap = try #require(resolve(raw, display: display, translation: motion))
         let snappedRect = rect(snap.transform, display: display)
 
-        #expect(snap.horizontalEdge == edge)
+        #expect(snap.horizontal == edge)
         #expect(abs(snappedRect.minX - (edge == .leading ? 0 : canvas.width - 160)) < 0.0001)
         #expect(snap.transform.scale == raw.scale)
         #expect(snap.transform.offset.y == raw.offset.y)
     }
 
-    @Test func aPanNearBothEdgesPreservesZoom() throws {
+    @Test func aPanNearBothEdgesUsesTheCloserCenterAndPreservesZoom() throws {
         let display = Self.landscapeSizes[2]
         let raw = ClipTransform(scale: (canvas.width - 8) / rect(.fill, display: display).width,
                                 offset: CGPoint(x: -1 / canvas.width, y: 0))
 
         let snap = try #require(resolve(raw, display: display))
-        #expect(snap.horizontalEdge == .leading)
+        #expect(snap.horizontal == .center)
+        #expect(snap.transform.offset.x == 0)
         #expect(snap.transform.scale == raw.scale)
     }
 
@@ -61,12 +63,12 @@ struct FramingSnapTests {
         var raw = ClipTransform(scale: scale, offset: CGPoint(x: alignedX, y: 0))
         let initial = try #require(resolve(raw, display: display))
 
-        raw.offset.x = alignedX + 10 / canvas.width
+        raw.offset.x = alignedX + 12 / canvas.width
         #expect(resolve(raw, display: display) == nil)
         let retained = try #require(resolve(raw, display: display, retaining: initial))
         #expect(abs(retained.transform.offset.x - alignedX) < 0.0001)
 
-        raw.offset.x = alignedX + 13 / canvas.width
+        raw.offset.x = alignedX + 17 / canvas.width
         #expect(resolve(raw, display: display, retaining: retained) == nil)
     }
 
@@ -80,14 +82,14 @@ struct FramingSnapTests {
         let fit = try #require(resolve(raw, display: display, rotation: rotation, isScaling: true))
         let fittedRect = rect(fit.transform, display: display, rotation: rotation)
 
-        #expect(fit.verticalEdge == .both)
+        #expect(fit.vertical == .both)
         #expect(abs(fittedRect.minY) < 0.0001)
         #expect(abs(fittedRect.maxY - canvas.height) < 0.0001)
         #expect(fit.transform.offset.x == raw.offset.x)
     }
 
-    @Test(arguments: [FramingSnap.Edge.leading, .trailing])
-    func panSnapsBothAxesAndReleasesThemIndependently(edge: FramingSnap.Edge) throws {
+    @Test(arguments: [FramingSnap.Alignment.leading, .trailing])
+    func panSnapsBothAxesAndReleasesThemIndependently(edge: FramingSnap.Alignment) throws {
         let display = Self.landscapeSizes[0]
         let scale = 160 / rect(.fill, display: display).width
         let clip = rect(ClipTransform(scale: scale), display: display)
@@ -98,27 +100,27 @@ struct FramingSnapTests {
             x: alignedX + direction * 5 / canvas.width, y: alignedY + direction * 5 / canvas.height
         ))
 
-        let verticalPan = try #require(resolve(raw, display: display, translation: CGSize(width: 0, height: 1)))
-        #expect(verticalPan.horizontalEdge == nil)
-        #expect(verticalPan.verticalEdge == edge)
+        let verticalPan = try #require(resolve(raw, display: display, translation: CGSize(width: 0, height: -direction)))
+        #expect(verticalPan.horizontal == nil)
+        #expect(verticalPan.vertical == edge)
         #expect(verticalPan.transform.offset.x == raw.offset.x)
 
-        let corner = try #require(resolve(raw, display: display, translation: CGSize(width: 1, height: 1)))
-        #expect(corner.horizontalEdge == edge)
-        #expect(corner.verticalEdge == edge)
+        let corner = try #require(resolve(raw, display: display, translation: CGSize(width: -direction, height: -direction)))
+        #expect(corner.horizontal == edge)
+        #expect(corner.vertical == edge)
         #expect(corner.transform.scale == scale)
         #expect(abs(corner.transform.offset.x - alignedX) < 0.0001)
         #expect(abs(corner.transform.offset.y - alignedY) < 0.0001)
 
-        raw.offset.x = alignedX + direction * 13 / canvas.width
-        raw.offset.y = alignedY + direction * 10 / canvas.height
+        raw.offset.x = alignedX + direction * 17 / canvas.width
+        raw.offset.y = alignedY + direction * 12 / canvas.height
         let retained = try #require(resolve(raw, display: display, retaining: corner))
-        #expect(retained.horizontalEdge == nil)
-        #expect(retained.verticalEdge == edge)
+        #expect(retained.horizontal == nil)
+        #expect(retained.vertical == edge)
         #expect(retained.transform.offset.x == raw.offset.x)
         #expect(abs(retained.transform.offset.y - alignedY) < 0.0001)
 
-        raw.offset.y = alignedY + direction * 13 / canvas.height
+        raw.offset.y = alignedY + direction * 17 / canvas.height
         #expect(resolve(raw, display: display, retaining: retained) == nil)
     }
 
@@ -128,20 +130,20 @@ struct FramingSnapTests {
 
         let fit = try #require(resolve(raw, display: display, isScaling: true, translation: .zero))
         let fittedRect = rect(fit.transform, display: display)
-        #expect(fit.horizontalEdge == nil)
-        #expect(fit.verticalEdge == .both)
+        #expect(fit.horizontal == nil)
+        #expect(fit.vertical == .both)
         #expect(fit.transform.offset.x == raw.offset.x)
         #expect(abs(fittedRect.minY) < 0.0001)
         #expect(abs(fittedRect.maxY - canvas.height) < 0.0001)
 
-        let panned = try #require(resolve(raw, display: display, retaining: fit))
-        #expect(panned.horizontalEdge == .trailing)
-        #expect(panned.verticalEdge == .both)
+        let panned = try #require(resolve(raw, display: display, translation: CGSize(width: -1, height: 0), retaining: fit))
+        #expect(panned.horizontal == .trailing)
+        #expect(panned.vertical == .both)
         #expect(abs(rect(panned.transform, display: display).maxX - canvas.width) < 0.0001)
 
         raw.scale = 0.998
         let retained = try #require(resolve(raw, display: display, isScaling: true, translation: .zero, retaining: panned))
-        #expect(retained.verticalEdge == .both)
+        #expect(retained.vertical == .both)
         #expect(abs(retained.transform.scale - fit.transform.scale) < 0.0001)
     }
 
@@ -151,9 +153,62 @@ struct FramingSnapTests {
         let raw = ClipTransform(scale: scale, offset: CGPoint(x: 3.1 / canvas.width, y: 3.1 / canvas.height))
 
         let fit = try #require(resolve(raw, display: display, isScaling: true))
-        #expect(fit.horizontalEdge == .both)
-        #expect(fit.verticalEdge == .both)
+        #expect(fit.horizontal == .both)
+        #expect(fit.vertical == .both)
         #expect(fit.transform == .fill)
+    }
+
+    @Test(arguments: [true, false])
+    func aPanCrossingTheCenterSnapsAndTriggersFeedbackOnlyOnEachEntry(isHorizontal: Bool) throws {
+        let display = Self.landscapeSizes[0]
+
+        func position(_ points: CGFloat) -> ClipTransform {
+            let offset = isHorizontal
+                ? CGPoint(x: points / canvas.width, y: 0.12)
+                : CGPoint(x: 0.12, y: points / canvas.height)
+            return ClipTransform(scale: 1.3, offset: offset)
+        }
+
+        func translation(_ points: CGFloat) -> CGSize {
+            isHorizontal ? CGSize(width: points, height: 0) : CGSize(width: 0, height: points)
+        }
+
+        #expect(resolve(position(-13), display: display, translation: translation(1)) == nil)
+        #expect(resolve(position(12), display: display, translation: translation(1)) == nil)
+
+        // 연속 pan 입력이 -13pt에서 +12pt로 이동해 ±10pt 포착 구간에 샘플이 없더라도 중앙을 잡는다.
+        let entered = try #require(resolve(position(12), display: display, translation: translation(25)))
+        #expect(entered.horizontal == (isHorizontal ? .center : nil))
+        #expect(entered.vertical == (isHorizontal ? nil : .center))
+        #expect(entered.transform.offset == position(0).offset)
+        #expect(entered.transform.scale == position(0).scale)
+        #expect(entered.enteredAlignment(after: nil))
+
+        let retained = try #require(resolve(position(15), display: display, translation: translation(3), retaining: entered))
+        #expect(retained.transform == entered.transform)
+        #expect(!retained.enteredAlignment(after: entered))
+
+        let released = resolve(position(17), display: display, translation: translation(2), retaining: retained)
+        #expect(released == nil)
+
+        let reentered = try #require(resolve(position(8), display: display, translation: translation(-9), retaining: released))
+        #expect(reentered.transform == entered.transform)
+        #expect(reentered.enteredAlignment(after: released))
+    }
+
+    @Test(arguments: [FramingSnap.Alignment.center, .leading, .trailing])
+    func startingAPanAtAnAlignmentDoesNotSnapAgainWhileLeaving(alignment: FramingSnap.Alignment) {
+        let display = Self.landscapeSizes[0]
+        let scale = 160 / rect(.fill, display: display).width
+        let edgeOffset = (canvas.width - 160) / 2
+        let alignedX: CGFloat = switch alignment {
+        case .leading: -edgeOffset
+        case .trailing: edgeOffset
+        default: 0
+        }
+        let raw = ClipTransform(scale: scale, offset: CGPoint(x: (alignedX + 5) / canvas.width, y: 0))
+
+        #expect(resolve(raw, display: display, translation: CGSize(width: 5, height: 0)) == nil)
     }
 
     private func rect(_ transform: ClipTransform, display: CGSize, rotation: ClipRotation = .r0) -> CGRect {
