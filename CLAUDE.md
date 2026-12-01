@@ -39,6 +39,8 @@ xcodebuild ... test \
   -only-testing:TimelineFeatureTests/TimelinePlaybackTests/testCurrentClipEnded_AdvancesCurrentIndex
 ```
 
+문의·신고 전송을 검증하는 로컬 빌드에서는 `Tuist/Config/TelegramFeedback.local.xcconfig`에 `TELEGRAM_FEEDBACK_BOT_TOKEN = …`을 설정한다. 수신 채팅을 바꿀 때는 같은 파일에 `TELEGRAM_FEEDBACK_CHAT_ID = …`을 설정한다. Xcode Cloud에서는 같은 이름의 환경 변수를 사용하고 봇 토큰은 비밀로 표시한다. 토큰은 빌드된 앱에 포함된다.
+
 - **스킴이 두 개다**:
   - `ChalNa` — 실제 사진 라이브러리 사용(`AppMode.real`).
   - `ChalNa Dev` — `CHALNA_APP_MODE=devMock` 환경변수를 주입해 **번들 고정 fixture 미디어**(`BundledDevMediaSource`)로 동작. 사진 권한 없이 전체 플로우를 돌릴 때 사용 (DEBUG 빌드 한정).
@@ -118,7 +120,7 @@ External(SPM): ComposableArchitecture(TCA) · FirebaseAnalytics
   - `PhotoLibraryClient` (`photoLibraryClient`) — 권한/PHAsset 조회/Live Photo 추출/저장 등 클로저 묶음. live 헬퍼 함수들이 구현.
   - `AnalyticsTrackerKey` (`analyticsTracker`) — 기본 live/test/preview 모두 `NoopAnalyticsTracker`, 실제 Firebase 주입은 `ChalNaApp.init`의 `prepareDependencies`에서.
   - `ExportQuotaClient` (`exportQuotaClient`, AppCore) — `reserveExport`/`redeem`. liveValue 가 UserDefaults 기반 `ExportQuotaUserDefaults` 를 래핑. `ExportFeature` 가 소비.
-  - `FeedbackClient` (`feedbackClient`, SettingsFeature) — `send(FeedbackReport)`. liveValue 가 텔레그램 봇 `sendMessage` POST. 실패는 `FeedbackError`(LocalizedError). **봇 토큰이 소스에 하드코딩돼 있다**(백엔드가 없어 수용한 트레이드오프) — 새 비밀값을 같은 방식으로 늘리지 않는다.
+  - `FeedbackClient` (`feedbackClient`, SettingsFeature) — `send(FeedbackReport)`. liveValue 가 텔레그램 봇 `sendMessage`를 호출하고 HTTP 2xx, `ok: true`, 유효한 `result.message_id`를 확인한다. 실패는 `FeedbackError`(LocalizedError)이며 HTTP 상태와 텔레그램 오류 코드는 `Feedback` 로그로 확인한다.
 - 무거운 구현은 **`actor`** (`AVFoundationCompositionService: CompositionServicing`, `BundledDevMediaSource: DevMediaSourcing`). 프로토콜로 추상화한다. `MockPhotoLibraryService`(+`PhotoLibraryServicing`)는 PhotoKit 통합 전 스텁으로 현재 참조가 0건인 죽은 코드다 — 새 코드가 여기 기대지 않게 한다.
 - 진행률/스트리밍은 **`AsyncStream`** 으로 래핑 (예: `CompositionService`의 `export()`가 `AsyncStream<ExportEvent>` 반환 — `.progress/.completed/.failed`).
 - 완성 리듀서는 `@Dependency(\.filmComposer)`를 통해 합성 진행 이벤트를 구독한다.

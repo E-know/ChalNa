@@ -42,6 +42,7 @@ struct SupportFeatureTests {
         await store.send(.sendTapped)
         await store.receive(\.sendFailed)
         #expect(store.state.isSending == false)
+        #expect(store.state.text == initial.text)
         #expect(store.state.alert?.isSuccess == false)
     }
 
