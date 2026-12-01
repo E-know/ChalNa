@@ -70,6 +70,7 @@ public struct MediaPickerFeature {
         case systemPickerFinished([any PickedMediaLoading])
         case pickedMediaTransferProgress(importID: UUID, index: Int, fraction: Double)
         case pickedMediaLoaded(importID: UUID, index: Int, media: PickedMedia)
+        case pickedMediaImportFinished(importID: UUID)
         case cancelPreparingPickedMedia
         case photoAssetTapped(PhotoLibraryAsset)
 
@@ -233,6 +234,11 @@ public struct MediaPickerFeature {
                             await send(.pickedMediaLoaded(importID: importID, index: index, media: picked))
                         }
                     }
+                    // 마지막 타일이 채워진 뒤 선택 화면으로 돌아간다.
+                    if results.count > 1 {
+                        try await Task.sleep(for: .milliseconds(240))
+                    }
+                    await send(.pickedMediaImportFinished(importID: importID))
                 }
                 .cancellable(id: CancelID.importing(importID))
 
@@ -247,16 +253,19 @@ public struct MediaPickerFeature {
                 guard var progress = state.preparingPickedMediaProgress, progress.id == importID else { return .none }
                 progress.transfers[index] = nil
                 progress.completed[index] = item
-                if progress.done == progress.total {
-                    storePickedMedia(progress.orderedMedia, in: &state)
-                    state.preparingPickedMediaProgress = nil
-                } else {
-                    state.preparingPickedMediaProgress = progress
-                }
+                state.preparingPickedMediaProgress = progress
+                return .none
+
+            case let .pickedMediaImportFinished(importID):
+                guard let progress = state.preparingPickedMediaProgress,
+                      progress.id == importID, progress.done == progress.total else { return .none }
+                storePickedMedia(progress.orderedMedia, in: &state)
+                state.preparingPickedMediaProgress = nil
                 return .none
 
             case .cancelPreparingPickedMedia:
-                guard let progress = state.preparingPickedMediaProgress else { return .none }
+                guard let progress = state.preparingPickedMediaProgress,
+                      progress.done < progress.total else { return .none }
                 storePickedMedia(progress.orderedMedia.filter { $0.thumbnailData != nil && $0.videoURL != nil }, in: &state)
                 state.preparingPickedMediaProgress = nil
                 return .cancel(id: CancelID.importing(progress.id))

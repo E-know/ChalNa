@@ -114,55 +114,52 @@ public struct MediaPickerView: View {
     }
 
     private func preparation(_ progress: PreparingPickedMediaProgress) -> some View {
-        VStack(spacing: 12) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    Text("장면 선택").font(ChalNaTypography.display)
-                        .accessibilityAddTraits(.isHeader)
-                    HStack(spacing: 6) {
-                        ForEach(0..<min(progress.total, 4), id: \.self) { index in
-                            Rectangle().fill(ChalNaColor.surface)
-                                .aspectRatio(0.85, contentMode: .fit)
-                                .overlay {
-                                    if let data = progress.thumbnail(at: index), let image = UIImage(data: data) {
-                                        Image(uiImage: image).resizable().scaledToFill()
-                                    } else {
-                                        ChalNaIcon(.film, size: 20).foregroundStyle(ChalNaColor.textSecondary)
-                                    }
-                                }
-                                .clipped()
-                                .frame(maxWidth: 114)
+        GeometryReader { proxy in
+            let canvasWidth = min(252, max(144, (proxy.size.height - 220) * 9 / 16))
+            VStack(spacing: 12) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("장면을 준비하는 중").font(ChalNaTypography.screenTitle)
+                                .accessibilityAddTraits(.isHeader)
+                            Text("Live Photo와 동영상 원본을 불러오고 있어요.")
+                                .font(ChalNaTypography.body)
+                                .foregroundStyle(ChalNaColor.textSecondary)
+                        }
+                        MediaPreparationGrid(progress: progress)
+                            .aspectRatio(9.0 / 16, contentMode: .fit)
+                            .frame(maxWidth: canvasWidth)
+                            .frame(maxWidth: .infinity)
+                            .accessibilityHidden(true)
+                        VStack(spacing: 8) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text("전체 \(progress.total)개 중 \(progress.done)개 처리")
+                                    .font(ChalNaTypography.body)
+                                    .accessibilityIdentifier("picker.preparationCount")
+                                Spacer(minLength: 8)
+                                Text(progress.fractionCompleted, format: .percent.precision(.fractionLength(0)).rounded(rule: .down))
+                                    .font(ChalNaTypography.title).foregroundStyle(ChalNaColor.accent)
+                                    .monospacedDigit()
+                                    .accessibilityHidden(true)
+                            }
+                            ChalNaProgressBar(progress: progress.fractionCompleted)
+                                .accessibilityIdentifier("picker.preparationProgress")
                         }
                     }
-                    .accessibilityHidden(true)
-                    Text("장면을 준비하는 중").font(ChalNaTypography.screenTitle)
-                    Text("Live Photo와 동영상 원본을 불러오고 있어요.")
-                        .font(ChalNaTypography.body).foregroundStyle(ChalNaColor.textSecondary)
-                    HStack(alignment: .firstTextBaseline) {
-                        Text("전체 \(progress.total)개 중 \(progress.done)개 처리")
-                            .font(ChalNaTypography.body)
-                            .accessibilityIdentifier("picker.preparationCount")
-                        Spacer(minLength: 8)
-                        Text(progress.fractionCompleted, format: .percent.precision(.fractionLength(0)).rounded(rule: .down))
-                            .font(ChalNaTypography.title).foregroundStyle(ChalNaColor.accent)
-                            .monospacedDigit()
-                            .accessibilityHidden(true)
-                    }
-                    ChalNaProgressBar(progress: progress.fractionCompleted)
-                        .accessibilityIdentifier("picker.preparationProgress")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 8)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 8)
+                Button("취소", role: .cancel) { store.send(.cancelPreparingPickedMedia) }
+                    .buttonStyle(.chalNa(.secondary, size: .lg, fillWidth: true))
+                    .disabled(progress.done == progress.total)
+                    .accessibilityIdentifier("picker.cancelPreparation")
             }
-            Button("취소", role: .cancel) { store.send(.cancelPreparingPickedMedia) }
-                .buttonStyle(.chalNa(.secondary, size: .lg, fillWidth: true))
-                .accessibilityIdentifier("picker.cancelPreparation")
+            .foregroundStyle(ChalNaColor.textPrimary)
+            .padding(.horizontal, 24)
+            .padding(.bottom, 8)
+            .frame(maxWidth: 540, maxHeight: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .foregroundStyle(ChalNaColor.textPrimary)
-        .padding(.horizontal, 24)
-        .padding(.bottom, 8)
-        .frame(maxWidth: 540, maxHeight: .infinity, alignment: .topLeading)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(ChalNaColor.bg.ignoresSafeArea())
         .accessibilityAddTraits(.isModal)
     }
