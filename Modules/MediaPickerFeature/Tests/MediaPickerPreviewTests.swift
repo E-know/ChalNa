@@ -132,6 +132,29 @@ extension MediaPickerPreviewTests {
     }
 
     @MainActor
+    @Test func lastArrivalKeepsTheCompletedGridVisibleUntilImportFinishes() {
+        let importID = UUID()
+        let first = Self.movie("first")
+        let last = Self.movie("last")
+        var state = MediaPickerFeature.State()
+        state.preparingPickedMediaProgress = .init(id: importID, total: 2, completed: [1: last])
+        let store = Store(initialState: state) { MediaPickerFeature() }
+
+        store.send(.pickedMediaLoaded(importID: importID, index: 0, media: first))
+        #expect(store.preparingPickedMediaProgress?.thumbnail(at: 0) == first.thumbnailData)
+        #expect(store.preparingPickedMediaProgress?.fractionCompleted == 1)
+
+        store.send(.pickedMediaImportFinished(importID: UUID()))
+        #expect(store.isPreparingPickedMedia)
+        store.send(.cancelPreparingPickedMedia)
+        #expect(store.isPreparingPickedMedia)
+
+        store.send(.pickedMediaImportFinished(importID: importID))
+        #expect(!store.isPreparingPickedMedia)
+        #expect(store.selectedAssetIDs == [first.id, last.id])
+    }
+
+    @MainActor
     @Test func cancellingImportKeepsCompletedClipsInSelectionOrderAndIgnoresLateCompletions() async throws {
         let store = Store(initialState: MediaPickerFeature.State()) { MediaPickerFeature() } withDependencies: {
             $0.uuid = .incrementing
