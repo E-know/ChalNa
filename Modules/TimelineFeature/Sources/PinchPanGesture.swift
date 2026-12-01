@@ -6,8 +6,10 @@ import UIKit
 /// onChange: 이번 프레임 변화분 — scaleFactor(배수, 1=변화없음), translation(points 델타).
 /// onEnded: 핀치와 팬이 모두 종료됐을 때 — 커밋 트리거.
 struct PinchPanGesture: UIViewRepresentable {
+    var onBegan: () -> Void
     var onChange: (_ scaleFactor: CGFloat, _ translation: CGSize) -> Void
     var onEnded: () -> Void
+    var accessibilityProbe: String?
 
     func makeUIView(context: Context) -> UIView {
         let view = UIView()
@@ -25,22 +27,33 @@ struct PinchPanGesture: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.onBegan = onBegan
         context.coordinator.onChange = onChange
         context.coordinator.onEnded = onEnded
+        #if DEBUG
+        if let accessibilityProbe {
+            uiView.isAccessibilityElement = true
+            uiView.accessibilityIdentifier = "timeline.adjust.snapProbe"
+            uiView.accessibilityValue = accessibilityProbe
+        }
+        #endif
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(onChange: onChange, onEnded: onEnded) }
+    func makeCoordinator() -> Coordinator { Coordinator(onBegan: onBegan, onChange: onChange, onEnded: onEnded) }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var onBegan: () -> Void
         var onChange: (CGFloat, CGSize) -> Void
         var onEnded: () -> Void
-        init(onChange: @escaping (CGFloat, CGSize) -> Void, onEnded: @escaping () -> Void) {
+        init(onBegan: @escaping () -> Void, onChange: @escaping (CGFloat, CGSize) -> Void, onEnded: @escaping () -> Void) {
+            self.onBegan = onBegan
             self.onChange = onChange
             self.onEnded = onEnded
         }
         @objc func handlePinch(_ g: UIPinchGestureRecognizer) {
             switch g.state {
-            case .changed:
+            case .began, .changed:
+                if g.state == .began { onBegan() }
                 onChange(g.scale, .zero)
                 g.scale = 1
             case .ended, .cancelled, .failed:
@@ -51,7 +64,8 @@ struct PinchPanGesture: UIViewRepresentable {
         }
         @objc func handlePan(_ g: UIPanGestureRecognizer) {
             switch g.state {
-            case .changed:
+            case .began, .changed:
+                if g.state == .began { onBegan() }
                 let t = g.translation(in: g.view)
                 onChange(1, CGSize(width: t.x, height: t.y))
                 g.setTranslation(.zero, in: g.view)

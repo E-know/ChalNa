@@ -1,8 +1,8 @@
 import XCTest
 
-/// 크롭 조정 화면의 **도달성·무크래시 스모크 테스트** (devMock 픽스처 사용, 사진 권한 불필요).
+/// 크롭 조정 화면 검증 (devMock 픽스처 사용, 사진 권한 불필요).
 ///
-/// - 이 테스트가 보증하는 것은 "조정 화면에 도달하고, 드래그·핀치·회전·더블탭 제스처를 실행해도
+/// - 스모크 테스트가 보증하는 것은 "조정 화면에 도달하고, 드래그·핀치·회전·더블탭 제스처를 실행해도
 ///   크래시 없이 컨트롤이 계속 살아 있다" 뿐이다. **시각/기하 계약(여백이 검정으로 보이는지,
 ///   프레이밍이 유지되는지 등)은 검증하지 않는다** — assertion 은 버튼·힌트 텍스트의 존재
 ///   확인(`waitForExistence`)뿐이고 화면 내용은 보지 않는다.
@@ -37,29 +37,7 @@ final class CropAdjustUITests: XCTestCase {
     }
 
     func testAdjustFlow_SurvivesGestureRotationAndReset() throws {
-        let app = XCUIApplication()
-        app.launchEnvironment["CHALNA_APP_MODE"] = "devMock"
-        app.launchArguments += ["-AppleLanguages", "(ko)"]
-        app.launch()
-
-        // 홈 → 새 Vlog
-        let newVlog = app.buttons["home.newFilm"].firstMatch
-        XCTAssertTrue(newVlog.waitForExistence(timeout: 10), "홈의 새 필름 버튼")
-        newVlog.tap()
-
-        // MediaPicker(dev fixtures) → 클립 2개 선택
-        let firstAsset = app.buttons.matching(NSPredicate(format: "label CONTAINS '협재 바다'")).firstMatch
-        XCTAssertTrue(firstAsset.waitForExistence(timeout: 10), "dev fixture: 협재 바다")
-        firstAsset.tap()
-        let secondAsset = app.buttons.matching(NSPredicate(format: "label CONTAINS '카페 테이블'")).firstMatch
-        XCTAssertTrue(secondAsset.waitForExistence(timeout: 5), "dev fixture: 카페 테이블")
-        secondAsset.tap()
-
-        let confirm = app.buttons["picker.confirm"].firstMatch
-        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "편집으로 이동하는 버튼")
-        confirm.tap()
-
-        // 타임라인 편집 화면
+        let app = launchTimeline()
         let adjustButton = app.buttons["timeline.adjust"].firstMatch
         XCTAssertTrue(adjustButton.waitForExistence(timeout: 15), "타임라인 하단 조정 버튼")
         checkpoint(app, name: "10-timeline", holdSeconds: 3)
@@ -111,6 +89,93 @@ final class CropAdjustUITests: XCTestCase {
         let leadingEdge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.003, dy: 0.45))
         leadingEdge.press(forDuration: 0.1, thenDragTo: farRight)
         XCTAssertTrue(adjustButton.waitForExistence(timeout: 5), "화면 가장자리에서는 시스템 뒤로가기로 복귀한다")
+    }
+
+    /// 실제 UIKit 팬을 거쳐 적용되는 구도와 햅틱 요청 횟수를 확인한다.
+    func testCenterAlignmentSnapsAndRequestsOneHapticOnEachAxis() throws {
+        let app = launchTimeline(snapProbe: true)
+        let adjust = app.buttons["timeline.adjust"].firstMatch
+        XCTAssertTrue(adjust.waitForExistence(timeout: 15))
+        adjust.tap()
+
+        let probe = app.descendants(matching: .any)["timeline.adjust.snapProbe"].firstMatch
+        XCTAssertTrue(probe.waitForExistence(timeout: 10))
+        let initial = try framingState(probe)
+
+        // 클립의 가장자리와 캔버스의 가장자리가 맞지 않는 크기에서 중심 스냅을 검증한다.
+        probe.pinch(withScale: 0.6, velocity: -1)
+        let resized = try framingState(probe)
+        XCTAssertLessThan(resized.scale, initial.scale * 0.85, "실제 핀치로 클립이 축소되어야 한다")
+
+        let center = probe.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let canvas = probe.frame.size
+        // UIKit이 팬을 인식하기 전에 무시하는 이동분을 고려해 목표보다 6pt 더 움직인다.
+        let additionalTravel: CGFloat = 6
+        for axis in [CGVector(dx: 1, dy: 0), CGVector(dx: 0, dy: 1)] {
+            let start = try framingState(probe)
+            let startOffset = start.offset.dx * axis.dx + start.offset.dy * axis.dy
+            let canvasLength = canvas.width * axis.dx + canvas.height * axis.dy
+            let edgeOffset = canvasLength * (1 - resized.scale) / 2
+            pan(center, along: axis, by: edgeOffset - startOffset + additionalTravel)
+            let displaced = try framingState(probe)
+            let displacement = displaced.offset.dx * axis.dx + displaced.offset.dy * axis.dy
+            XCTAssertGreaterThan(displacement, 35, "스냅 거리 밖에서는 자유롭게 이동해야 한다")
+            XCTAssertEqual(displacement, edgeOffset, accuracy: 0.5, "클립과 캔버스의 변이 정확히 맞아야 한다")
+            XCTAssertEqual(displaced.feedbackCount, start.feedbackCount + 1, "가장자리에 붙을 때 햅틱을 한 번 요청해야 한다")
+
+            pan(center, along: axis, by: -displacement - additionalTravel)
+            let snapped = try framingState(probe)
+            let alignedOffset = snapped.offset.dx * axis.dx + snapped.offset.dy * axis.dy
+            let otherAxisChange = (snapped.offset.dx - displaced.offset.dx) * axis.dy
+                + (snapped.offset.dy - displaced.offset.dy) * axis.dx
+            XCTAssertEqual(alignedOffset, 0, accuracy: 0.5, "이동한 축의 중심선에 정확히 붙어야 한다")
+            XCTAssertEqual(otherAxisChange, 0, accuracy: 0.5, "다른 축의 위치는 유지되어야 한다")
+            XCTAssertEqual(snapped.scale, resized.scale, accuracy: 0.001, "이동으로 크기가 바뀌면 안 된다")
+            XCTAssertEqual(snapped.feedbackCount, displaced.feedbackCount + 1, "붙을 때 햅틱을 한 번 요청해야 한다")
+        }
+
+        pan(center, along: CGVector(dx: 1, dy: 0), by: 64)
+        XCTAssertGreaterThan(try framingState(probe).offset.dx, 35, "붙은 중심에서도 다시 움직일 수 있어야 한다")
+    }
+
+    private func launchTimeline(snapProbe: Bool = false) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchEnvironment["CHALNA_APP_MODE"] = "devMock"
+        if snapProbe { app.launchEnvironment["CHALNA_UI_TEST_FRAMING_SNAP"] = "1" }
+        app.launchArguments += ["-AppleLanguages", "(ko)"]
+        app.launch()
+
+        let newVlog = app.buttons["home.newFilm"].firstMatch
+        XCTAssertTrue(newVlog.waitForExistence(timeout: 10), "홈의 새 필름 버튼")
+        newVlog.tap()
+
+        let firstAsset = app.buttons.matching(NSPredicate(format: "label CONTAINS '협재 바다'")).firstMatch
+        XCTAssertTrue(firstAsset.waitForExistence(timeout: 10), "dev fixture: 협재 바다")
+        firstAsset.tap()
+        let secondAsset = app.buttons.matching(NSPredicate(format: "label CONTAINS '카페 테이블'")).firstMatch
+        XCTAssertTrue(secondAsset.waitForExistence(timeout: 5), "dev fixture: 카페 테이블")
+        secondAsset.tap()
+
+        let confirm = app.buttons["picker.confirm"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "편집으로 이동하는 버튼")
+        confirm.tap()
+        return app
+    }
+
+    private func pan(_ start: XCUICoordinate, along axis: CGVector, by distance: CGFloat) {
+        let end = start.withOffset(CGVector(dx: axis.dx * distance, dy: axis.dy * distance))
+        start.press(forDuration: 0.15, thenDragTo: end, withVelocity: 150, thenHoldForDuration: 0.15)
+    }
+
+    private func framingState(_ probe: XCUIElement) throws -> (scale: Double, offset: CGVector, feedbackCount: Int) {
+        let reading = try XCTUnwrap(probe.value as? String)
+        let fields = reading.split(separator: ",")
+        let parts = try XCTUnwrap(fields.count == 4 ? fields : nil, "구도 계측 값: \(reading)")
+        let scale = try XCTUnwrap(Double(parts[0]))
+        let x = try XCTUnwrap(Double(parts[1]))
+        let y = try XCTUnwrap(Double(parts[2]))
+        let count = try XCTUnwrap(Int(parts[3]))
+        return (scale, CGVector(dx: x, dy: y), count)
     }
 
     /// XCTAttachment 스냅샷 + 호스트 폴링용 대기.
