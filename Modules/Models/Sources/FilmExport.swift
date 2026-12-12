@@ -6,17 +6,24 @@ public enum FilmExportEvent: Sendable {
     case failed(String)
 }
 
+/// 완성본에 자동으로 그리는 정보만 제어한다. 직접 쓴 자막과 가사는 별개다.
+public enum FilmStamp: String, CaseIterable, Sendable {
+    case dateAndTime, dateOnly, hidden
+}
+
 /// 영상 제작 시작 시 선택한 출력을 하나의 값으로 고정한다.
 public struct FilmVideoOutput: Equatable, Sendable {
     public let resolution: FilmOutputResolution
     public let aspect: FilmOutputAspect
     public let grade: FilmGrade
+    public let stamp: FilmStamp
 
     public init(resolution: FilmOutputResolution = .fullHD, aspect: FilmOutputAspect = .story,
-                grade: FilmGrade = FilmGrade()) {
+                grade: FilmGrade = FilmGrade(), stamp: FilmStamp = .dateAndTime) {
         self.resolution = resolution
         self.aspect = aspect
         self.grade = grade
+        self.stamp = stamp
     }
 }
 
@@ -27,19 +34,21 @@ public protocol FilmComposing: Sendable {
 
     func firstFrame(clip: Clip, rotations: [Clip.ID: ClipRotation],
                     transforms: [Clip.ID: ClipTransform], clipLabels: [Clip.ID: ClipLabel],
-                    lyrics: FilmLyrics?, aspect: FilmOutputAspect, grade: FilmGrade) async -> Data?
+                    lyrics: FilmLyrics?, aspect: FilmOutputAspect, grade: FilmGrade,
+                    stamp: FilmStamp) async -> Data?
 }
 
 public extension FilmComposing {
     func firstFrame(clip: Clip, rotations: [Clip.ID: ClipRotation],
                     transforms: [Clip.ID: ClipTransform], clipLabels: [Clip.ID: ClipLabel],
-                    lyrics: FilmLyrics?, aspect: FilmOutputAspect, grade: FilmGrade) async -> Data? { nil }
+                    lyrics: FilmLyrics?, aspect: FilmOutputAspect, grade: FilmGrade,
+                    stamp: FilmStamp) async -> Data? { nil }
 
     func firstFrame(clip: Clip, rotations: [Clip.ID: ClipRotation],
                     transforms: [Clip.ID: ClipTransform], clipLabels: [Clip.ID: ClipLabel],
-                    lyrics: FilmLyrics?, aspect: FilmOutputAspect) async -> Data? {
+                    lyrics: FilmLyrics?, aspect: FilmOutputAspect, grade: FilmGrade = FilmGrade()) async -> Data? {
         await firstFrame(clip: clip, rotations: rotations, transforms: transforms, clipLabels: clipLabels,
-                         lyrics: lyrics, aspect: aspect, grade: FilmGrade())
+                         lyrics: lyrics, aspect: aspect, grade: grade, stamp: .dateAndTime)
     }
 
     func export(clips: [Clip], rotations: [Clip.ID: ClipRotation],

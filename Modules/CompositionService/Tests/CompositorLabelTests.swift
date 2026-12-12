@@ -1,6 +1,7 @@
 import Foundation
 import CoreGraphics
 import AVFoundation
+import ImageIO
 import Testing
 import Models
 @testable import CompositionService
@@ -254,18 +255,110 @@ struct CompositorLabelTests {
         #expect(counts[6] < 10) // 곡 종료 후
     }
 
+    @Test func stampDefaultsToBothAndDropsUnusedLayers() throws {
+        #expect(FilmVideoOutput().stamp == .dateAndTime)
+        let captured = Date(timeIntervalSince1970: 1_732_101_000)
+        for resolution in FilmOutputResolution.allCases {
+            let size = resolution.renderSize
+            let both = try #require(AVFoundationCompositionService.renderLabelOverlayImage(
+                renderSize: size, capturedAt: captured, clipLabel: .default
+            ))
+            let date = try #require(AVFoundationCompositionService.renderLabelOverlayImage(
+                renderSize: size, capturedAt: captured, clipLabel: .default, stamp: .dateOnly
+            ))
+            let hidden = AVFoundationCompositionService.renderLabelOverlayImage(
+                renderSize: size, capturedAt: captured, clipLabel: .default, stamp: .hidden
+            )
+            #expect(hidden == nil)
+            #expect(date.image.height < both.image.height)
+            #expect(date.origin.y + CGFloat(date.image.height) == both.origin.y + CGFloat(both.image.height))
+            #expect(date.origin.x + CGFloat(date.image.width) == both.origin.x + CGFloat(both.image.width))
+        }
+    }
+
+    @Test(.serialized, arguments: FilmOutputAspect.allCases, FilmStamp.allCases)
+    func stampMatchesPreviewAndBothScenes(aspect: FilmOutputAspect, stamp: FilmStamp) async throws {
+        let sourceURL = try await makeSolidGrayVideo(width: 320, height: 180, seconds: 0.5, fps: 30)
+        defer { try? FileManager.default.removeItem(at: sourceURL) }
+        let captured = Date(timeIntervalSince1970: 1_732_101_000)
+        let first = Clip(kind: .video, capturedAt: captured, duration: 0.5, preset: .jejuSea, videoURL: sourceURL)
+        let second = Clip(kind: .live, capturedAt: captured.addingTimeInterval(86_400),
+                          duration: 0.5, preset: .jejuSea, videoURL: sourceURL)
+        let labels = [first.id: ClipLabel(text: "BOX")]
+        let track = try #require(LyricsTrack(id: 1, title: "Test", artist: "Test", album: "",
+                                              duration: 2, syncedLyrics: "[00:00.00] FILM"))
+        let lyrics = try #require(FilmLyrics(track: track, startSeconds: 0))
+        let grade = FilmGrade(style: .tide, intensity: 70)
+        let output = FilmVideoOutput(resolution: .hd, aspect: aspect, grade: grade, stamp: stamp)
+        let service: any FilmComposing = CompositionClient.liveValue
+        let preview = await service.firstFrame(clip: first, rotations: [:], transforms: [:], clipLabels: labels,
+                                               lyrics: lyrics, aspect: aspect, grade: grade, stamp: stamp)
+        let jpeg = try #require(preview)
+        let source = try #require(CGImageSourceCreateWithData(jpeg as CFData, nil))
+        let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        try verifyStamp(image, clip: first, hasCaption: true, output: output)
+
+        let url = try await export(clips: [first, second], clipLabels: labels, lyrics: lyrics,
+                                   aspect: aspect, resolution: .hd, grade: grade, stamp: stamp)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        for (time, clip) in [(0.0, first), (0.8, second)] {
+            let frame = try await generator.image(at: CMTime(seconds: time, preferredTimescale: 600)).image
+            try verifyStamp(frame, clip: clip, hasCaption: clip.id == first.id, output: output)
+        }
+    }
+
+    private func verifyStamp(_ image: CGImage, clip: Clip, hasCaption: Bool, output: FilmVideoOutput) throws {
+        let canvas = output.resolution.renderSize
+        let size = output.resolution.outputSize(for: output.aspect)
+        try #require(image.width == Int(size.width) && image.height == Int(size.height))
+        let sample = try PixelSampler(cgImage: image, width: image.width, height: image.height)
+        let scale = size.height / canvas.height
+        let fit = CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: size.width * (1 - scale) / 2, ty: 0)
+        // 두 줄을 모두 표시했을 때의 고정 좌표를 각각 검사한다.
+        let date = LabelText.measure(LabelText.dateString(clip.capturedAt), px: canvas.width * LabelLayout.dateFontFraction)
+        let time = LabelText.measure(LabelText.timeString(clip.capturedAt), px: canvas.width * LabelLayout.timeFontFraction)
+        let padding = CGSize(width: canvas.width * LabelLayout.paddingFraction,
+                             height: canvas.height * LabelLayout.paddingFraction)
+        let origins = LabelLayout.stackedOrigins(timeSize: time, dateSize: date,
+                                                  gap: canvas.width * LabelLayout.stackGapFraction,
+                                                  renderSize: canvas, padding: padding)
+        func count(_ origin: CGPoint, _ box: CGSize) -> Int {
+            let rect = CGRect(x: origin.x, y: canvas.height - origin.y - box.height,
+                              width: box.width, height: box.height)
+            return sample.countNearWhite(in: rect.applying(fit), threshold: 180)
+        }
+        let datePixels = count(origins.date, date)
+        let timePixels = count(origins.time, time)
+        #expect(output.stamp == .hidden ? datePixels < 5 : datePixels > 60)
+        #expect(output.stamp == .dateAndTime ? timePixels > 60 : timePixels < 5)
+        let lyric = try #require(LyricsStamp(text: "FILM", renderSize: canvas))
+        #expect(sample.countNearWhite(in: lyric.frame.applying(fit), threshold: 200) > 50)
+        let center = CGRect(x: canvas.width / 2 - 80, y: canvas.height / 2 - 80, width: 160, height: 160)
+        let caption = sample.countNearWhite(in: center.applying(fit), threshold: 210)
+        #expect(hasCaption ? caption > 200 : caption < 5)
+        let color = sample.rgb(x: image.width / 3, y: image.height / 4)
+        #expect(color.b > color.r + 10)
+    }
+
     // MARK: - Export + sample
 
     private func export(
         clips: [Clip],
         clipLabels: [Clip.ID: ClipLabel],
         lyrics: FilmLyrics? = nil,
-        aspect: FilmOutputAspect = .story
+        aspect: FilmOutputAspect = .story,
+        resolution: FilmOutputResolution = .fullHD,
+        grade: FilmGrade = FilmGrade(),
+        stamp: FilmStamp = .dateAndTime
     ) async throws -> URL {
         let service = AVFoundationCompositionService()
         var outURL: URL?
+        let output = FilmVideoOutput(resolution: resolution, aspect: aspect, grade: grade, stamp: stamp)
         for await event in service.export(clips: clips, rotations: [:], transforms: [:], clipLabels: clipLabels,
-                                          lyrics: lyrics, resolution: .fullHD, aspect: aspect) {
+                                          lyrics: lyrics, output: output) {
             switch event {
             case .completed(let url): outURL = url
             case .failed(let msg):

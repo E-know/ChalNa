@@ -23,8 +23,9 @@ public struct CompositionClient: Sendable {
         _ clipLabels: [Clip.ID: ClipLabel],
         _ lyrics: FilmLyrics?,
         _ aspect: FilmOutputAspect,
-        _ grade: FilmGrade
-    ) async -> Data? = { _, _, _, _, _, _, _ in nil }
+        _ grade: FilmGrade,
+        _ stamp: FilmStamp
+    ) async -> Data? = { _, _, _, _, _, _, _, _ in nil }
 }
 
 extension CompositionClient: DependencyKey {
@@ -35,9 +36,9 @@ extension CompositionClient: DependencyKey {
                 service.export(clips: clips, rotations: rotations, transforms: transforms, clipLabels: clipLabels,
                                lyrics: lyrics, output: output)
             },
-            firstFrame: { clip, rotations, transforms, clipLabels, lyrics, aspect, grade in
+            firstFrame: { clip, rotations, transforms, clipLabels, lyrics, aspect, grade, stamp in
                 await service.firstFrame(clip: clip, rotations: rotations, transforms: transforms, clipLabels: clipLabels,
-                                         lyrics: lyrics, aspect: aspect, grade: grade)
+                                         lyrics: lyrics, aspect: aspect, grade: grade, stamp: stamp)
             }
         )
     }()

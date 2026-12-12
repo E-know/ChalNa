@@ -622,7 +622,20 @@ final class HomeLibraryCoverUITests: XCTestCase {
         save.tap()
         let startExport = app.buttons["필름 만들기"].firstMatch
         XCTAssertTrue(startExport.waitForExistence(timeout: 8))
-        if checkColor { checkFilmColor(in: app) }
+        if checkColor {
+            let stamp = app.buttons["export.stamp"].firstMatch
+            XCTAssertTrue(stamp.waitForExistence(timeout: 8))
+            XCTAssertEqual(stamp.value as? String, "날짜와 시각")
+            for choice in ["날짜만", "표시 안 함"] {
+                stamp.tap()
+                let option = app.buttons[choice].firstMatch
+                XCTAssertTrue(option.waitForExistence(timeout: 5))
+                option.tap()
+                XCTAssertTrue(stamp.waitForExistence(timeout: 4))
+                XCTAssertEqual(stamp.value as? String, choice)
+            }
+            checkFilmColor(in: app)
+        }
         if feed {
             let story = app.buttons["export.aspect.story"].firstMatch
             let feedButton = app.buttons["export.aspect.feed"].firstMatch
@@ -633,7 +646,10 @@ final class HomeLibraryCoverUITests: XCTestCase {
             XCTAssertTrue(feedButton.isSelected)
             XCTAssertTrue(app.staticTexts["720 × 900 · 30fps"].waitForExistence(timeout: 6))
         }
-        if checkColor { XCTAssertTrue(app.buttons["export.color"].firstMatch.label.contains("노을")) }
+        if checkColor {
+            XCTAssertTrue(app.buttons["export.color"].firstMatch.label.contains("노을"))
+            XCTAssertEqual(app.buttons["export.stamp"].firstMatch.value as? String, "표시 안 함")
+        }
         startExport.tap()
 
         // 사진 앱에 저장하고 홈에 필름 기록을 추가할 때까지 기다린다.

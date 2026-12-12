@@ -54,6 +54,24 @@ struct ExportFeatureQuotaTests {
         }
     }
 
+    @Test func stampSelectionIsLocalToTheFilmAndIndependentOfGradeAndAspect() async {
+        let store = TestStore(initialState: ExportFeature.State()) { ExportFeature() } withDependencies: {
+            $0.exportQuotaClient.isUnlocked = { false }
+        }
+        #expect(store.state.stamp == .dateAndTime)
+        #expect(FilmVideoOutput().stamp == .dateAndTime)
+        await store.send(.stampSelected(.dateOnly)) { $0.stamp = .dateOnly }
+        await store.send(.aspectSelected(.feed)) { $0.aspect = .feed }
+        let grade = FilmGrade(style: .sunset, intensity: 70)
+        await store.send(.gradeApplied(grade)) { $0.grade = grade }
+        await store.send(.stampSelected(.hidden)) { $0.stamp = .hidden }
+        await store.send(.stampSelected(.hidden))
+        await store.send(.confirmationAppeared)
+        #expect(store.state.stamp == .hidden)
+        #expect(ExportFeature.State().stamp == .dateAndTime)
+        await store.send(.stampSelected(.dateAndTime)) { $0.stamp = .dateAndTime }
+    }
+
     @Test func openingConfirmationNeverReservesAndRepeatedConfirmationOnlyRendersSelectedResolutionOnce() async {
         let reservations = LockIsolated<[UUID]>([])
         let refunds = LockIsolated<[UUID]>([])
@@ -81,8 +99,10 @@ struct ExportFeatureQuotaTests {
         }
         store.exhaustivity = .off
         await store.send(.confirmationAppeared)
+        await store.send(.stampSelected(.dateOnly))
         await store.send(.gradeApplied(grade))
         await store.send(.aspectSelected(.feed))
+        await store.send(.stampSelected(.hidden))
         #expect(store.state.phase == .idle && store.state.quotaUnlocked)
         #expect(reservations.value.isEmpty && renders.value.isEmpty)
         await store.send(.startExport(clips: [], rotations: [:], transforms: [:], clipLabels: [:]))
@@ -92,6 +112,8 @@ struct ExportFeatureQuotaTests {
         #expect(store.state.storageMode == .appAndPhotos)
         await store.send(.aspectSelected(.story))
         await store.send(.gradeApplied(FilmGrade()))
+        await store.send(.stampSelected(.dateAndTime))
+        #expect(store.state.stamp == .hidden)
         #expect(store.state.grade == grade)
         #expect(store.state.phase == .exporting && store.state.aspect == .feed)
         await store.send(start)
@@ -102,12 +124,14 @@ struct ExportFeatureQuotaTests {
         await store.receive(\.exportFailed)
         await store.send(.aspectSelected(.story))
         await store.send(.gradeApplied(FilmGrade()))
+        await store.send(.stampSelected(.dateOnly))
+        #expect(store.state.stamp == .hidden)
         #expect(store.state.grade == grade)
         #expect(store.state.phase == .failed && store.state.aspect == .feed)
         await store.finish()
         #expect(store.state.errorMessage == "unavailable")
         #expect(reservations.value.count == 1)
-        #expect(renders.value == [FilmVideoOutput(resolution: .fourK, aspect: .feed, grade: grade)])
+        #expect(renders.value == [FilmVideoOutput(resolution: .fourK, aspect: .feed, grade: grade, stamp: .hidden)])
         #expect(refunds.value == reservations.value)
     }
 
@@ -160,8 +184,8 @@ struct ExportFeatureQuotaTests {
         #expect(quota.checkExport() == .allowed)
     }
 
-    @Test(arguments: [FilmOutputAspect.story, .feed])
-    func successfulRenderCommitsOnceDespiteLateFailureAndPhotoDenial(aspect: FilmOutputAspect) async {
+    @Test(arguments: [FilmOutputAspect.story, .feed], FilmStamp.allCases)
+    func successfulRenderCommitsOnceDespiteLateFailureAndPhotoDenial(aspect: FilmOutputAspect, stamp: FilmStamp) async {
         let saved = LockIsolated<[ExportQuotaLedger]>([])
         let grade = FilmGrade(style: .silver, intensity: 75)
         let renders = LockIsolated<[FilmVideoOutput]>([])
@@ -185,6 +209,7 @@ struct ExportFeatureQuotaTests {
             $0.photoWriter = photos
         }
         store.exhaustivity = .off
+        await store.send(.stampSelected(stamp))
         if aspect == .feed { await store.send(.aspectSelected(.feed)) }
         await store.send(.gradeApplied(grade))
         await store.send(.startExport(clips: [clip], rotations: [:], transforms: [:], clipLabels: [:]))
@@ -192,12 +217,14 @@ struct ExportFeatureQuotaTests {
         await store.receive(\.saveCompleted, .denied)
         await store.send(.aspectSelected(aspect == .feed ? .story : .feed))
         await store.send(.gradeApplied(FilmGrade()))
+        await store.send(.stampSelected(stamp == .hidden ? .dateOnly : .hidden))
         await store.send(.saveToPhotoLibraryTapped)
         await store.receive(\.saveCompleted, .denied)
         await store.finish()
         #expect(store.state.phase == .done && store.state.aspect == aspect)
         #expect(store.state.grade == grade)
-        #expect(renders.value == [FilmVideoOutput(aspect: aspect, grade: grade)])
+        #expect(store.state.stamp == stamp)
+        #expect(renders.value == [FilmVideoOutput(aspect: aspect, grade: grade, stamp: stamp)])
         #expect(saved.value.map { $0.exportedAt.count } == [1])
     }
 
@@ -219,6 +246,8 @@ struct ExportFeatureQuotaTests {
         await store.send(.startExport(clips: [clip], rotations: [:], transforms: [:], clipLabels: [:]))
         await store.send(.aspectSelected(.story))
         await store.send(.gradeApplied(FilmGrade(style: .tide)))
+        await store.send(.stampSelected(.hidden))
+        #expect(store.state.stamp == .dateAndTime)
         #expect(store.state.grade == FilmGrade())
         #expect(renders.value == 0)
         #expect(store.state.phase == .limited(reason) && store.state.aspect == .feed)

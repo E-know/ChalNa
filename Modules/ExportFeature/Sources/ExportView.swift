@@ -112,7 +112,7 @@ public struct ExportView: View {
             store.send(.saveToPhotoLibraryTapped)
         }
         .sheet(isPresented: $showsColors) {
-            VideoColorEditor(grade: store.grade, aspect: store.aspect) { store.send(.gradeApplied($0)) }
+            VideoColorEditor(grade: store.grade, aspect: store.aspect, stamp: store.stamp) { store.send(.gradeApplied($0)) }
                 .environment(session)
         }
         .fullScreenCover(isPresented: $showsStillEditor) {
@@ -159,12 +159,12 @@ public struct ExportView: View {
     }
 
     private enum PosterRequest: Equatable {
-        case preview(FilmOutputAspect, FilmGrade)
+        case preview(FilmOutputAspect, FilmGrade, FilmStamp)
         case movie(URL)
     }
 
     private var posterRequest: PosterRequest? {
-        if store.phase == .idle { return .preview(store.aspect, store.grade) }
+        if store.phase == .idle { return .preview(store.aspect, store.grade, store.stamp) }
         if store.phase == .done, store.cover == nil, !store.isSaving, let url = store.exportedURL {
             return .movie(url)
         }
@@ -179,10 +179,10 @@ public struct ExportView: View {
         }
         let data: Data?
         switch request {
-        case let .preview(aspect, grade):
+        case let .preview(aspect, grade, stamp):
             guard let clip = session.clips.first else { return }
             data = await composer.firstFrame(clip: clip, rotations: session.rotations, transforms: session.transforms,
-                                             clipLabels: session.labels, lyrics: session.lyrics, aspect: aspect, grade: grade)
+                                             clipLabels: session.labels, lyrics: session.lyrics, aspect: aspect, grade: grade, stamp: stamp)
         case let .movie(url):
             // 사진 저장을 거절한 경우에도 완성된 파일로 보여 준다.
             data = await FilmCover.firstFrameJPEG(fromMovieAt: url)
@@ -234,15 +234,19 @@ public struct ExportView: View {
                 .rotationEffect(.degrees(rotation.degrees))
                 .position(x: rect.midX, y: rect.midY)
             if showLabels {
-                VStack(alignment: .trailing, spacing: size.width * LabelLayout.stackGapFraction) {
-                    Text(verbatim: LabelText.timeString(clip.capturedAt))
-                        .font(LabelText.font(px: size.width * LabelLayout.timeFontFraction))
-                    Text(verbatim: LabelText.dateString(clip.capturedAt))
-                        .font(LabelText.font(px: size.width * LabelLayout.dateFontFraction))
+                if store.stamp != .hidden {
+                    VStack(alignment: .trailing, spacing: size.width * LabelLayout.stackGapFraction) {
+                        if store.stamp == .dateAndTime {
+                            Text(verbatim: LabelText.timeString(clip.capturedAt))
+                                .font(LabelText.font(px: size.width * LabelLayout.timeFontFraction))
+                        }
+                        Text(verbatim: LabelText.dateString(clip.capturedAt))
+                            .font(LabelText.font(px: size.width * LabelLayout.dateFontFraction))
+                    }
+                    .foregroundStyle(ChalNaColor.onMedia.opacity(LabelLayout.opacity))
+                    .padding(.trailing, size.width * LabelLayout.paddingFraction)
+                    .padding(.bottom, size.height * LabelLayout.paddingFraction)
                 }
-                .foregroundStyle(ChalNaColor.onMedia.opacity(LabelLayout.opacity))
-                .padding(.trailing, size.width * LabelLayout.paddingFraction)
-                .padding(.bottom, size.height * LabelLayout.paddingFraction)
                 let label = session.label(for: clip.id)
                 if label.isVisible { caption(label, size: size) }
             }
@@ -272,6 +276,39 @@ public struct ExportView: View {
 
     private var completionLabel: some View {
         Text("필름이 완성됐어요").font(ChalNaTypography.label).foregroundStyle(ChalNaColor.accent)
+    }
+
+    private var stampControl: some View {
+        Menu {
+            Picker("촬영 정보", selection: Binding(
+                get: { store.stamp }, set: { store.send(.stampSelected($0)) }
+            )) {
+                ForEach(FilmStamp.allCases, id: \.self) { stamp in
+                    Text(stamp.title).tag(stamp)
+                }
+            }
+        } label: {
+            HStack(spacing: 12) {
+                Text("촬영 정보").font(ChalNaTypography.headline)
+                Spacer(minLength: 4)
+                Text(store.stamp.title)
+                    .font(ChalNaTypography.label)
+                    .foregroundStyle(ChalNaColor.textSecondary)
+                    .multilineTextAlignment(.trailing)
+                ChalNaIcon(.chevronRight, size: 14)
+                    .rotationEffect(.degrees(90))
+                    .foregroundStyle(ChalNaColor.textSecondary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 52)
+            .background(ChalNaColor.surface, in: RoundedRectangle(cornerRadius: ChalNaRadius.sm))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("촬영 정보")
+        .accessibilityValue(Text(store.stamp.title))
+        .accessibilityIdentifier("export.stamp")
     }
 
     private var colorControl: some View {
@@ -330,7 +367,10 @@ public struct ExportView: View {
                         .foregroundStyle(ChalNaColor.textSecondary)
                 }
             }
-            colorControl
+            VStack(spacing: 8) {
+                colorControl
+                stampControl
+            }
             VStack(alignment: .leading, spacing: 8) {
                 Text("생성 횟수").font(ChalNaTypography.label)
                 if store.quotaUnlocked {
@@ -510,6 +550,16 @@ private struct ExportVideoPlayerCover: UIViewControllerRepresentable {
             coordinator.animate(alongsideTransition: nil) { [weak self] _ in
                 self?.onDismiss()
             }
+        }
+    }
+}
+
+private extension FilmStamp {
+    var title: LocalizedStringKey {
+        switch self {
+        case .dateAndTime: "날짜와 시각"
+        case .dateOnly: "날짜만"
+        case .hidden: "표시 안 함"
         }
     }
 }

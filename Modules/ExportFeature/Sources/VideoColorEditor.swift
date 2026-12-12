@@ -18,11 +18,13 @@ struct VideoColorEditor: View {
     @State private var retry = 0
 
     let aspect: FilmOutputAspect
+    let stamp: FilmStamp
     let apply: (FilmGrade) -> Void
 
-    init(grade: FilmGrade, aspect: FilmOutputAspect, apply: @escaping (FilmGrade) -> Void) {
+    init(grade: FilmGrade, aspect: FilmOutputAspect, stamp: FilmStamp, apply: @escaping (FilmGrade) -> Void) {
         _draft = State(initialValue: grade)
         self.aspect = aspect
+        self.stamp = stamp
         self.apply = apply
     }
 
@@ -141,6 +143,6 @@ struct VideoColorEditor: View {
 
     private func render(_ clip: Clip, grade: FilmGrade) async -> Data? {
         await composer.firstFrame(clip: clip, rotations: session.rotations, transforms: session.transforms,
-                                  clipLabels: session.labels, lyrics: session.lyrics, aspect: aspect, grade: grade)
+                                  clipLabels: session.labels, lyrics: session.lyrics, aspect: aspect, grade: grade, stamp: stamp)
     }
 }

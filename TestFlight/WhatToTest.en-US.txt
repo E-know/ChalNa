@@ -1,5 +1,5 @@
-Bring your photo colors to film
+Choose what appears on your film
 
-Try a warm, cool or monochrome look on the opening frame before exporting. Adjust the intensity and tap Apply to use the same look for every scene.
+Open Capture details before exporting. Show the date and time, show only the date, or hide the automatic stamp. The original media stays intact.
 
-Cancel an edit and check that your previous choice is intact. Switch between Story and Feed, then play the finished film. Check that the background matches the footage and the text colors and sound stay unchanged.
+Check the first frame and play through the finished film. Your choice should carry across every scene, while your own captions and lyrics remain visible. Try switching between Story and Feed, adjusting the color and making a photo cover.

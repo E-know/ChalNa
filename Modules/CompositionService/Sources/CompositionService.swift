@@ -64,9 +64,10 @@ public actor AVFoundationCompositionService: CompositionServicing {
         clipLabels: [Clip.ID: ClipLabel],
         lyrics: FilmLyrics?,
         aspect: FilmOutputAspect,
-        grade: FilmGrade = FilmGrade()
+        grade: FilmGrade = FilmGrade(),
+        stamp: FilmStamp = .dateAndTime
     ) async -> Data? {
-        let output = FilmVideoOutput(resolution: .hd, aspect: aspect, grade: grade)
+        let output = FilmVideoOutput(resolution: .hd, aspect: aspect, grade: grade, stamp: stamp)
         guard let built = try? await buildComposition(clips: [clip], rotations: rotations, transforms: transforms,
                                                      clipLabels: clipLabels, lyrics: lyrics, output: output),
               !Task.isCancelled else { return nil }
@@ -321,20 +322,11 @@ public actor AVFoundationCompositionService: CompositionServicing {
             var overlay: (image: CGImage, origin: CGPoint)?
             #if canImport(UIKit)
             let clipLabel = clipLabels[entry.clipID] ?? .default
-            let locale = LabelText.locale()
-            let key = OverlayKey(
-                time: LabelText.timeString(entry.capturedAt, locale: locale),
-                date: LabelText.dateString(entry.capturedAt, locale: locale),
-                label: clipLabel
-            )
+            let key = OverlayKey(capturedAt: entry.capturedAt, stamp: output.stamp, label: clipLabel)
             if let cached = overlayCache[key] {
                 overlay = cached
             } else {
-                overlay = Self.renderLabelOverlayImage(
-                    renderSize: renderSize,
-                    capturedAt: entry.capturedAt,
-                    clipLabel: clipLabel
-                )
+                overlay = Self.renderLabelOverlayImage(renderSize: renderSize, key: key)
                 overlayCache[key] = overlay
             }
             #endif
@@ -363,9 +355,8 @@ public actor AVFoundationCompositionService: CompositionServicing {
     #if canImport(UIKit)
     /// 한 클립 구간의 라벨(시간/날짜/커스텀)을 `renderSize` 의 투명 CALayer 트리로 쌓아 정적 CGImage 로 렌더한다.
     ///
-    /// 시각·날짜는 **항상 그려진다**(사용자가 끌 수 없다) — 따라서 "라벨이 없어서 nil" 인 경우는
-    /// 없고, nil 은 비트맵 생성 실패뿐이다. 스킵 경로에 기대는 호출자를 만들지 말 것.
-    /// 대신 같은 그림이 반복되는 비용은 `buildComposition` 의 오버레이 캐시가 막는다.
+    /// 자동 촬영 정보를 숨기고 사용자 자막도 없으면 비트맵을 만들지 않는다.
+    /// 가사는 별도 프레임 합성 단계에서 처리한다.
     ///
     /// 좌표계: 라벨 origin 들은 CoreAnimation y-UP(좌하단 원점)으로 계산된다. 이를 top-left 원점
     /// CGContext 로 렌더하면 상하가 뒤집히므로 `parentLayer.isGeometryFlipped = true` 로 보정한다
@@ -375,34 +366,38 @@ public actor AVFoundationCompositionService: CompositionServicing {
     static func renderLabelOverlayImage(
         renderSize: CGSize,
         capturedAt: Date,
-        clipLabel: ClipLabel
+        clipLabel: ClipLabel,
+        stamp: FilmStamp = .dateAndTime
     ) -> (image: CGImage, origin: CGPoint)? {
-        let minDim = min(renderSize.width, renderSize.height)
-        let dateFontSize = minDim * LabelLayout.dateFontFraction
-        let timeFontSize = minDim * LabelLayout.timeFontFraction
-        let padding = CGSize(width: renderSize.width * LabelLayout.paddingFraction, height: renderSize.height * LabelLayout.paddingFraction)
-        let stackGap = minDim * LabelLayout.stackGapFraction
+        let key = OverlayKey(capturedAt: capturedAt, stamp: stamp, label: clipLabel)
+        return renderLabelOverlayImage(renderSize: renderSize, key: key)
+    }
 
-        let locale = LabelText.locale()
-        let dateText = LabelText.dateString(capturedAt, locale: locale)
-        let timeText = LabelText.timeString(capturedAt, locale: locale)
+    private static func renderLabelOverlayImage(
+        renderSize: CGSize, key: OverlayKey
+    ) -> (image: CGImage, origin: CGPoint)? {
+        let clipLabel = key.label
+        guard key.date != nil || clipLabel.isVisible else { return nil }
 
-        // 위치는 우측 하단 고정. 시각을 날짜 위로 쌓고 둘 다 항상 그린다.
-        let timeSize = LabelText.measure(timeText, px: timeFontSize)
-        let dateSize = LabelText.measure(dateText, px: dateFontSize)
-        let origins = LabelLayout.stackedOrigins(
-            timeSize: timeSize,
-            dateSize: dateSize,
-            gap: stackGap,
-            renderSize: renderSize,
-            padding: padding
-        )
-
-        // 레이어 frame 은 전부 **캔버스 기준 y-up(좌하단 원점)** 으로 잡는다.
-        var layers: [CALayer] = [
-            makeOverlayTextLayer(text: dateText, fontSize: dateFontSize) { _ in origins.date },
-            makeOverlayTextLayer(text: timeText, fontSize: timeFontSize) { _ in origins.time },
-        ]
+        var layers: [CALayer] = []
+        if let date = key.date {
+            let minDim = min(renderSize.width, renderSize.height)
+            let padding = CGSize(width: renderSize.width * LabelLayout.paddingFraction,
+                                 height: renderSize.height * LabelLayout.paddingFraction)
+            // 날짜를 먼저 우측 하단에 고정해 시각을 꺼도 날짜가 움직이지 않게 한다.
+            let dateLayer = makeOverlayTextLayer(text: date, fontSize: minDim * LabelLayout.dateFontFraction) {
+                LabelLayout.origin(renderSize: renderSize, textSize: $0, padding: padding)
+            }
+            layers.append(dateLayer)
+            if let time = key.time {
+                let timeLayer = makeOverlayTextLayer(text: time, fontSize: minDim * LabelLayout.timeFontFraction) {
+                    LabelLayout.stackedOrigins(timeSize: $0, dateSize: dateLayer.frame.size,
+                                               gap: minDim * LabelLayout.stackGapFraction,
+                                               renderSize: renderSize, padding: padding).time
+                }
+                layers.append(timeLayer)
+            }
+        }
         // 크롭 계산용 y-up 사각형. 자동 라벨은 항등 변환이라 frame 이 곧 바운딩이지만,
         // 박스 자막은 회전이 걸릴 수 있어 `customLabelStampRect` 로 명시 계산한다.
         var yUpRects: [CGRect] = layers.map(\.frame)
@@ -717,7 +712,14 @@ public actor AVFoundationCompositionService: CompositionServicing {
 /// (renderSize 는 한 export 안에서 고정이라 키에 넣지 않는다 — 캐시 수명이 `buildComposition`
 /// 한 번의 호출로 한정되기 때문).
 private struct OverlayKey: Hashable {
-    let time: String
-    let date: String
+    let time: String?
+    let date: String?
     let label: ClipLabel
+
+    init(capturedAt: Date, stamp: FilmStamp, label: ClipLabel) {
+        let locale = LabelText.locale()
+        time = stamp == .dateAndTime ? LabelText.timeString(capturedAt, locale: locale) : nil
+        date = stamp == .hidden ? nil : LabelText.dateString(capturedAt, locale: locale)
+        self.label = label
+    }
 }
