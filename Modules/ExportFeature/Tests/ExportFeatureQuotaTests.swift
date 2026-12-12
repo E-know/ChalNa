@@ -1,5 +1,6 @@
 import AnalyticsService
 import AppCore
+import AVFoundation
 import ComposableArchitecture
 import CompositionService
 import Foundation
@@ -306,6 +307,179 @@ struct ExportFeatureQuotaTests {
         await store.receive(\.archiveCompleted) { $0.archiveStatus = .saved }
         await store.send(.homeTapped)
         await store.receive(\.delegate, .homeRequested)
+    }
+
+    private func completedFilm(photoStatus: ExportFeature.SaveStatus = .denied) -> ExportFeature.State {
+        var state = ExportFeature.State(phase: .done, progress: 1, exportedURL: movie)
+        state.entry = FilmArchiveEntry(id: UUID(), title: "제주의 오후", createdAt: .distantPast,
+                                       thumbnail: nil, clipCount: 1, liveCount: 0, duration: 1)
+        state.photoStatus = photoStatus
+        return state
+    }
+
+    @Test(arguments: [false, true])
+    func losingOnlyCopyRequiresConfirmationForTheOriginalDestination(newFilm: Bool) async {
+        var state = completedFilm()
+        if newFilm {
+            state.storageMode = .appAndPhotos
+            state.archiveStatus = .failed("저장 공간 부족")
+        }
+        let exit: ExportFeature.Action = newFilm ? .startAnotherTapped : .homeTapped
+        let destination: ExportFeature.Action.Delegate = newFilm ? .newFilmRequested : .homeRequested
+        let store = TestStore(initialState: state) { ExportFeature() }
+        await store.send(.discardConfirmed)
+        await store.send(exit) { $0.pendingExit = destination }
+        await store.send(newFilm ? .homeTapped : .startAnotherTapped)
+        await store.send(.backToEditTapped)
+        await store.send(.keepAppCopyTapped)
+        await store.send(.archiveRequested)
+        await store.send(.saveToPhotoLibraryTapped)
+        await store.send(.discardCancelled) { $0.pendingExit = nil }
+        await store.send(.discardConfirmed)
+        #expect(store.state == state)
+        await store.send(exit) { $0.pendingExit = destination }
+        await store.send(.discardConfirmed) { $0.pendingExit = nil }
+        await store.receive(\.delegate, destination)
+        await store.send(.discardConfirmed)
+        #expect(store.state.exportedURL == movie)
+    }
+
+    @Test(arguments: [true, false])
+    func eitherDestinationProtectsTheMovieAndAllowsBothExits(photosSaved: Bool) async {
+        var state = completedFilm(photoStatus: photosSaved ? .saved : .failed("공간 부족"))
+        state.storageMode = .appAndPhotos
+        state.archiveStatus = photosSaved ? .failed("등록 실패") : .saved
+        let store = TestStore(initialState: state) { ExportFeature() }
+        #expect(!store.state.canKeepAppCopy)
+        await store.send(.keepAppCopyTapped)
+        await store.send(.homeTapped)
+        await store.receive(\.delegate, .homeRequested)
+        await store.send(.startAnotherTapped)
+        await store.receive(\.delegate, .newFilmRequested)
+    }
+
+    @Test func recoveryOnlyAppliesToUnsavedCompletedPhotosOnlyMovies() {
+        var state = completedFilm()
+        #expect(state.canKeepAppCopy)
+        state.phase = .exporting
+        #expect(!state.canKeepAppCopy)
+        state.phase = .done
+        for status in [ExportFeature.SaveStatus.idle, .saving, .saved] {
+            state.photoStatus = status
+            #expect(!state.canKeepAppCopy)
+        }
+        state.photoStatus = .failed("저장 실패")
+        #expect(state.canKeepAppCopy)
+        state.storageMode = .appAndPhotos
+        #expect(!state.canKeepAppCopy)
+        state.storageMode = .photosOnly
+        state.exportedURL = nil
+        #expect(!state.canKeepAppCopy)
+        state.exportedURL = movie
+        state.entry = nil
+        #expect(!state.canKeepAppCopy)
+    }
+
+    @Test func oneOffCopyCanRetryWithoutConcurrentWritesOrEarlyExit() async throws {
+        let state = completedFilm(photoStatus: .failed("저장 실패"))
+        let id = try #require(state.entry?.id)
+        let (gate, completion) = AsyncStream<Void>.makeStream()
+        defer { completion.finish() }
+        let archive = RecordingArchive(failFirst: true, waitForCompletion: gate)
+        let store = TestStore(initialState: state) { ExportFeature() } withDependencies: {
+            $0.filmArchive = archive
+            $0.filmStoragePreference.save = { _ in Issue.record("Changed default storage") }
+        }
+        await store.send(.keepAppCopyTapped) {
+            $0.storageMode = .appAndPhotos
+            $0.archiveStatus = .saving
+        }
+        await store.receive(\.archiveCompleted) {
+            $0.archiveStatus = .failed(CocoaError(.fileWriteUnknown).localizedDescription)
+        }
+        #expect(!store.state.canKeepAppCopy)
+        await store.send(.homeTapped) { $0.pendingExit = .homeRequested }
+        await store.send(.discardCancelled) { $0.pendingExit = nil }
+        await store.send(.archiveRequested) { $0.archiveStatus = .saving }
+        await store.send(.archiveRequested)
+        await store.send(.keepAppCopyTapped)
+        await store.send(.saveToPhotoLibraryTapped)
+        await store.send(.playerPresentedChanged(true))
+        await store.send(.homeTapped)
+        await store.send(.startAnotherTapped)
+        await store.send(.backToEditTapped)
+        await store.send(.discardConfirmed)
+        completion.finish()
+        await store.receive(\.archiveCompleted) { $0.archiveStatus = .saved }
+        await store.send(.archiveRequested)
+        await store.send(.keepAppCopyTapped)
+        await store.send(.homeTapped)
+        await store.receive(\.delegate, .homeRequested)
+        let attempt = RecordingArchive.Record(id: id, photoAssetIdentifier: nil, coverSource: movie, keepAppCopy: true)
+        #expect(await archive.records == [attempt, attempt])
+    }
+
+    @Test func recoveredMP4RemainsPlayableAfterPhotoRetryAndTemporaryFileRemoval() async throws {
+        let files = FileManager.default
+        let documents = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try files.createDirectory(at: documents, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: documents) }
+        let fixture = try await BundledDevMediaSource().resolve(assetIDs: ["dev-jeju-sea"])
+        let source = documents.appendingPathComponent("export.mp4")
+        try files.copyItem(at: #require(fixture.first?.videoURL), to: source)
+        let container = try ModelContainer(for: Film.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let archive = SwiftDataFilmArchive(container: container, documents: documents)
+        let writes = LockIsolated(0)
+        let charges = LockIsolated(0)
+        let renders = LockIsolated(0)
+        let store = TestStore(initialState: ExportFeature.State()) { ExportFeature() } withDependencies: {
+            $0.uuid = .incrementing
+            $0.date.now = .distantPast
+            $0.filmArchive = archive
+            $0.filmStoragePreference.load = { .photosOnly }
+            $0.filmStoragePreference.save = { _ in Issue.record("Changed default storage") }
+            $0.exportQuotaClient = .tracking { _ in charges.withValue { $0 += 1 } }
+            $0.filmComposer = CompositionClient(export: { _, _, _, _, _, _ in
+                renders.withValue { $0 += 1 }
+                return AsyncStream {
+                    $0.yield(.completed(source))
+                    $0.finish()
+                }
+            })
+            var photos = PhotoLibraryClient.testValue
+            photos.saveVideoToPhotoLibrary = { url in
+                #expect(url == source)
+                return writes.withValue {
+                    $0 += 1
+                    return $0 == 1 ? .denied : .ok(localIdentifier: "linked-photo")
+                }
+            }
+            $0.photoWriter = photos
+        }
+        store.exhaustivity = .off
+        await store.send(.startExport(clips: fixture, rotations: [:], transforms: [:], clipLabels: [:]))
+        await store.receive(\.exportCompleted)
+        await store.receive(\.saveCompleted, .denied)
+        #expect(store.state.canKeepAppCopy)
+        #expect(try container.mainContext.fetchCount(FetchDescriptor<Film>()) == 0)
+        await store.send(.keepAppCopyTapped)
+        await store.receive(\.archiveCompleted, timeout: .seconds(5))
+        #expect(store.state.archiveStatus == .saved)
+        let saved = try #require(try container.mainContext.fetch(FetchDescriptor<Film>()).first)
+        let filename = try #require(saved.movieFilename)
+        #expect(saved.id == store.state.entry?.id && saved.photoAssetIdentifier == nil)
+        await store.send(.saveToPhotoLibraryTapped)
+        await store.receive(\.saveCompleted, .ok(localIdentifier: "linked-photo"))
+        await store.receive(\.archiveCompleted)
+        await store.finish()
+        #expect(saved.movieFilename == filename && saved.photoAssetIdentifier == "linked-photo")
+        #expect(try container.mainContext.fetchCount(FetchDescriptor<Film>()) == 1)
+        #expect(charges.value == 1 && renders.value == 1 && writes.value == 2)
+        try files.removeItem(at: source)
+        let movie = AVURLAsset(url: documents.appendingPathComponent(filename))
+        let playable = try await movie.load(.isPlayable)
+        let frame = try await AVAssetImageGenerator(asset: movie).image(at: .zero).image
+        #expect(playable && frame.width > 0 && frame.height > 0)
     }
 
     @Test func archiveCommitsOneRecordWithoutCopyingTheMovie() async throws {

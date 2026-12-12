@@ -83,6 +83,18 @@ public struct ExportView: View {
                 }
             }
         }
+        .alert("저장하지 않고 나갈까요?", isPresented: Binding(
+            get: { store.pendingExit != nil },
+            // 시스템이 먼저 알림을 닫아도 사용자가 선택한 경로를 버튼 액션까지 보존한다.
+            set: { _ in }
+        )) {
+            Button("저장하지 않고 나가기", role: .destructive) { store.send(.discardConfirmed) }
+                .accessibilityIdentifier("export.confirmDiscard")
+            Button("취소", role: .cancel) { store.send(.discardCancelled) }
+                .accessibilityIdentifier("export.cancelDiscard")
+        } message: {
+            Text("이 화면을 닫으면 완성한 영상이 사라져요.")
+        }
         .onAppear { if store.phase == .idle { store.send(.confirmationAppeared) } }
         .onChange(of: store.phase, initial: true) { _, phase in
             UIApplication.shared.isIdleTimerDisabled = phase == .exporting
@@ -179,6 +191,7 @@ public struct ExportView: View {
             Button { store.send(.playerPresentedChanged(true)) } label: { cover }
                 .buttonStyle(.plain)
                 .accessibilityLabel("완성된 영상 재생")
+                .disabled(store.isSaving)
         } else { cover.accessibilityHidden(true) }
     }
 
@@ -233,6 +246,11 @@ public struct ExportView: View {
                     .disabled(store.isSaving)
             }
             saveRow(photo: true)
+            if store.canKeepAppCopy {
+                Button("이번 필름만 앱에 저장") { store.send(.keepAppCopyTapped) }
+                    .buttonStyle(.chalNa(.secondary, size: .lg, fillWidth: true))
+                    .accessibilityIdentifier("export.keepAppCopy")
+            }
             if store.photoStatus == .saved || store.storageMode == .appAndPhotos { saveRow(photo: false) }
         }
     }

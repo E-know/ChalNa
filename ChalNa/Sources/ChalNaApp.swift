@@ -45,6 +45,11 @@ struct ChalNaApp: App {
             if AppMode.current == .devMock,
                ProcessInfo.processInfo.environment["CHALNA_UI_TEST_ISOLATE_EXPORT_QUOTA"] == "1" {
                 $0.exportQuotaClient = .tracking()
+                if ProcessInfo.processInfo.environment["CHALNA_UI_TEST_DENY_VIDEO_SAVE"] == "1" {
+                    var denied = photos
+                    denied.saveVideoToPhotoLibrary = { _ in .denied }
+                    $0.photoWriter = denied
+                }
             }
             #endif
             if case let .success(container) = library {

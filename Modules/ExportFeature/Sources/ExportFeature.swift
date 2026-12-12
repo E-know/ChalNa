@@ -40,8 +40,20 @@ public struct ExportFeature {
         public var cover: Data?
         public var isPlayerPresented = false
         public var quotaUnlocked = false
+        public var pendingExit: Action.Delegate?
 
         var isSaving: Bool { photoStatus == .saving || archiveStatus == .saving }
+        fileprivate var needsDiscardConfirmation: Bool {
+            phase == .done && exportedURL != nil && photoStatus != .saved && archiveStatus != .saved
+        }
+
+        public var canKeepAppCopy: Bool {
+            guard needsDiscardConfirmation, !isSaving, entry != nil, storageMode == .photosOnly else { return false }
+            switch photoStatus {
+            case .denied, .failed: return true
+            case .idle, .saving, .saved: return false
+            }
+        }
 
         public init(phase: ExportPhase = .idle, progress: Double = 0, exportedURL: URL? = nil,
                     resolution: FilmOutputResolution = .fullHD) {
@@ -59,6 +71,7 @@ public struct ExportFeature {
         case exportProgress(Double)
         case exportCompleted(URL)
         case exportFailed(String)
+        case keepAppCopyTapped
         case archiveRequested
         case archiveCompleted(TaskResult<Data?>)
         case saveToPhotoLibraryTapped
@@ -67,6 +80,8 @@ public struct ExportFeature {
         case backToEditTapped
         case startAnotherTapped
         case homeTapped
+        case discardConfirmed
+        case discardCancelled
         case delegate(Delegate)
 
         public enum Delegate: Equatable {
@@ -157,6 +172,12 @@ public struct ExportFeature {
                 analyticsTracker.log(.exportFailed(reason: message))
                 return .none
 
+            case .keepAppCopyTapped:
+                guard state.canKeepAppCopy, state.pendingExit == nil else { return .none }
+                // 이 필름의 저장 대상만 변경한다. 사진 앱 저장을 재시도할 때도 같은 사본을 유지한다.
+                state.storageMode = .appAndPhotos
+                return startArchive(state: &state)
+
             case .archiveRequested:
                 return startArchive(state: &state)
 
@@ -192,26 +213,40 @@ public struct ExportFeature {
                 return startArchive(state: &state)
 
             case let .playerPresentedChanged(value):
+                guard !value || (!state.isSaving && state.pendingExit == nil) else { return .none }
                 state.isPlayerPresented = value
                 return .none
             case .backToEditTapped:
+                guard state.phase != .done, state.phase != .exporting, !state.isSaving else { return .none }
                 return .run { _ in await dismiss() }
             case .startAnotherTapped:
-                guard !state.isSaving else { return .none }
-                return .send(.delegate(.newFilmRequested))
+                return requestExit(.newFilmRequested, state: &state)
             case .homeTapped:
-                guard !state.isSaving else { return .none }
-                return .send(.delegate(.homeRequested))
+                return requestExit(.homeRequested, state: &state)
+            case .discardConfirmed:
+                guard let destination = state.pendingExit, !state.isSaving else { return .none }
+                state.pendingExit = nil
+                return .send(.delegate(destination))
+            case .discardCancelled:
+                state.pendingExit = nil
+                return .none
             case .delegate:
                 return .none
             }
         }
     }
 
+    private func requestExit(_ destination: Action.Delegate, state: inout State) -> Effect<Action> {
+        guard state.phase == .done, !state.isSaving, state.pendingExit == nil else { return .none }
+        guard state.needsDiscardConfirmation else { return .send(.delegate(destination)) }
+        state.pendingExit = destination
+        return .none
+    }
+
     private func startArchive(state: inout State) -> Effect<Action> {
         let keepAppCopy = state.storageMode == .appAndPhotos
         let identifier = state.photoAssetIdentifier
-        guard let url = state.exportedURL, let entry = state.entry,
+        guard state.phase == .done, state.pendingExit == nil, let url = state.exportedURL, let entry = state.entry,
               keepAppCopy || identifier != nil, !state.isSaving, state.archiveStatus.allowsRetry else { return .none }
         state.archiveStatus = .saving
         return .run { send in
@@ -222,7 +257,8 @@ public struct ExportFeature {
     }
 
     private func startPhotoSave(state: inout State) -> Effect<Action> {
-        guard let url = state.exportedURL, !state.isSaving, state.photoStatus.allowsRetry else { return .none }
+        guard state.phase == .done, state.pendingExit == nil, let url = state.exportedURL,
+              !state.isSaving, state.photoStatus.allowsRetry else { return .none }
         state.photoStatus = .saving
         return .run { send in
             await send(.saveCompleted(photoWriter.saveVideo(at: url)))

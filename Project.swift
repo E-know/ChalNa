@@ -178,7 +178,7 @@ let project = Project(
             settings: .settings(base: [
                 "CODE_SIGN_STYLE": "Automatic",
                 "MARKETING_VERSION": "1.4.1",
-                "CURRENT_PROJECT_VERSION": "28",
+                "CURRENT_PROJECT_VERSION": "29",
                 "DEVELOPMENT_TEAM": "P2UJWPTGRX",
                 "OTHER_LDFLAGS": "$(inherited) -ObjC",
             ], configurations: [
@@ -212,6 +212,9 @@ let project = Project(
                 .target(name: "CompositionService"),
                 .target(name: "PhotosService"),
                 .external(name: "ComposableArchitecture"),
+            ],
+            additionalBuildableFolders: [
+                .folder(.relativeToManifest("Modules/PhotosService/Resources")),
             ]
         ),
         Module.unitTests(
