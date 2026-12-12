@@ -1,10 +1,15 @@
 import SwiftUI
+import MessageUI
 import ComposableArchitecture
 import DesignSystem
 import Models
 
-/// 문의·신고 화면. 분류 칩 + 멀티라인 입력 + 전송 버튼.
+/// 문의·신고 화면. 분류와 내용을 준비한 뒤 사용자가 메일 앱에서 직접 보낸다.
 public struct SupportView: View {
+    @Environment(\.openURL) private var openURL
+    @State private var copied: CopyTarget?
+    private enum CopyTarget { case address, body }
+
     @Bindable var store: StoreOf<SupportFeature>
 
     private let placeholder = String(localized: "불편한 점이나 제안을 자유롭게 적어주세요.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
@@ -18,16 +23,47 @@ public struct SupportView: View {
             VStack(alignment: .leading, spacing: 16) {
                 categoryPicker
                 editor
-                Text("모든 제보는 익명으로 전송돼요.")
-                    .font(ChalNaTypography.caption)
-                    .foregroundColor(ChalNaColor.textSecondary)
-                sendButton
+                contact
+                composeButton
+                if store.needsCopy { copyHelp }
             }
             .padding(.horizontal, 24)
             .padding(.top, 16)
             .padding(.bottom, 64)
         }
+        .scrollDismissesKeyboard(.interactively)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("완료") {
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
+                                                    to: nil, from: nil, for: nil)
+                }
+                .accessibilityIdentifier("support.done")
+            }
+        }
         .chalNaScreen()
+        .onChange(of: store.text) { _, _ in copied = nil }
+        .onChange(of: store.opening?.id, initial: true) { _, _ in
+            guard let draft = store.opening, let url = draft.mailtoURL else { return }
+            openURL(url) { accepted in
+                Task { @MainActor in store.send(.externalAppOpened(draft.id, accepted: accepted)) }
+            }
+        }
+        .sheet(item: Binding(
+            get: { store.composing },
+            set: { value in
+                if value == nil, let draft = store.composing {
+                    store.send(.composerFinished(draft.id, .cancelled))
+                }
+            }
+        )) { draft in
+            SupportMailComposer(draft: draft) { result in
+                store.send(.composerFinished(draft.id, result))
+            }
+            .ignoresSafeArea()
+            .interactiveDismissDisabled()
+        }
         .navigationTitle("문의·신고")
         .navigationBarTitleDisplayMode(.inline)
         .alert(
@@ -72,6 +108,7 @@ public struct SupportView: View {
                     categoryChip(category)
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(store.category == category ? .isSelected : [])
             }
             Spacer(minLength: 0)
         }
@@ -103,24 +140,74 @@ public struct SupportView: View {
                        text: $store.text.sending(\.textChanged))
     }
 
-    // MARK: - Send
-
-    private var sendButton: some View {
-        Button {
-            store.send(.sendTapped)
-        } label: {
-            if store.isSending {
-                ProgressView().tint(ChalNaColor.onAccent)
-            } else {
-                Text("전송")
+    private var contact: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    address
+                    Spacer(minLength: 0)
+                    copyAddress
+                }
+                VStack(alignment: .leading, spacing: 4) { address; copyAddress }
             }
+            Text("메일 앱에서 내용을 확인하고 보내세요. 보내는 사람의 이메일 주소가 함께 전달돼요.")
+                .font(ChalNaTypography.label)
+                .foregroundStyle(ChalNaColor.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .buttonStyle(.chalNa(.primary, size: .lg, fillWidth: true))
-        .disabled(isSendDisabled)
     }
 
-    private var isSendDisabled: Bool {
-        store.isSending || store.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    private var address: some View {
+        Text(verbatim: SupportMailDraft.recipient)
+            .font(ChalNaTypography.body)
+            .foregroundStyle(ChalNaColor.textPrimary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+    }
+
+    private var copyAddress: some View {
+        Button {
+            copy(SupportMailDraft.recipient, target: .address)
+        } label: {
+            Text(copied == .address ? LocalizedStringKey("주소 복사 완료") : "주소 복사")
+        }
+        .buttonStyle(.chalNa(.ghost, size: .md))
+        .accessibilityIdentifier("support.copyAddress")
+    }
+
+    private var composeButton: some View {
+        Button("이메일 작성") {
+            copied = nil
+            store.send(.composeTapped(canCompose: MFMailComposeViewController.canSendMail()))
+        }
+        .buttonStyle(.chalNa(.primary, size: .lg, fillWidth: true))
+        .disabled(store.busy || store.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        .accessibilityIdentifier("support.compose")
+    }
+
+    private var copyHelp: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("메일 앱을 열 수 없어요")
+                .font(ChalNaTypography.headline)
+                .foregroundStyle(ChalNaColor.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            Text("주소와 내용을 복사해 사용 중인 메일 앱에 붙여넣어 주세요.")
+                .font(ChalNaTypography.body)
+                .foregroundStyle(ChalNaColor.textSecondary)
+            Button {
+                copy(store.text, target: .body)
+            } label: {
+                Text(copied == .body ? LocalizedStringKey("내용 복사 완료") : "내용 복사")
+            }
+            .buttonStyle(.chalNa(.secondary, size: .lg, fillWidth: true))
+            .accessibilityIdentifier("support.copyBody")
+        }
+        .padding(.top, 8)
+    }
+
+    private func copy(_ text: String, target: CopyTarget) {
+        UIPasteboard.general.setItems([["public.utf8-plain-text": text]], options: [.localOnly: true])
+        copied = target
     }
 
     private var redeemCodeSheet: some View {

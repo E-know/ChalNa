@@ -1,9 +1,10 @@
 import ComposableArchitecture
+import Foundation
 import AnalyticsService
 import AppCore
 import Models
 
-/// 문의·신고 화면. 자유 텍스트 + 분류를 텔레그램 봇으로 전송.
+/// 문의·신고 화면. 자유 텍스트 + 분류로 사용자가 확인할 메일 초안을 준비한다.
 @Reducer
 public struct SupportFeature {
     public init() {}
@@ -12,7 +13,10 @@ public struct SupportFeature {
     public struct State: Equatable {
         public var text = ""
         public var category: FeedbackCategory = .bug
-        public var isSending = false
+        var composing: SupportMailDraft?
+        var opening: SupportMailDraft?
+        var needsCopy = false
+        var busy: Bool { composing != nil || opening != nil }
         /// 성공 알림을 확인하면 설정 목록으로 돌아간다.
         public var alert: AlertInfo?
         public var otherCategoryTapCount = 0
@@ -28,12 +32,14 @@ public struct SupportFeature {
         public let isSuccess: Bool
     }
 
+    public enum MailResult: Sendable { case cancelled, saved, sent, failed }
+
     public enum Action {
         case textChanged(String)
         case categorySelected(FeedbackCategory)
-        case sendTapped
-        case sendSucceeded
-        case sendFailed(reason: String)
+        case composeTapped(canCompose: Bool)
+        case composerFinished(UUID, MailResult)
+        case externalAppOpened(UUID, accepted: Bool)
         case alertDismissed
         case redeemPresentedChanged(Bool)
         case redeemCodeChanged(String)
@@ -46,7 +52,6 @@ public struct SupportFeature {
         }
     }
 
-    @Dependency(\.feedbackClient) var feedbackClient
     @Dependency(\.analyticsTracker) var analyticsTracker
     @Dependency(\.exportQuotaClient) var exportQuotaClient
 
@@ -54,10 +59,13 @@ public struct SupportFeature {
         Reduce { state, action in
             switch action {
             case let .textChanged(value):
+                guard !state.busy else { return .none }
                 state.text = value
+                if value.isEmpty { state.needsCopy = false }
                 return .none
 
             case let .categorySelected(category):
+                guard !state.busy else { return .none }
                 state.category = category
                 if category == .other {
                     state.otherCategoryTapCount += 1
@@ -72,32 +80,42 @@ public struct SupportFeature {
                 }
                 return .none
 
-            case .sendTapped:
-                let trimmed = state.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !trimmed.isEmpty, !state.isSending else { return .none }
-                state.isSending = true
-                let category = state.category
-                return .run { send in
-                    let report = FeedbackReport.current(text: trimmed, category: category)
-                    do {
-                        try await feedbackClient.send(report)
-                        await send(.sendSucceeded)
-                    } catch {
-                        await send(.sendFailed(reason: error.localizedDescription))
-                    }
+            case let .composeTapped(canCompose):
+                guard !state.busy, state.alert == nil,
+                      let draft = SupportMailDraft(text: state.text, category: state.category) else { return .none }
+                state.needsCopy = false
+                if canCompose {
+                    state.composing = draft
+                } else if draft.mailtoURL != nil {
+                    state.opening = draft
+                } else {
+                    state.needsCopy = true
                 }
-
-            case .sendSucceeded:
-                analyticsTracker.log(.feedbackSubmitted(category: state.category.rawValue))
-                state.isSending = false
-                state.text = ""
-                state.alert = AlertInfo(message: String(localized: "소중한 의견 감사합니다. 잘 전달했어요.", bundle: AppLocalization.bundle, locale: AppLocalization.locale), isSuccess: true)
                 return .none
 
-            case let .sendFailed(reason):
-                analyticsTracker.log(.feedbackSendFailed(reason: reason))
-                state.isSending = false
-                state.alert = AlertInfo(message: reason, isSuccess: false)
+            case let .externalAppOpened(id, accepted):
+                guard state.opening?.id == id else { return .none }
+                state.opening = nil
+                // 다른 앱이 URL을 받아도 사용자가 메일을 보냈는지는 알 수 없다.
+                state.needsCopy = !accepted
+                return .none
+
+            case let .composerFinished(id, result):
+                guard state.composing?.id == id else { return .none }
+                state.composing = nil
+                switch result {
+                case .sent:
+                    analyticsTracker.log(.feedbackSubmitted(category: state.category.rawValue))
+                    state.text = ""
+                    state.alert = AlertInfo(message: String(localized: "메일 앱에 전송을 요청했어요.",
+                                                           bundle: AppLocalization.bundle, locale: AppLocalization.locale),
+                                            isSuccess: true)
+                case .failed:
+                    analyticsTracker.log(.feedbackSendFailed(reason: "mail_composer"))
+                    state.needsCopy = true
+                case .cancelled, .saved:
+                    break
+                }
                 return .none
 
             case .alertDismissed:

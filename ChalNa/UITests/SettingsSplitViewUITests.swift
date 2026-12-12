@@ -121,6 +121,43 @@ final class SettingsSplitViewUITests: XCTestCase {
         tap(initial)
     }
 
+    #if targetEnvironment(simulator)
+    func testSupportMailDraftFallbackKeepsUserTextWithoutSending() throws {
+        continueAfterFailure = false
+        let simulator = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] ?? ""
+        try XCTSkipUnless(simulator.hasPrefix("ChalNa-") && simulator.hasSuffix("-Studio"),
+                          "메일 계정이 없는 전용 시뮬레이터에서 실행합니다.")
+        let app = XCUIApplication()
+        app.launchEnvironment["CHALNA_APP_MODE"] = "devMock"
+        app.launchArguments = ["-AppleLanguages", "(ko)", "-appLanguage", "ko"]
+        app.launch()
+        tap(app.buttons["home.settings"])
+        tap(app.descendants(matching: .any).matching(identifier: "settings.support").firstMatch)
+        let compose = app.buttons["support.compose"].firstMatch
+        XCTAssertTrue(compose.waitForExistence(timeout: 8))
+        XCTAssertFalse(compose.isEnabled)
+        let editor = app.textViews.firstMatch
+        tap(editor)
+        let draft = "Keep this test draft & line 2 + line 3"
+        editor.typeText(draft)
+        if app.keyboards.firstMatch.exists {
+            tap(app.buttons["support.done"].firstMatch)
+        }
+        if !compose.isHittable { app.swipeUp() }
+        tap(compose)
+        let fallback = app.buttons["support.copyBody"].firstMatch
+        XCTAssertTrue(fallback.waitForExistence(timeout: 8))
+        if !fallback.isHittable { app.swipeUp() }
+        XCTAssertTrue(fallback.isHittable)
+        XCTAssertTrue(app.buttons["support.copyAddress"].firstMatch.exists)
+        XCTAssertEqual(editor.value as? String, draft)
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "support-mail-copy"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+    #endif
+
     func testSettingsNavigationPreservesTheUnsentSupportDraft() {
         continueAfterFailure = false
         let app = XCUIApplication()

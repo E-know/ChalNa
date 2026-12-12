@@ -1571,23 +1571,6 @@
         }
       }
     },
-    "모든 제보는 익명으로 전송돼요." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "All reports are sent anonymously."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "すべての報告は匿名で送信されます。"
-          }
-        }
-      }
-    },
     "문의·신고" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -7721,6 +7704,159 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "上下にスワイプして上下の構図を調整します。"
+          }
+        }
+      }
+    },
+    "주소 복사" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy address"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アドレスをコピー"
+          }
+        }
+      }
+    },
+    "주소 복사 완료" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Address copied"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コピーしました"
+          }
+        }
+      }
+    },
+    "내용 복사" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy message"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本文をコピー"
+          }
+        }
+      }
+    },
+    "내용 복사 완료" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Message copied"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本文をコピーしました"
+          }
+        }
+      }
+    },
+    "이메일 작성" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compose email"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メールを作成"
+          }
+        }
+      }
+    },
+    "메일 앱에 전송을 요청했어요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your message was handed to Mail for sending."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メールアプリに送信を依頼しました。"
+          }
+        }
+      }
+    },
+    "메일 앱에서 내용을 확인하고 보내세요. 보내는 사람의 이메일 주소가 함께 전달돼요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review and send your message in your email app. The recipient will see your email address."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メールアプリで内容を確認して送信してください。差出人のメールアドレスも相手に伝わります。"
+          }
+        }
+      }
+    },
+    "메일 앱을 열 수 없어요" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can’t open an email app"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メールアプリを開けません"
+          }
+        }
+      }
+    },
+    "주소와 내용을 복사해 사용 중인 메일 앱에 붙여넣어 주세요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy the address and message and paste them into your email app."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アドレスと本文をコピーし、お使いのメールアプリに貼り付けてください。"
           }
         }
       }

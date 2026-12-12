@@ -1,5 +1,5 @@
-Turn one landscape into a swipeable feed post
+Review your feedback before sending
 
-Open Photo prints, pick one landscape photo and tap Panorama. Choose two or three 4:5 photos. Drag to move your subject away from a seam, then tap each number to inspect that photo.
+Open the support form in Settings. Type a message, dismiss the keyboard with Done and tap Compose email. Review the recipient and message. Sending a message shares your email address with the recipient. For this test, close the draft without sending it.
 
-Try a different color and save while looking at one page. All pages should be saved at 1080 × 1350 without the guides or numbers. In Instagram, select them in order starting with 1 and check how they line up. You can stop at the preview.
+If an email app can’t open, check that you can copy the address and message separately. Make sure your text is still there after canceling or switching between settings.

@@ -131,8 +131,6 @@ let project = Project(
                 with: [
                     "CFBundleShortVersionString": "$(MARKETING_VERSION)",
                     "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
-                    "TelegramFeedbackBotToken": "$(TELEGRAM_FEEDBACK_BOT_TOKEN)",
-                    "TelegramFeedbackChatID": "$(TELEGRAM_FEEDBACK_CHAT_ID)",
                     // 수출 규정 준수: 표준 HTTPS(TLS) 외 독자 암호화를 쓰지 않으므로 면제 대상.
                     // 이 키가 있으면 App Store Connect 제출 시 암호화 질문을 매번 묻지 않는다.
                     "ITSAppUsesNonExemptEncryption": false,
@@ -179,12 +177,9 @@ let project = Project(
             settings: .settings(base: [
                 "CODE_SIGN_STYLE": "Automatic",
                 "MARKETING_VERSION": "1.4.1",
-                "CURRENT_PROJECT_VERSION": "40",
+                "CURRENT_PROJECT_VERSION": "41",
                 "DEVELOPMENT_TEAM": "P2UJWPTGRX",
                 "OTHER_LDFLAGS": "$(inherited) -ObjC",
-            ], configurations: [
-                .debug(name: "Debug", xcconfig: "Tuist/Config/TelegramFeedback.xcconfig"),
-                .release(name: "Release", xcconfig: "Tuist/Config/TelegramFeedback.xcconfig"),
             ])
         ),
         // StoreKit 로컬 상점은 앱 호스트가 필요하다. 모의 상품은 이 테스트 번들 안에서만 사용한다.

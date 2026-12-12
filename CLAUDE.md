@@ -39,7 +39,7 @@ xcodebuild ... test \
   -only-testing:TimelineFeatureTests/TimelinePlaybackTests/testCurrentClipEnded_AdvancesCurrentIndex
 ```
 
-문의·신고 전송을 검증하는 로컬 빌드에서는 `Tuist/Config/TelegramFeedback.local.xcconfig`에 `TELEGRAM_FEEDBACK_BOT_TOKEN = …`을 설정한다. 수신 채팅을 바꿀 때는 같은 파일에 `TELEGRAM_FEEDBACK_CHAT_ID = …`을 설정한다. Xcode Cloud에서는 같은 이름의 환경 변수를 사용하고 봇 토큰은 비밀로 표시한다. 토큰은 빌드된 앱에 포함된다.
+문의·신고는 공개 지원 주소로 보낼 이메일 초안을 만든다. 앱과 빌드 설정에 전송용 자격 증명을 넣지 않는다. 문의 테스트에서는 작성기 표시, 취소, 복사와 초안 보존까지만 확인한다.
 
 - **스킴이 두 개다**:
   - `ChalNa` — 실제 사진 라이브러리 사용(`AppMode.real`).
@@ -127,7 +127,7 @@ External(SPM): ComposableArchitecture(TCA) · FirebaseAnalytics
   - `PhotoLibraryClient` (`photoLibraryClient`) — 권한/PHAsset 조회/Live Photo 추출/저장 등 클로저 묶음. live 헬퍼 함수들이 구현.
   - `AnalyticsTrackerKey` (`analyticsTracker`) — 기본 live/test/preview 모두 `NoopAnalyticsTracker`, 실제 Firebase 주입은 `ChalNaApp.init`의 `prepareDependencies`에서.
   - `ExportQuotaClient` (`exportQuotaClient`, AppCore) — `reserveExport`/`redeem`. liveValue 가 UserDefaults 기반 `ExportQuotaUserDefaults` 를 래핑. `ExportFeature` 가 소비.
-  - `FeedbackClient` (`feedbackClient`, SettingsFeature) — `send(FeedbackReport)`. liveValue 가 텔레그램 봇 `sendMessage`를 호출하고 HTTP 2xx, `ok: true`, 유효한 `result.message_id`를 확인한다. 실패는 `FeedbackError`(LocalizedError)이며 HTTP 상태와 텔레그램 오류 코드는 `Feedback` 로그로 확인한다.
+  - `SupportMailDraft` (SettingsFeature)는 문의 제목과 원문, 기본 메일 앱으로 넘길 URL을 준비한다. 발송은 사용자가 직접 결정한다.
 - 무거운 구현은 **`actor`** (`AVFoundationCompositionService: CompositionServicing`, `BundledDevMediaSource: DevMediaSourcing`). 프로토콜로 추상화한다. `MockPhotoLibraryService`(+`PhotoLibraryServicing`)는 PhotoKit 통합 전 스텁으로 현재 참조가 0건인 죽은 코드다 — 새 코드가 여기 기대지 않게 한다.
 - 진행률/스트리밍은 **`AsyncStream`** 으로 래핑 (예: `CompositionService`의 `export()`가 `AsyncStream<ExportEvent>` 반환 — `.progress/.completed/.failed`).
 - 완성 리듀서는 `@Dependency(\.filmComposer)`를 통해 합성 진행 이벤트를 구독한다.
