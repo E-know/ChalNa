@@ -609,7 +609,7 @@ struct ExportFeatureQuotaTests {
         #expect(playable && frame.width > 0 && frame.height > 0)
     }
 
-    @Test func archiveCommitsOneRecordWithoutCopyingTheMovie() async throws {
+    @Test func failedCoverExtractionNeverRestoresTheSourceThumbnailOrCopiesTheMovie() async throws {
         let container = try ModelContainer(for: Film.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
         let documents = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: documents) }
@@ -630,7 +630,7 @@ struct ExportFeatureQuotaTests {
         #expect(films.count == 1)
         let film = try #require(films.first)
         #expect(film.photoAssetIdentifier == "exported-photo")
-        #expect(film.thumbnailData == entry.thumbnail)
+        #expect(entry.thumbnail != nil && film.thumbnailData == nil)
         #expect(film.movieFilename == nil)
         #expect(!FileManager.default.fileExists(atPath: documents.appendingPathComponent("app-films").path))
         try await archive.remove(id: entry.id)
@@ -653,6 +653,7 @@ struct ExportFeatureQuotaTests {
         _ = try await archive.archive(entry, photoAssetIdentifier: nil, coverSource: source, keepAppCopy: true)
         let film = try #require(try container.mainContext.fetch(FetchDescriptor<Film>()).first)
         #expect(film.photoAssetIdentifier == nil)
+        #expect(film.thumbnailData == nil)
         let copiedMovie = documents.appendingPathComponent(try #require(film.movieFilename))
         #expect(try Data(contentsOf: copiedMovie) == Data([1, 2, 3]))
 

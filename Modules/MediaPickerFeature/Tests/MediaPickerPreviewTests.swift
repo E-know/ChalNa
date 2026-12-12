@@ -306,6 +306,21 @@ extension MediaPickerPreviewTests {
         #expect(store.state.timelineClips().first?.videoURL == still.videoURL)
     }
 
+    @Test func anUnknownDurationNeverSilentlyTruncatesVideoToThreeSeconds() {
+        for length: TimeInterval? in [nil, 0, -1, .infinity, .nan] {
+            var state = MediaPickerFeature.State()
+            let broken = PickedMedia(
+                id: "video", kind: .video, thumbnailData: Data([1]), videoURL: URL(fileURLWithPath: "/test.mov"),
+                capturedAt: nil, duration: length, displaySize: nil
+            )
+            Self.finishImport([broken], in: &state)
+            #expect(!state.canProceed && state.hasUnavailableMedia)
+            #expect(state.timelineClips().isEmpty)
+            Self.finishImport([Self.scene("video", .video)], in: &state)
+            #expect(state.canProceed && state.timelineClips().count == 1)
+        }
+    }
+
     @Test func cancelledImportOnlyKeepsFinishedPhotoScenes() {
         let id = UUID()
         var state = MediaPickerFeature.State()

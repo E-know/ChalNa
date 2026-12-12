@@ -159,7 +159,7 @@ public struct ExportFeature {
                 state.storageMode = filmStoragePreference.load()
                 state.entry = FilmArchiveEntry(
                     id: id, title: title.isEmpty ? "ChalNa" : title, createdAt: now,
-                    thumbnail: clips.first?.thumbnailData, clipCount: clips.count,
+                    thumbnail: nil, clipCount: clips.count,
                     liveCount: clips.filter { $0.kind == .live }.count,
                     duration: clips.reduce(0) { $0 + $1.duration },
                     photoCount: clips.filter { $0.kind == .photo }.count

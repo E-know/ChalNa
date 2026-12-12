@@ -36,6 +36,7 @@ struct ChalNaApp: App {
     }
 
     init() {
+        PickerWorkspace.cleanPreviousImports()
         if Self.usesLiveServices {
             StudioStore.shared.start()
         }

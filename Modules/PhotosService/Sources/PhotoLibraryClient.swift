@@ -134,17 +134,10 @@ extension PhotoLibraryClient: DependencyKey {
         },
         loadVideoURL: { assetID, kind in
             guard kind.hasMotion else { return nil }
-            return await loadVideoURLImpl(forAssetID: assetID)
+            return await loadVideoURLImpl(forAssetID: assetID, kind: kind)
         },
         loadVideoDuration: { url in
-            let asset = AVURLAsset(url: url)
-            do {
-                let cm = try await asset.load(.duration)
-                let seconds = CMTimeGetSeconds(cm)
-                return seconds.isFinite && seconds > 0 ? seconds : nil
-            } catch {
-                return nil
-            }
+            await playableVideoDuration(AVURLAsset(url: url))
         },
         loadDisplaySize: { url in
             let asset = AVURLAsset(url: url)
@@ -271,8 +264,8 @@ private func loadPlayerItemImpl(forAssetID localID: String) async -> AVPlayerIte
 private func loadShareURLImpl(forAssetID localID: String) async -> URL? {
     guard !Task.isCancelled, let asset = storedVideoAsset(with: localID) else { return nil }
     let resources = PHAssetResource.assetResources(for: asset)
-    guard let resource = resources.first(where: { $0.type == .fullSizeVideo })
-        ?? resources.first(where: { $0.type == .video }) else { return nil }
+    guard let index = MotionResourceSelection(resources.map(\.type), kind: .video).videoIndex else { return nil }
+    let resource = resources[index]
     let ext = URL(fileURLWithPath: resource.originalFilename).pathExtension
     let url = FileManager.default.temporaryDirectory
         .appendingPathComponent(UUID().uuidString)
@@ -320,19 +313,12 @@ private func loadThumbnailImpl(forAssetID localID: String) async -> Data? {
     }
 }
 
-private func loadVideoURLImpl(forAssetID localID: String) async -> URL? {
+private func loadVideoURLImpl(forAssetID localID: String, kind: PhotoLibraryAssetKind) async -> URL? {
     guard let asset = fetchAsset(with: localID) else { return nil }
 
     let resources = PHAssetResource.assetResources(for: asset)
-    let preferredTypes: [PHAssetResourceType] = [
-        .pairedVideo, .fullSizePairedVideo, .video, .fullSizeVideo
-    ]
-    guard let resource = preferredTypes
-            .lazy.compactMap({ type in resources.first(where: { $0.type == type }) })
-            .first
-    else {
-        return nil
-    }
+    guard let index = MotionResourceSelection(resources.map(\.type), kind: kind).videoIndex else { return nil }
+    let resource = resources[index]
 
     let destURL = FileManager.default.temporaryDirectory
         .appendingPathComponent("paired-\(UUID().uuidString).mov")

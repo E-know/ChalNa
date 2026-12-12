@@ -167,14 +167,16 @@ public struct ExportView: View {
     }
 
     private var posterRequest: PosterRequest? {
-        if store.phase == .idle { return .preview(store.aspect, store.grade, store.stamp) }
+        if store.phase == .idle || store.phase == .exporting || (store.phase == .done && store.isSaving) {
+            return .preview(store.aspect, store.grade, store.stamp)
+        }
         if store.phase == .done, store.cover == nil, !store.isSaving, let url = store.exportedURL {
             return .movie(url)
         }
         return nil
     }
 
-    // 첫 프레임만 요청한다. 내보내기를 시작하거나 비율을 다시 바꾼 뒤의 늦은 응답은 버린다.
+    // 비율과 색감이 같은 합성 결과를 만드는 동안 재사용한다. 설정이 달라지면 늦은 응답은 버린다.
     private func loadPoster(_ request: PosterRequest?) async {
         guard let request else {
             posterFrame = nil
@@ -202,17 +204,11 @@ public struct ExportView: View {
                 Image(uiImage: image).resizable().scaledToFit()
             } else if let posterFrame, posterFrame.request == posterRequest {
                 Image(uiImage: posterFrame.image).resizable().scaledToFit()
-            } else if let clip = session.clips.first {
-                let size = CGSize(width: h * FilmOutputAspect.story.ratio, height: h)
-                ZStack {
-                    if store.aspect == .feed {
-                        thumbnail(clip, size: size, showLabels: false)
-                            .scaleEffect(width / size.width * 1.1)
-                            .blur(radius: width * 0.04, opaque: true)
-                    }
-                    thumbnail(clip, size: size, showLabels: true)
+            } else {
+                ChalNaColor.surface.overlay {
+                    ChalNaIcon(.film, size: 26).foregroundStyle(ChalNaColor.textSecondary)
                 }
-            } else { ChalNaColor.surface }
+            }
         }
         .frame(width: width, height: h)
         .clipped()
@@ -223,58 +219,6 @@ public struct ExportView: View {
                 .accessibilityLabel("완성된 영상 재생")
                 .disabled(store.isSaving)
         } else { cover.accessibilityHidden(true) }
-    }
-
-    private func thumbnail(_ clip: Clip, size: CGSize, showLabels: Bool) -> some View {
-        let rotation = session.rotation(for: clip.id)
-        let rect = ClipFraming.resolvedRect(display: clip.displaySize ?? size, rotation: rotation,
-                                            render: size, transform: session.transform(for: clip.id))
-        return ZStack(alignment: .bottomTrailing) {
-            ChalNaColor.canvas
-            clip.thumbnailView()
-                .frame(width: rotation.swapsAxes ? rect.height : rect.width,
-                       height: rotation.swapsAxes ? rect.width : rect.height)
-                .rotationEffect(.degrees(rotation.degrees))
-                .position(x: rect.midX, y: rect.midY)
-            if showLabels {
-                if clip.hasCaptureDate, store.stamp != .hidden {
-                    VStack(alignment: .trailing, spacing: size.width * LabelLayout.stackGapFraction) {
-                        if store.stamp == .dateAndTime {
-                            Text(verbatim: LabelText.timeString(clip.capturedAt))
-                                .font(LabelText.font(px: size.width * LabelLayout.timeFontFraction))
-                        }
-                        Text(verbatim: LabelText.dateString(clip.capturedAt))
-                            .font(LabelText.font(px: size.width * LabelLayout.dateFontFraction))
-                    }
-                    .foregroundStyle(ChalNaColor.onMedia.opacity(LabelLayout.opacity))
-                    .padding(.trailing, size.width * LabelLayout.paddingFraction)
-                    .padding(.bottom, size.height * LabelLayout.paddingFraction)
-                }
-                let label = session.label(for: clip.id)
-                if label.isVisible { caption(label, size: size) }
-            }
-        }
-        .frame(width: size.width, height: size.height)
-        .clipped()
-    }
-
-    private func caption(_ label: ClipLabel, size: CGSize) -> some View {
-        let font = label.fontPx(canvasHeight: size.height)
-        let box = ClipLabelMetrics.paddedBoxSize(label.text, fontPx: font)
-        return Text(verbatim: label.text)
-            .font(Font(ClipLabelMetrics.uiFont(px: font)))
-            .tracking(ClipLabel.BoxStyle.letterSpacing(for: font))
-            .foregroundStyle(label.hasBackground ? ChalNaColor.onMediaDark : ChalNaColor.onMedia)
-            .fixedSize()
-            .frame(width: box.width, height: box.height)
-            .background(label.hasBackground ? ChalNaColor.onMedia : .clear)
-            .overlay {
-                if label.hasBackground {
-                    Rectangle().strokeBorder(ChalNaColor.onMediaDark, lineWidth: font * ClipLabel.BoxStyle.borderWidthFraction)
-                }
-            }
-            .rotationEffect(label.previewRotation)
-            .position(x: label.position.x * size.width, y: label.position.y * size.height)
     }
 
     private var completionLabel: some View {
@@ -505,27 +449,22 @@ public struct ExportView: View {
     private var progressView: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                GeometryReader { proxy in
-                    let n = min(3, session.clips.count)
-                    let width = max(0, proxy.size.width - CGFloat(max(0, n - 1)) * 8) / CGFloat(max(1, n))
-                    HStack(spacing: 8) {
-                        ForEach(session.clips.prefix(3)) { clip in
-                            clip.thumbnailView()
-                                .frame(width: width, height: 145)
-                                .clipped()
-                                .clipShape(RoundedRectangle(cornerRadius: ChalNaRadius.sm))
-                        }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 16) {
+                        poster(width: 208 * store.aspect.ratio)
+                        titleBlock.frame(minWidth: 138, alignment: .leading)
+                    }
+                    VStack(alignment: .leading, spacing: 12) {
+                        poster(width: 145 * store.aspect.ratio)
+                        titleBlock
                     }
                 }
-                .frame(height: 145)
                 Text("장면을 이어 붙이는 중").font(ChalNaTypography.title)
                 Text(store.progress, format: .percent.precision(.fractionLength(0)))
                     .font(ChalNaTypography.display)
                     .foregroundStyle(ChalNaColor.accent)
                     .monospacedDigit()
                 ChalNaProgressBar(progress: store.progress)
-                Text("\(title) · 클립 \(count)개").font(ChalNaTypography.label)
-                    .foregroundStyle(ChalNaColor.textSecondary)
             }
             .frame(maxWidth: 560, alignment: .leading)
             .padding(.horizontal, 24)

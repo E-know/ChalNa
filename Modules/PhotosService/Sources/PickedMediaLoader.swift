@@ -56,6 +56,56 @@ public extension PickedMediaLoading {
     }
 }
 
+/// Photos의 배열 순서가 달라져도 같은 편집 버전에서 영상과 대체 스틸을 고른다.
+/// 실제 전송은 선택된 리소스 한 건만 시도한다.
+struct MotionResourceSelection: Sendable {
+    let videoIndex: Int?
+    let stillIndex: Int?
+    let hasEditedMovie: Bool
+    let hasEditedStill: Bool
+
+    init(_ types: [PHAssetResourceType], kind: PhotoLibraryAssetKind) {
+        hasEditedStill = kind == .livePhoto && types.contains(.fullSizePhoto)
+        switch kind {
+        case .video:
+            let edit = types.firstIndex(of: .fullSizeVideo)
+            videoIndex = edit ?? types.firstIndex(of: .video)
+            stillIndex = nil
+            hasEditedMovie = edit != nil
+        case .livePhoto:
+            let edit = types.firstIndex(of: .fullSizePairedVideo)
+            videoIndex = edit ?? (hasEditedStill ? nil : types.firstIndex(of: .pairedVideo))
+            // 편집된 영상에서 첫 프레임을 뽑지 못해도 원본 정지 사진은 노출하지 않는다.
+            stillIndex = types.firstIndex(of: .fullSizePhoto) ?? (edit == nil ? types.firstIndex(of: .photo) : nil)
+            hasEditedMovie = edit != nil
+        case .image, .unknown:
+            videoIndex = nil
+            stillIndex = nil
+            hasEditedMovie = false
+        }
+    }
+
+    /// 현재 표시 형식이 사진으로 명시된 경우에만 움직임을 끈 편집본을 사진으로 받는다.
+    func editedPhotoIndex(for style: PHAsset.PlaybackStyle) -> Int? {
+        hasEditedStill && !hasEditedMovie && style == .image ? stillIndex : nil
+    }
+
+    /// 편집본의 전송·디코딩 실패나 시간 초과 뒤에는 공급자의 별도 원본 영상을 열지 않는다.
+    func canTryAnotherSource(after result: PickedMedia?) -> Bool {
+        result == nil && !hasEditedMovie && !hasEditedStill && !Task.isCancelled
+    }
+}
+
+/// 오디오만 남은 꼬리를 타임라인에서 제외한다. 0초 이외의 시작점은 트림 좌표를 바꾸지 않는다.
+func playableVideoDuration(_ asset: AVURLAsset) async -> TimeInterval? {
+    guard let duration = try? await asset.load(.duration), duration.isNumeric, duration > .zero else { return nil }
+    guard let video = try? await asset.loadTracks(withMediaType: .video).first,
+          let range = try? await video.load(.timeRange),
+          range.start == .zero, range.duration.isNumeric, range.duration > .zero
+    else { return duration.seconds }
+    return min(duration, range.duration).seconds
+}
+
 public actor PickedMediaLoader: PickedMediaLoading {
     public nonisolated let id: String
     private let assetID: String?
@@ -94,14 +144,35 @@ public actor PickedMediaLoader: PickedMediaLoading {
             if advanced { progress(value) }
         }
 
-        if isSharedAlbum, let asset,
-           let item = await attempt(progress: report, { folder, transfer in
-               await self.read(asset: asset, in: folder, transfer: transfer)
-           }) { return item }
+        // 선택기는 현재 버전을 요청한다. 보관함에서 편집본이 확인되면 해당 버전을
+        // 명시적으로 고정하고, 전송이 실패해도 다른 표현을 열지 않는다.
+        let kind: PhotoLibraryAssetKind = asset?.mediaType == .video ? .video : .livePhoto
+        let resources = isMotion ? asset.map { PHAssetResource.assetResources(for: $0) } ?? [] : []
+        let selection = MotionResourceSelection(resources.map(\.type), kind: kind)
+        if selection.hasEditedStill && !selection.hasEditedMovie {
+            guard let asset, let index = selection.editedPhotoIndex(for: asset.playbackStyle) else { return nil }
+            let still = resources[index]
+            return await attempt(progress: report) { folder, transfer in
+                let copy = Self.makeURL(in: folder, extension: (still.originalFilename as NSString).pathExtension)
+                guard await Self.write(still, to: copy, transfer: transfer, upTo: 0.5) else { return nil }
+                return await self.encodePhoto(copy: copy, capturedAt: asset.creationDate, in: folder, transfer: transfer)
+            }
+        }
+        if isSharedAlbum || selection.hasEditedMovie {
+            let item = await read(resources, selection: selection, kind: kind, capturedAt: asset?.creationDate, progress: report)
+            if !selection.canTryAnotherSource(after: item) { return item }
+        }
 
-        if offersLivePhoto, let item = await attempt(progress: report, { folder, transfer in
-            await self.readLivePhoto(in: folder, transfer: transfer, capturedAt: asset?.creationDate)
-        }) { return item }
+        if offersLivePhoto, let photo = await livePhoto(progress: report) {
+            // 객체를 받기 전에 공급자가 멈추면 기존 동영상 대체 경로를 유지한다.
+            // 받은 뒤에는 전송 시간 초과가 발생해도 편집본 유무를 잊지 않는다.
+            let paired = PHAssetResource.assetResources(for: photo)
+            let live = MotionResourceSelection(paired.map(\.type), kind: .livePhoto)
+            let item = await read(paired, selection: live, kind: .livePhoto, capturedAt: asset?.creationDate) { fraction in
+                report(0.6 + fraction * 0.4)
+            }
+            if !live.canTryAnotherSource(after: item) { return item }
+        }
 
         if let movieType = types.first(where: { $0.conforms(to: .movie) })?.identifier {
             let kind: PhotoLibraryAssetKind = offersLivePhoto || asset?.mediaSubtypes.contains(.photoLive) == true ? .livePhoto : .video
@@ -110,10 +181,8 @@ public actor PickedMediaLoader: PickedMediaLoading {
             }) { return item }
         }
 
-        if isMotion, !isSharedAlbum, let asset {
-            return await attempt(progress: report) { folder, transfer in
-                await self.read(asset: asset, in: folder, transfer: transfer)
-            }
+        if isMotion, !isSharedAlbum {
+            return await read(resources, selection: selection, kind: kind, capturedAt: asset?.creationDate, progress: report)
         }
 
         // 실패한 Live Photo나 동영상의 정지 썸네일을 새 장면으로 오인하지 않는다.
@@ -145,12 +214,17 @@ public actor PickedMediaLoader: PickedMediaLoading {
         return Task.isCancelled ? nil : item
     }
 
-    private func readLivePhoto(in folder: URL, transfer: PickedMediaTransfer, capturedAt: Date?) async -> PickedMedia? {
-        guard let photo: PHLivePhoto = await loadFromProvider(progress: transfer.progress(upTo: 0.6), start: { complete in
+    private func livePhoto(progress: @escaping @Sendable (Double) -> Void) async -> PHLivePhoto? {
+        let transfer = PickedMediaTransfer(idleTimeout: idleTimeout, onProgress: progress)
+        return await transfer.run {
+            await self.loadLiveObject(progress: transfer.progress(upTo: 0.6))
+        }
+    }
+
+    private func loadLiveObject(progress: @escaping @Sendable (Double) -> Void) async -> PHLivePhoto? {
+        await loadFromProvider(progress: progress) { complete in
             provider.loadObject(ofClass: PHLivePhoto.self) { object, _ in complete(object as? PHLivePhoto) }
-        }) else { return nil }
-        return await read(resources: PHAssetResource.assetResources(for: photo), kind: .livePhoto,
-                          capturedAt: capturedAt, in: folder, transfer: transfer)
+        }
     }
 
     private func copyRepresentation(type: String, in folder: URL,
@@ -174,13 +248,18 @@ public actor PickedMediaLoader: PickedMediaLoading {
                            in folder: URL, transfer: PickedMediaTransfer) async -> PickedMedia? {
         guard let url = await copyRepresentation(type: type, in: folder, progress: transfer.progress(upTo: 0.95))
         else { return nil }
-        return await makeMedia(url: url, kind: kind, capturedAt: capturedAt, resources: [], transfer: transfer)
+        return await makeMedia(url: url, kind: kind, capturedAt: capturedAt, still: nil, transfer: transfer)
     }
 
     private func readPhoto(type: String, capturedAt: Date?, in folder: URL,
                            transfer: PickedMediaTransfer) async -> PickedMedia? {
         guard let copy = await copyRepresentation(type: type, in: folder, progress: transfer.progress(upTo: 0.5))
         else { return nil }
+        return await encodePhoto(copy: copy, capturedAt: capturedAt, in: folder, transfer: transfer)
+    }
+
+    private func encodePhoto(copy: URL, capturedAt: Date?, in folder: URL,
+                             transfer: PickedMediaTransfer) async -> PickedMedia? {
         defer { try? FileManager.default.removeItem(at: copy) }
         transfer.receivedBytes()
         let url = Self.makeURL(in: folder, extension: "mov")
@@ -203,30 +282,26 @@ public actor PickedMediaLoader: PickedMediaLoading {
         return asset
     }
 
-    private func read(asset: PHAsset, in folder: URL, transfer: PickedMediaTransfer) async -> PickedMedia? {
-        await read(resources: PHAssetResource.assetResources(for: asset),
-                   kind: asset.mediaType == .video ? .video : .livePhoto, capturedAt: asset.creationDate,
-                   in: folder, transfer: transfer)
+    private func read(_ resources: [PHAssetResource], selection: MotionResourceSelection, kind: PhotoLibraryAssetKind,
+                      capturedAt: Date?, progress: @escaping @Sendable (Double) -> Void) async -> PickedMedia? {
+        guard let index = selection.videoIndex else { return nil }
+        let video = resources[index]
+        let still = selection.stillIndex.map { resources[$0] }
+        return await attempt(progress: progress) { folder, transfer in
+            let url = Self.makeURL(in: folder, extension: (video.originalFilename as NSString).pathExtension)
+            guard await Self.write(video, to: url, transfer: transfer, upTo: 0.95) else { return nil }
+            return await self.makeMedia(url: url, kind: kind, capturedAt: capturedAt, still: still, transfer: transfer)
+        }
     }
 
-    private func read(resources: [PHAssetResource], kind: PhotoLibraryAssetKind, capturedAt: Date?,
-                      in folder: URL, transfer: PickedMediaTransfer) async -> PickedMedia? {
-        let types: [PHAssetResourceType] = kind == .livePhoto ? [.pairedVideo, .fullSizePairedVideo] : [.video, .fullSizeVideo]
-        guard !Task.isCancelled,
-              let resource = types.lazy.compactMap({ type in resources.first { $0.type == type } }).first else { return nil }
-        let url = Self.makeURL(in: folder, extension: (resource.originalFilename as NSString).pathExtension)
-        guard await Self.write(resource, to: url, transfer: transfer, upTo: 0.95) else { return nil }
-        return await makeMedia(url: url, kind: kind, capturedAt: capturedAt, resources: resources, transfer: transfer)
-    }
-
-    private func makeMedia(url: URL, kind: PhotoLibraryAssetKind, capturedAt: Date?, resources: [PHAssetResource],
+    private func makeMedia(url: URL, kind: PhotoLibraryAssetKind, capturedAt: Date?, still: PHAssetResource?,
                            transfer: PickedMediaTransfer) async -> PickedMedia? {
         guard !Task.isCancelled else { return nil }
         let meta = await Self.loadVideoMetadata(url: url)
         var thumbnail = meta.thumbnail
         if thumbnail == nil, meta.displaySize != nil, meta.duration != nil,
-           !resources.isEmpty, kind == .livePhoto, !Task.isCancelled {
-            thumbnail = await Self.stillImageJPEG(from: resources, in: url.deletingLastPathComponent(), transfer: transfer)
+           let still, kind == .livePhoto, !Task.isCancelled {
+            thumbnail = await Self.stillImageJPEG(from: still, in: url.deletingLastPathComponent(), transfer: transfer)
         }
         guard let thumbnail, !Task.isCancelled else { return nil }
         return PickedMedia(id: id, kind: kind, thumbnailData: thumbnail, videoURL: url,
@@ -304,7 +379,7 @@ public actor PickedMediaLoader: PickedMediaLoading {
         let asset = AVURLAsset(url: url)
         async let thumb = firstFrameJPEG(asset: asset)
         async let date  = creationDate(asset: asset)
-        async let dur   = loadDuration(asset: asset)
+        async let dur   = playableVideoDuration(asset)
         async let size  = loadDisplaySize(asset: asset)
         return await VideoMetadata(thumbnail: thumb, capturedAt: date, duration: dur, displaySize: size)
     }
@@ -321,16 +396,8 @@ public actor PickedMediaLoader: PickedMediaLoading {
         }
     }
 
-    /// Live Photo 의 정지 이미지 리소스(`.photo`/`.fullSizePhoto`)에서 다운스케일 썸네일 JPEG 를 만든다.
-    /// 영상 첫 프레임 추출(`firstFrameJPEG`)이 실패한 경우의 폴백 — Live Photo 는 항상 썸네일을 갖게 된다.
-    private static func stillImageJPEG(from resources: [PHAssetResource], in folder: URL,
+    private static func stillImageJPEG(from photoResource: PHAssetResource, in folder: URL,
                                        transfer: PickedMediaTransfer) async -> Data? {
-        let preferredTypes: [PHAssetResourceType] = [.photo, .fullSizePhoto]
-        guard let photoResource = preferredTypes
-            .lazy.compactMap({ type in resources.first(where: { $0.type == type }) })
-            .first
-        else { return nil }
-
         let ext = (photoResource.originalFilename as NSString).pathExtension
         let destURL = makeURL(in: folder, extension: ext.isEmpty ? "heic" : ext)
         defer { try? FileManager.default.removeItem(at: destURL) }
@@ -358,16 +425,6 @@ public actor PickedMediaLoader: PickedMediaLoading {
                 return nil
             }
             return try await item.load(.dateValue)
-        } catch {
-            return nil
-        }
-    }
-
-    private static func loadDuration(asset: AVURLAsset) async -> TimeInterval? {
-        do {
-            let cm = try await asset.load(.duration)
-            let s = CMTimeGetSeconds(cm)
-            return s.isFinite && s > 0 ? s : nil
         } catch {
             return nil
         }

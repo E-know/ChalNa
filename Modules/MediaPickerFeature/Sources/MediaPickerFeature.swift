@@ -482,7 +482,9 @@ public struct MediaLoadState: Equatable {
     }
 
     public var isReadyForTimeline: Bool {
-        !isLoading && kind.clipKind != nil && thumbnail != nil && videoURL != nil
+        // 길이를 알 수 없으면 임시 3초 구간을 실제 영상의 전체 길이로 잘못 저장할 수 있다.
+        guard let duration, duration.isFinite, duration > 0 else { return false }
+        return !isLoading && kind.clipKind != nil && thumbnail != nil && videoURL != nil
     }
 
     public var didFailTimelinePreparation: Bool {

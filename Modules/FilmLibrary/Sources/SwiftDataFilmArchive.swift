@@ -25,8 +25,9 @@ public struct SwiftDataFilmArchive: FilmArchiving, FilmRemoving {
                 try film(id: entry.id).map { (filename: $0.movieFilename, cover: $0.thumbnailData) }
             }
             let cover: Data?
+            // 편집 전 원본이 가려야 할 부분을 포함할 수 있다. 합성본만 표지로 쓴다.
             if let existing { cover = existing.cover }
-            else { cover = await FilmCover.firstFrameJPEG(fromMovieAt: coverSource) ?? entry.thumbnail }
+            else { cover = await FilmCover.firstFrameJPEG(fromMovieAt: coverSource) }
 
             let filename = keepAppCopy ? try FilmStorage.storeAppCopy(from: coverSource, id: entry.id, in: documents) : nil
             do {

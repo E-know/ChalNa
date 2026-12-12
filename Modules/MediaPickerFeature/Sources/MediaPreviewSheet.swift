@@ -151,11 +151,11 @@ struct MediaPreviewSheet: View {
     }
 
     private func startIfPossible() {
-        guard media.kind.hasMotion, media.isReadyForTimeline, let url = media.videoURL else {
+        guard media.kind.hasMotion, media.isReadyForTimeline, let url = media.videoURL, let duration = media.duration else {
             controller.stop()
             return
         }
-        controller.start(url: url)
+        controller.start(url: url, duration: duration)
     }
 }
 
@@ -170,7 +170,7 @@ final class PreviewPlaybackController {
     private var endObserver: NSObjectProtocol?
     private var currentURL: URL?
 
-    func start(url: URL) {
+    func start(url: URL, duration: TimeInterval) {
         if currentURL == url, player.currentItem != nil {
             player.playWithFilmAudio()
             isPlaying = true
@@ -180,6 +180,7 @@ final class PreviewPlaybackController {
         currentURL = url
 
         let item = AVPlayerItem(url: url)
+        item.forwardPlaybackEndTime = CMTime(seconds: duration, preferredTimescale: 60_000)
         player.replaceCurrentItem(with: item)
         player.seek(to: .zero)
         endObserver = NotificationCenter.default.addObserver(

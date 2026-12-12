@@ -364,6 +364,42 @@ struct CompositorRenderTests {
         #expect(tracks.isEmpty)
     }
 
+    @Test func normalizedAudioTailDoesNotExtendOrShiftAdjacentSilentScenes() async throws {
+        let video = try await makeQuadrantVideo(width: 320, height: 180, seconds: 1, fps: 30)
+        let source = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mov")
+        defer { for file in [video, source] { try? FileManager.default.removeItem(at: file) } }
+        try await attachTone(to: video, destination: source, offset: 0.25, duration: 1, pulse: 0..<1)
+        let input = AVURLAsset(url: source)
+        let duration = try await input.load(.duration)
+        let videos = try await input.loadTracks(withMediaType: .video)
+        let track = try #require(videos.first)
+        let range = try await track.load(.timeRange)
+        try #require(range.start == .zero && abs(range.duration.seconds - 1) < 0.01 && duration.seconds > 1.1)
+
+        // 가져오기 때 영상의 끝으로 정규화된 길이다. 원본이 짧아진 경우의 거부 조건은 유지한다.
+        let main = Clip(kind: .video, capturedAt: .now, duration: range.end.seconds, preset: .jejuSea, videoURL: source)
+        var first = Clip(kind: .video, capturedAt: .now, duration: 1, preset: .jejuSea, videoURL: video)
+        var last = Clip(kind: .video, capturedAt: .now, duration: 1, preset: .jejuSea, videoURL: video)
+        first.setTrimRange(0...0.5)
+        last.setTrimRange(0.5...1)
+        for level in [FilmAudioLevel.original, .muted] {
+            let file = try await exportSound([first, main, last], output: .init(resolution: .hd, audio: level))
+            defer { try? FileManager.default.removeItem(at: file) }
+            let movie = AVURLAsset(url: file)
+            let length = try await movie.load(.duration)
+            #expect(abs(length.seconds - 2) <= 1.0 / 30)
+            let audio = try await movie.loadTracks(withMediaType: .audio)
+            if level == .muted {
+                #expect(audio.isEmpty)
+            } else {
+                let sound = try #require(audio.first)
+                let rms = try audioRMS(movie, track: sound, at: [0.2, 0.55, 0.88, 1.3, 1.58])
+                #expect(rms[0] < 0.01 && rms[1] < 0.01 && rms[4] < 0.01)
+                #expect(rms[2] > 0.2 && rms[3] > 0.2)
+            }
+        }
+    }
+
     private func exportSound(_ clips: [Clip], output: FilmVideoOutput,
                              rotations: [Clip.ID: ClipRotation] = [:]) async throws -> URL {
         let stream = AVFoundationCompositionService().export(

@@ -12,7 +12,7 @@ public final class Film {
     public var movieFilename: String?
     public var photoAssetIdentifier: String?
 
-    /// 표지 썸네일 — 합성 결과물의 첫 프레임(9:16, `FilmCover`). 추출 실패 시 첫 클립 썸네일 폴백.
+    /// 표지 이미지는 완성한 9:16 또는 4:5 영상의 첫 프레임이다. 추출에 실패하면 비워 둔다.
     /// 큰 데이터 가능성이 있어 외부 저장소에 둔다.
     @Attribute(.externalStorage) public var thumbnailData: Data?
 

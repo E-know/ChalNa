@@ -1,5 +1,5 @@
-Add a photo without losing your edits
+Keep the edits you made in Photos
 
-Start with two scenes. Reorder them, trim a clip and add a caption. Go back, add a photo and continue editing. Check that your edits remain and the new scene comes last. Press and hold a scene in the timeline to move it.
+Make a film from a trimmed video or edited Live Photo. When Photos identifies an edited version, the app uses it first. If it cannot load that version, it asks you to pick again. Compare the preview and result in both Story and feed formats.
 
-If you made multiple scenes from one item, check the scene count beside it. Try removing the item and cancel the warning. The previous edits should still be there. This works within the same editing session and does not save a draft after you return home or quit the app.
+During export, the first scene includes your color and caption choices. Check that the unedited original does not flash while the cover loads. Try a video with audio that ends a little later than the picture. Please try both local and iCloud items if available.
