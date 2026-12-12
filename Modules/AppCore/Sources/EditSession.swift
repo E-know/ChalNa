@@ -11,6 +11,7 @@ import Models
 public final class EditSession: @unchecked Sendable {
     public var title: String
     public var clips: [Clip]
+    public var lyrics: FilmLyrics?
     /// 클립별 사용자 회전 상태. 기본은 r0(원본 그대로). dict miss = `.r0`.
     public var rotations: [Clip.ID: ClipRotation]
     /// 클립별 사용자 라벨. dict miss = `.default`(빈 라벨).
@@ -36,6 +37,7 @@ public final class EditSession: @unchecked Sendable {
         self.clips = clips
         self.title = title
         self.rotations = [:]
+        self.lyrics = nil
         self.labels = [:]
         self.transforms = [:]
     }
@@ -43,6 +45,7 @@ public final class EditSession: @unchecked Sendable {
     public func clear() {
         clips = []
         title = ""
+        lyrics = nil
         rotations = [:]
         labels = [:]
         transforms = [:]

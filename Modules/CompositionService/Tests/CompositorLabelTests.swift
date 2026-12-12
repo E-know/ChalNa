@@ -177,15 +177,82 @@ struct CompositorLabelTests {
                 "회전된 라벨이 잘린 것으로 보인다(면적 미보존): rotated=\(whiteTilted) upright=\(whiteUpright)")
     }
 
+    @Test func lyricsWrapAboveDateAtEveryResolution() throws {
+        for resolution in FilmOutputResolution.allCases {
+            let size = resolution.renderSize
+            let single = try #require(LyricsStamp(text: "첫 소절", renderSize: size))
+            let wrapped = try #require(LyricsStamp(text: String(repeating: "아주 긴 소절 ", count: 6), renderSize: size))
+            let date = LabelText.stampRect(renderSize: size, capturedAt: Date())
+            #expect(wrapped.frame.height > single.frame.height)
+            #expect(wrapped.frame.maxY == single.frame.maxY)
+            #expect(wrapped.frame.maxY < date.minY)
+            #expect(abs(wrapped.frame.midX - size.width / 2) <= 1)
+            #expect(CGRect(origin: .zero, size: size).contains(wrapped.frame))
+        }
+    }
+
+    @Test func lyricsFollowFilmTimeAcrossTrimmedClips() async throws {
+        let srcURL = try await makeSolidGrayVideo(width: 640, height: 360, seconds: 1.5, fps: 30)
+        defer { try? FileManager.default.removeItem(at: srcURL) }
+        func clip(start: TimeInterval) -> Clip {
+            var clip = Clip(kind: .video, capturedAt: Date(), duration: 1.5, preset: .jejuSea, videoURL: srcURL)
+            clip.setTrimRange(start...(start + 1))
+            return clip
+        }
+        let track = try #require(LyricsTrack(
+            id: 1, title: "Test", artist: "Test", album: "", duration: 11.6,
+            syncedLyrics: """
+            [00:10.20] I
+            [00:10.60] LLLLLLLL
+            [00:11.20]
+            [00:11.40] MM
+            """
+        ))
+        let lyrics = try #require(FilmLyrics(track: track, startSeconds: 10))
+        let first = clip(start: 0.4)
+        let url = try await export(clips: [first, clip(start: 0.2)],
+                                   clipLabels: [first.id: ClipLabel(text: "BOX")], lyrics: lyrics)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        let size = FilmOutputResolution.fullHD.renderSize
+        let region = try #require(LyricsStamp(text: "LLLLLLLL", renderSize: size)).frame
+        var counts: [Int] = []
+        for second in [0.1, 0.3, 0.8, 1.1, 1.3, 1.5, 1.8] {
+            let frame = try await generator.image(at: CMTime(seconds: second, preferredTimescale: 600)).image
+            let sample = try PixelSampler(cgImage: frame, width: frame.width, height: frame.height)
+            counts.append(sample.countNearWhite(in: region, threshold: 210))
+            if second == 0.8 {
+                // L의 가로획이 아래에 있어야 글자가 상하 반전되지 않은 것이다.
+                let (top, bottom) = region.divided(atDistance: region.height / 2, from: .minYEdge)
+                #expect(sample.countNearWhite(in: bottom, threshold: 210) > sample.countNearWhite(in: top, threshold: 210))
+                let date = LabelText.stampRect(renderSize: size, capturedAt: first.capturedAt)
+                #expect(sample.countNearWhite(in: date, threshold: 190) > 100)
+                #expect(sample.countNearWhite(in: CGRect(x: 440, y: 860, width: 200, height: 200), threshold: 210) > 200)
+            }
+        }
+        #expect(counts[0] < 10) // 첫 줄 전
+        #expect(counts[1] > 50)
+        #expect(counts[2] > counts[1] * 3) // I → LLLLLLLL
+        #expect(counts[3] > counts[2] * 9 / 10) // 두 번째 클립에서도 같은 줄
+        #expect(counts[4] < 10) // 빈 줄
+        #expect(counts[5] > 100)
+        #expect(counts[6] < 10) // 곡 종료 후
+    }
+
     // MARK: - Export + sample
 
-    private func exportAndSample(
-        clip: Clip,
-        clipLabels: [Clip.ID: ClipLabel]
-    ) async throws -> PixelSampler {
+    private func export(
+        clips: [Clip],
+        clipLabels: [Clip.ID: ClipLabel],
+        lyrics: FilmLyrics? = nil
+    ) async throws -> URL {
         let service = AVFoundationCompositionService()
         var outURL: URL?
-        for await event in service.export(clips: [clip], rotations: [:], transforms: [:], clipLabels: clipLabels) {
+        for await event in service.export(clips: clips, rotations: [:], transforms: [:], clipLabels: clipLabels,
+                                          lyrics: lyrics, resolution: .fullHD) {
             switch event {
             case .completed(let url): outURL = url
             case .failed(let msg):
@@ -196,6 +263,14 @@ struct CompositorLabelTests {
         guard let exportedURL = outURL else {
             throw NSError(domain: "CompositorLabelTests", code: 11, userInfo: [NSLocalizedDescriptionKey: "export never completed"])
         }
+        return exportedURL
+    }
+
+    private func exportAndSample(
+        clip: Clip,
+        clipLabels: [Clip.ID: ClipLabel]
+    ) async throws -> PixelSampler {
+        let exportedURL = try await export(clips: [clip], clipLabels: clipLabels)
         defer { try? FileManager.default.removeItem(at: exportedURL) }
 
         let asset = AVURLAsset(url: exportedURL)

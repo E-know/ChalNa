@@ -59,6 +59,7 @@ public actor AVFoundationCompositionService: CompositionServicing {
         rotations: [Clip.ID: ClipRotation],     // 클립별 사용자 회전(없으면 0°)
         transforms: [Clip.ID: ClipTransform],   // 클립별 확대·이동(없으면 .fill = 센터 크롭)
         clipLabels: [Clip.ID: ClipLabel],       // 클립별 사용자 자막
+        lyrics: FilmLyrics? = nil,
         resolution: FilmOutputResolution
     ) -> AsyncStream<ExportEvent> {             // 반환값 = 이벤트가 흘러나오는 통로
         AsyncStream { continuation in
@@ -71,7 +72,7 @@ public actor AVFoundationCompositionService: CompositionServicing {
                 // 여기서부터 actor 격리 안. run()이 전 과정을 진행하며
                 // continuation으로 .progress / .completed / .failed 를 흘려보낸다.
                 await self.run(clips: clips, rotations: rotations, transforms: transforms, clipLabels: clipLabels,
-                               resolution: resolution, continuation: continuation)
+                               lyrics: lyrics, resolution: resolution, continuation: continuation)
             }
             // 구독자가 통로를 버리면(화면 이탈 등) 굽기 Task도 취소된다.
             // 안 보이는 영상을 계속 굽느라 배터리·발열을 낭비하지 않기 위함.
@@ -88,13 +89,14 @@ public actor AVFoundationCompositionService: CompositionServicing {
         rotations: [Clip.ID: ClipRotation],
         transforms: [Clip.ID: ClipTransform],
         clipLabels: [Clip.ID: ClipLabel],
+        lyrics: FilmLyrics?,
         resolution: FilmOutputResolution,
         continuation: AsyncStream<ExportEvent>.Continuation
     ) async {
         do {
             // [1·2·3단계] 트랙 잇기 + 클립별 변환·라벨 instruction 만들기.
             let built = try await buildComposition(clips: clips, rotations: rotations, transforms: transforms,
-                                                   clipLabels: clipLabels, renderSize: resolution.renderSize)
+                                                   clipLabels: clipLabels, lyrics: lyrics, renderSize: resolution.renderSize)
             guard built.hasContent else {
                 throw ExportError.noVideoClips   // 한 장도 못 붙였으면 중단.
             }
@@ -167,6 +169,7 @@ public actor AVFoundationCompositionService: CompositionServicing {
         rotations: [Clip.ID: ClipRotation],
         transforms: [Clip.ID: ClipTransform],
         clipLabels: [Clip.ID: ClipLabel],
+        lyrics: FilmLyrics?,
         renderSize: CGSize
     ) async throws -> BuiltComposition {
         // [1단계] 빈 필름 릴 + 비디오 트랙 1줄.
@@ -287,7 +290,8 @@ public actor AVFoundationCompositionService: CompositionServicing {
                 trackID: compVideoTrack.trackID,
                 foreground: entry.transform,
                 overlayImage: overlay?.image,
-                overlayOrigin: overlay?.origin ?? .zero
+                overlayOrigin: overlay?.origin ?? .zero,
+                lyrics: lyrics
             )
         }
 

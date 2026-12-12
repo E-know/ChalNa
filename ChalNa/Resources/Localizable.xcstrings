@@ -35,6 +35,29 @@
         }
       }
     },
+    "%.1fs" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%.1fs"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%.1f秒"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%.1f초"
+          }
+        }
+      }
+    },
     "%.1f초" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -48,6 +71,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%.1f秒"
+          }
+        }
+      }
+    },
+    "%@ · 클립 %lld개" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · Clips %lld"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · クリップ%lld件"
+          }
+        }
+      }
+    },
+    "%@ 미리보기" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preview %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@をプレビュー"
           }
         }
       }
@@ -150,6 +207,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld個選択 · タップして追加"
+          }
+        }
+      }
+    },
+    "%lld개 장면 편집하기" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit scenes (%lld)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld件のシーンを編集"
           }
         }
       }
@@ -258,6 +332,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "▶ 再生中 · CLIP %lld"
+          }
+        }
+      }
+    },
+    "0 이상, 곡 길이 미만의 초를 입력해 주세요. 소수점 아래 세 자리까지 가능해요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter seconds from 0 up to, but excluding, the song length. Use up to three decimal places."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "0秒以上、曲の長さ未満の秒数を小数点以下3桁までで入力してください。"
+          }
+        }
+      }
+    },
+    "90° 회전" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rotate 90°"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "90°回転"
+          }
+        }
+      }
+    },
+    "2026년까지 영상 생성 제한이 해제됐어요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Film creation is unlimited through the end of 2026."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2026年末まで動画を無制限に作成できます。"
           }
         }
       }
@@ -415,6 +540,23 @@
         }
       }
     },
+    "Live Photo %lld개 · 동영상 %lld개" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live Photos %lld · Videos %lld"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live Photo %lld件 · 動画%lld件"
+          }
+        }
+      }
+    },
     "Live Photo 권한이 필요해요" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -445,6 +587,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Live Photoを動画として使うには写真ライブラリへのアクセス許可が必要です。"
+          }
+        }
+      }
+    },
+    "Live Photo와 동영상 원본을 불러오고 있어요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading the original Live Photos and videos."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live Photosとビデオのオリジナルを読み込み中です。"
+          }
+        }
+      }
+    },
+    "Live Photo와 동영상으로\n첫 필름을 만들어 보세요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Make your first film with\nLive Photos and videos."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live Photosやビデオで\n最初のフィルムを作りましょう。"
           }
         }
       }
@@ -500,19 +676,19 @@
         }
       }
     },
-    "찍은 순서대로 이어 붙여\n한 편의 필름으로 만들어요." : {
-      "extractionState" : "stale",
+    "LRCLIB에서 가사만 가져와요. 영상의 원래 소리는 그대로 유지돼요." : {
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Stitched in the order you shot them\ninto a single film."
+            "value" : "LRCLIB adds lyrics only. Your video keeps its original audio."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "撮った順につなげて、\n一本のフィルムに仕上げます。"
+            "value" : "LRCLIBから歌詞だけを取得します。動画の音声はそのままです。"
           }
         }
       }
@@ -596,6 +772,125 @@
         }
       }
     },
+    "가사" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lyrics"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "歌詞"
+          }
+        }
+      }
+    },
+    "가사 구간" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Song segment"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "歌詞の表示区間"
+          }
+        }
+      }
+    },
+    "가사 삭제" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove lyrics"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "歌詞を削除"
+          }
+        }
+      }
+    },
+    "가사를 불러오지 못했어요. 네트워크 연결을 확인하고 다시 시도해 주세요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load lyrics. Check your connection and try again."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "歌詞を読み込めませんでした。通信環境を確認してもう一度お試しください。"
+          }
+        }
+      }
+    },
+    "검색" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "検索"
+          }
+        }
+      }
+    },
+    "곡 시작 지점(초)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Song start (seconds)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "曲の開始位置（秒）"
+          }
+        }
+      }
+    },
+    "곡명 또는 가수" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Song or artist"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "曲名またはアーティスト"
+          }
+        }
+      }
+    },
     "공유" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -647,6 +942,23 @@
         }
       }
     },
+    "길게 눌러 이동" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hold to reorder"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "長押しして移動"
+          }
+        }
+      }
+    },
     "끝" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -677,6 +989,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "終了位置"
+          }
+        }
+      }
+    },
+    "내 필름" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "My films"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "マイフィルム"
+          }
+        }
+      }
+    },
+    "내 필름으로" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "My films"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "マイフィルムへ"
           }
         }
       }
@@ -715,6 +1061,23 @@
         }
       }
     },
+    "내보낼 영상의 해상도를 선택하세요" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a resolution for exported videos"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "書き出す動画の解像度を選択してください"
+          }
+        }
+      }
+    },
     "내보낼 클립이 없어요" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -732,6 +1095,23 @@
         }
       }
     },
+    "네트워크 연결을 확인하고 다시 시도해 주세요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check your internet connection and try again."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ネットワーク接続を確認して、もう一度お試しください。"
+          }
+        }
+      }
+    },
     "노을 산책" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -745,6 +1125,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "夕焼け散歩"
+          }
+        }
+      }
+    },
+    "다른 곡 선택" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose another song"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "別の曲を選ぶ"
           }
         }
       }
@@ -768,6 +1165,40 @@
     },
     "다시 고르기" : {
       "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose again"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選び直す"
+          }
+        }
+      }
+    },
+    "다시 보기" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play again"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "もう一度再生"
+          }
+        }
+      }
+    },
+    "다시 선택하기" : {
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -847,6 +1278,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "閉じる"
+          }
+        }
+      }
+    },
+    "동영상" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ビデオ"
           }
         }
       }
@@ -936,6 +1384,23 @@
         }
       }
     },
+    "드래그로 위치를 옮기고 두 손가락으로 크기를 조정해요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drag to reposition. Pinch to resize."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ドラッグで位置を、ピンチでサイズを調整できます。"
+          }
+        }
+      }
+    },
     "라벨" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -966,6 +1431,91 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ライブフォト"
+          }
+        }
+      }
+    },
+    "라이브러리에서 다시 확인해 주세요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check your film library again."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ライブラリをもう一度確認してください。"
+          }
+        }
+      }
+    },
+    "리딤 코드" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Redeem Code"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "引き換えコード"
+          }
+        }
+      }
+    },
+    "리딤 코드가 맞지 않아요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This redemption code is invalid."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "引き換えコードが正しくありません。"
+          }
+        }
+      }
+    },
+    "리딤 코드를 입력해 주세요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter a redemption code."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "引き換えコードを入力してください。"
+          }
+        }
+      }
+    },
+    "만들기를 누르면 생성 횟수 1회를 사용해요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Creating this film uses one of your exports."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "作成を押すと作成回数を1回使用します。"
           }
         }
       }
@@ -1055,6 +1605,23 @@
         }
       }
     },
+    "미디어" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Media"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メディア"
+          }
+        }
+      }
+    },
     "미디어 선택" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -1072,6 +1639,23 @@
         }
       }
     },
+    "미리보기" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preview"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プレビュー"
+          }
+        }
+      }
+    },
     "배경" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1085,6 +1669,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "背景"
+          }
+        }
+      }
+    },
+    "배치와 스타일" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Position and style"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配置とスタイル"
           }
         }
       }
@@ -1119,6 +1720,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "バンドルfixtureでエクスポートまで確認"
+          }
+        }
+      }
+    },
+    "보관 다시 시도" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retry saving to My films"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリへの保存を再試行"
           }
         }
       }
@@ -1344,6 +1962,23 @@
         }
       }
     },
+    "사진 보관함 열기" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open photo library"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写真ライブラリを開く"
+          }
+        }
+      }
+    },
     "사진 보관함 접근 권한이 필요해요" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1361,6 +1996,91 @@
         }
       }
     },
+    "사진 보관함에서 Live Photo와 동영상을 골라 한 편의 필름으로 만들어요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose Live Photos and videos from your library to make a film."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写真ライブラリからLive Photosやビデオを選び、1本のフィルムを作りましょう。"
+          }
+        }
+      }
+    },
+    "사진 보관함에서 추가" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add from Photos"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写真から追加"
+          }
+        }
+      }
+    },
+    "사진 앱" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photos"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写真アプリ"
+          }
+        }
+      }
+    },
+    "사진 앱에 다시 저장" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retry saving to Photos"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写真アプリへの保存を再試行"
+          }
+        }
+      }
+    },
+    "사진 앱에 연결된 영상이 없어요" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No video is linked in Photos."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写真アプリに紐づけられた動画がありません。"
+          }
+        }
+      }
+    },
     "사진 앱에 저장됐어요 ✦" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -1374,6 +2094,142 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "写真アプリに保存しました ✦"
+          }
+        }
+      }
+    },
+    "사진 앱에 저장된 영상을 보려면 접근 권한을 허용해 주세요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow access to play videos saved in Photos."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写真アプリに保存した動画を見るには、アクセスを許可してください。"
+          }
+        }
+      }
+    },
+    "사진 앱에 저장했어요" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved to Photos"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写真アプリに保存しました"
+          }
+        }
+      }
+    },
+    "사진 앱에만 저장" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save to Photos Only"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写真アプリのみに保存"
+          }
+        }
+      }
+    },
+    "사진 앱에서 영상을 불러오는 중이에요" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading video from Photos…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写真アプリから動画を読み込んでいます…"
+          }
+        }
+      }
+    },
+    "사진 앱에서 영상이 삭제되어 재생할 수 없어요" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This video was deleted from Photos and can’t be played."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写真アプリから動画が削除されたため、再生できません。"
+          }
+        }
+      }
+    },
+    "사진 접근 허용" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow Photo Access"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写真へのアクセスを許可"
+          }
+        }
+      }
+    },
+    "사진 접근이 꺼져 있어요" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photo access is off"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写真へのアクセスがオフです"
+          }
+        }
+      }
+    },
+    "사진 추가 권한이 필요해요" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permission to add to Photos is needed"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写真の追加を許可してください"
           }
         }
       }
@@ -1497,6 +2353,40 @@
         }
       }
     },
+    "새 필름 만들기" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create a film"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しいフィルムを作成"
+          }
+        }
+      }
+    },
+    "생성 횟수" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Creation allowance"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "作成回数"
+          }
+        }
+      }
+    },
     "선택 구간 재생" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1599,6 +2489,23 @@
         }
       }
     },
+    "선택한 미디어 %lld개" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selected media: %lld"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選択したメディア %lld件"
+          }
+        }
+      }
+    },
     "선택한 사진을 불러오고 있어요" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -1629,6 +2536,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "選択した写真を読み込み中"
+          }
+        }
+      }
+    },
+    "선택한 클립 편집" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit selected clip"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選択したクリップを編集"
           }
         }
       }
@@ -1667,6 +2591,23 @@
         }
       }
     },
+    "선택한 해상도로 저장하지 못했어요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t save at the selected resolution."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選択した解像度で保存できませんでした。"
+          }
+        }
+      }
+    },
     "설정" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -1684,7 +2625,25 @@
         }
       }
     },
+    "설정 열기" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Settings"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定を開く"
+          }
+        }
+      }
+    },
     "설정 항목을 선택하세요" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1713,6 +2672,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "設定で写真へのアクセスを許可してください"
+          }
+        }
+      }
+    },
+    "설정에서 찰나의 사진 접근을 허용하면 Live Photo와 동영상을 선택할 수 있어요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow ChalNa to access Photos in Settings to select Live Photos and videos."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定でChalNaに写真へのアクセスを許可すると、Live Photosやビデオを選択できます。"
           }
         }
       }
@@ -1819,6 +2795,40 @@
         }
       }
     },
+    "시간 정보 없음" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Time unavailable"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "時刻情報なし"
+          }
+        }
+      }
+    },
+    "시간 정보가 있는 가사를 찾지 못했어요. 다른 곡명이나 가수로 검색해 보세요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No synced lyrics found. Try another song or artist."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同期歌詞が見つかりませんでした。別の曲名やアーティストで検索してください。"
+          }
+        }
+      }
+    },
     "시스템 설정" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -1921,6 +2931,23 @@
         }
       }
     },
+    "아직 완성한 필름이 없어요" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No films yet"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成したフィルムはまだありません"
+          }
+        }
+      }
+    },
     "알 수 없는 Dev fixture예요: %@" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -1972,6 +2999,23 @@
         }
       }
     },
+    "앞으로 내보내는 영상에 적용돼요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Applies to future exports."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今後書き出す動画に適用されます。"
+          }
+        }
+      }
+    },
     "앞으로 이동" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -1985,6 +3029,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "前へ移動"
+          }
+        }
+      }
+    },
+    "앱 설정 열기" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open app settings"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリ設定を開く"
           }
         }
       }
@@ -2006,6 +3067,40 @@
         }
       }
     },
+    "앱에 보관한 필름을 삭제해요. 사진 앱에 저장한 영상은 유지돼요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The film will be removed from the app. Copies saved to Photos will remain."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリ内のフィルムを削除します。写真アプリに保存した動画は残ります。"
+          }
+        }
+      }
+    },
+    "앱에 영상을 저장했어요" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved the video in the app"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "動画をアプリに保存しました"
+          }
+        }
+      }
+    },
     "앱을 다시 설치하셨거나 파일이 삭제되었어요. 재생과 공유는 불가능하고, 라이브러리에서 항목을 정리할 수 있어요." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -2019,6 +3114,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "アプリを再インストールしたか、ファイルが削除された可能性があります。再生と共有はできませんが、ライブラリで項目を整理できます。"
+          }
+        }
+      }
+    },
+    "어떤 장면을 담을까요?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Which scenes will you include?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "どのシーンを入れますか？"
           }
         }
       }
@@ -2057,6 +3169,23 @@
         }
       }
     },
+    "영상 저장 위치" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video Save Location"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "動画の保存先"
+          }
+        }
+      }
+    },
     "영상 추출 실패" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -2091,6 +3220,57 @@
         }
       }
     },
+    "영상 파일이 없어 재생하거나 공유할 수 없어요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The movie file is missing, so playback and sharing are unavailable."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "動画ファイルがないため、再生や共有はできません。"
+          }
+        }
+      }
+    },
+    "영상 해상도" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video Resolution"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "動画の解像度"
+          }
+        }
+      }
+    },
+    "영상에 나오는 첫 가사" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "First line in your video"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "動画に表示される最初の歌詞"
+          }
+        }
+      }
+    },
     "영상에 표시되는 시각·날짜 라벨" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -2104,6 +3284,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "動画に表示される時刻・日付ラベル"
+          }
+        }
+      }
+    },
+    "영상은 일주일에 5번까지 만들 수 있어요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can create up to 5 films per week."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フィルムは週に5本まで作成できます。"
+          }
+        }
+      }
+    },
+    "영상은 하루에 2번까지 만들 수 있어요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can create up to 2 films per day."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フィルムは1日2本まで作成できます。"
           }
         }
       }
@@ -2227,6 +3441,40 @@
         }
       }
     },
+    "완성한 영상을 저장할 곳을 선택하세요" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose where to save finished videos"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成した動画の保存先を選んでください"
+          }
+        }
+      }
+    },
+    "완성한 필름" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finished film"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成したフィルム"
+          }
+        }
+      }
+    },
     "원본 영상이 없는 미디어예요." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -2291,6 +3539,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "位置をリセット"
+          }
+        }
+      }
+    },
+    "이 구간에는 가사가 없어요. 시작 지점을 바꿔 보세요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No lyrics in this segment. Try a different start time."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この区間には歌詞がありません。開始位置を変えてみてください。"
+          }
+        }
+      }
+    },
+    "이 앱과 사진 앱에 저장" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save to This App and Photos"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このアプリと写真アプリに保存"
           }
         }
       }
@@ -2363,6 +3645,23 @@
         }
       }
     },
+    "이전 필름" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Earlier films"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これまでのフィルム"
+          }
+        }
+      }
+    },
     "일시정지" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -2414,6 +3713,57 @@
         }
       }
     },
+    "자막" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Caption"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字幕"
+          }
+        }
+      }
+    },
+    "자막 문구" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Caption text"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字幕テキスト"
+          }
+        }
+      }
+    },
+    "자막 배치" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Position caption"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字幕の配置"
+          }
+        }
+      }
+    },
     "자막 입력" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -2431,6 +3781,40 @@
         }
       }
     },
+    "자막 적용" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apply caption"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字幕を適用"
+          }
+        }
+      }
+    },
+    "자막을 끌어 위치를 정해요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drag the caption into place."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字幕をドラッグして位置を決めます。"
+          }
+        }
+      }
+    },
     "잠깐만 기다려주세요" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -2444,6 +3828,91 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "少々お待ちください"
+          }
+        }
+      }
+    },
+    "잠시 후 다시 검색해 주세요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Please wait a moment before searching again."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "しばらくしてからもう一度検索してください。"
+          }
+        }
+      }
+    },
+    "장면 선택" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select scenes"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "シーンを選択"
+          }
+        }
+      }
+    },
+    "장면 자막" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scene caption"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "シーンの字幕"
+          }
+        }
+      }
+    },
+    "장면을 이어 붙이는 중" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Joining your clips"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "シーンをつないでいます"
+          }
+        }
+      }
+    },
+    "장면을 준비하는 중" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparing scenes"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "シーンを準備中"
           }
         }
       }
@@ -2686,6 +4155,23 @@
         }
       }
     },
+    "적용" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apply"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "適用"
+          }
+        }
+      }
+    },
     "전송" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -2733,6 +4219,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "送信に失敗しました。しばらくしてからお試しください。"
+          }
+        }
+      }
+    },
+    "전체 %lld개 중 %lld개 처리" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$lld of %1$lld processed"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全%1$lld件中%2$lld件を処理済み"
           }
         }
       }
@@ -2805,6 +4308,40 @@
         }
       }
     },
+    "진행률" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Progress"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "進捗"
+          }
+        }
+      }
+    },
+    "찍은 순서대로 이어 붙여\n한 편의 필름으로 만들어요." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stitched in the order you shot them\ninto a single film."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "撮った順につなげて、\n一本のフィルムに仕上げます。"
+          }
+        }
+      }
+    },
     "찰나의 순간 엮는 중" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -2852,6 +4389,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "最初のVlogを始めましょう。"
+          }
+        }
+      }
+    },
+    "첫 필름 만들기" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create your first film"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最初のフィルムを作成"
           }
         }
       }
@@ -2907,6 +4461,23 @@
         }
       }
     },
+    "최근 완성한 필름" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Latest film"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近完成したフィルム"
+          }
+        }
+      }
+    },
     "최근 필름" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -2920,6 +4491,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "最近のフィルム"
+          }
+        }
+      }
+    },
+    "추가" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "追加"
+          }
+        }
+      }
+    },
+    "출력 형식" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Output format"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "出力形式"
           }
         }
       }
@@ -2975,6 +4580,23 @@
         }
       }
     },
+    "코드를 입력하면 2026년까지 영상 생성 제한이 해제돼요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter a code to unlock unlimited film creation through the end of 2026."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コードを入力すると、2026年末まで動画を無制限に作成できます。"
+          }
+        }
+      }
+    },
     "크기" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -3009,6 +4631,74 @@
         }
       }
     },
+    "클립 %d개 · %02d:%02d" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$d clips · %2$02d:%3$02d"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クリップ%1$d個 · %2$02d:%3$02d"
+          }
+        }
+      }
+    },
+    "클립 %lld개 · %.1f초" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clips %lld · %.1fs"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クリップ%lld件 · %.1f秒"
+          }
+        }
+      }
+    },
+    "클립 %lld개 · %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clips %lld · %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クリップ%lld件 · %@"
+          }
+        }
+      }
+    },
+    "클립 순서" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clip order"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クリップの順序"
+          }
+        }
+      }
+    },
     "클립을 삭제할까요?" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -3039,6 +4729,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "クリップをタップで編集 · 長押しでドラッグして並べ替え"
+          }
+        }
+      }
+    },
+    "타임라인에서 촬영한 순서대로 이어져요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scenes appear on the timeline in capture order."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タイムラインに撮影順に並びます。"
           }
         }
       }
@@ -3094,6 +4801,40 @@
         }
       }
     },
+    "편집 검토" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review edit"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編集を確認"
+          }
+        }
+      }
+    },
+    "편집에 적용" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apply to edit"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編集に適用"
+          }
+        }
+      }
+    },
     "편집으로 돌아가기" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3128,6 +4869,108 @@
         }
       }
     },
+    "필름 관리" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manage film"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フィルムを管理"
+          }
+        }
+      }
+    },
+    "필름 기록은 홈에 남아 있어요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The film is still listed on Home."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フィルムの記録はホームに残っています。"
+          }
+        }
+      }
+    },
+    "필름 만들기" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create film"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フィルムを作成"
+          }
+        }
+      }
+    },
+    "필름 보관함" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Film library"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フィルムライブラリ"
+          }
+        }
+      }
+    },
+    "필름 보관함을 불러오지 못했어요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load your film library."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フィルムライブラリを読み込めませんでした。"
+          }
+        }
+      }
+    },
+    "필름 보관함을 열 수 없어요" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t open your film library"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フィルムライブラリを開けませんでした"
+          }
+        }
+      }
+    },
     "필름 삭제" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -3145,6 +4988,40 @@
         }
       }
     },
+    "필름 상세" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Film details"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フィルムの詳細"
+          }
+        }
+      }
+    },
+    "필름 생성 한도에 도달했어요" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Film creation limit reached"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フィルムの作成上限に達しました"
+          }
+        }
+      }
+    },
     "필름 정보" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -3158,6 +5035,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "フィルム情報"
+          }
+        }
+      }
+    },
+    "필름 제목" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Film title"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フィルムのタイトル"
+          }
+        }
+      }
+    },
+    "필름 제목 (선택)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Film title (optional)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フィルムのタイトル（任意）"
+          }
+        }
+      }
+    },
+    "필름을 만들지 못했어요" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t create the film"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フィルムを作成できませんでした"
+          }
+        }
+      }
+    },
+    "필름을 불러오지 못했어요" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load the film"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フィルムを読み込めませんでした"
           }
         }
       }
@@ -3196,6 +5141,23 @@
         }
       }
     },
+    "필름이 완성됐어요" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your film is ready"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フィルムが完成しました"
+          }
+        }
+      }
+    },
     "필름이 완성되었어요. 공유하거나 사진 보관함에 저장할 수 있어요." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -3209,6 +5171,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "フィルムが完成しました。共有や写真ライブラリへの保存ができます。"
+          }
+        }
+      }
+    },
+    "하루 2회 · 주 5회" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2 per day · 5 per week"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1日2回・週5回"
           }
         }
       }
@@ -3298,6 +5277,40 @@
         }
       }
     },
+    "홈에 추가했어요" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added to Home"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホームに追加しました"
+          }
+        }
+      }
+    },
+    "홈에서 필름 기록을 삭제해요. 사진 앱에 저장한 영상은 그대로예요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove the film from Home. The video stays in Photos."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホームからフィルムの記録を削除します。写真アプリの動画は残ります。"
+          }
+        }
+      }
+    },
     "홈으로" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -3328,6 +5341,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ホームへ →"
+          }
+        }
+      }
+    },
+    "화면 조정" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adjust framing"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画角を調整"
           }
         }
       }
@@ -3366,805 +5396,6 @@
         }
       }
     },
-    "필름 보관함" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Film library"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "フィルムライブラリ"
-          }
-        }
-      }
-    },
-    "아직 완성한 필름이 없어요" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No films yet"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "完成したフィルムはまだありません"
-          }
-        }
-      }
-    },
-    "Live Photo와 동영상으로\n첫 필름을 만들어 보세요." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Make your first film with\nLive Photos and videos."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Live Photosやビデオで\n最初のフィルムを作りましょう。"
-          }
-        }
-      }
-    },
-    "최근 완성한 필름" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Latest film"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最近完成したフィルム"
-          }
-        }
-      }
-    },
-    "이전 필름" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Earlier films"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "これまでのフィルム"
-          }
-        }
-      }
-    },
-    "첫 필름 만들기" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Create your first film"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最初のフィルムを作成"
-          }
-        }
-      }
-    },
-    "새 필름 만들기" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Create a film"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "新しいフィルムを作成"
-          }
-        }
-      }
-    },
-    "장면 선택" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Select scenes"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "シーンを選択"
-          }
-        }
-      }
-    },
-    "Live Photo %lld개 · 동영상 %lld개" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Live Photos %lld · Videos %lld"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Live Photo %lld件 · 動画%lld件"
-          }
-        }
-      }
-    },
-    "앱 설정 열기" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open app settings"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "アプリ設定を開く"
-          }
-        }
-      }
-    },
-    "장면을 준비하는 중" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Preparing scenes"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "シーンを準備中"
-          }
-        }
-      }
-    },
-    "전체 %lld개 중 %lld개 처리" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%2$lld of %1$lld processed"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "全%1$lld件中%2$lld件を処理済み"
-          }
-        }
-      }
-    },
-    "Live Photo와 동영상 원본을 불러오고 있어요." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Loading the original Live Photos and videos."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Live Photosとビデオのオリジナルを読み込み中です。"
-          }
-        }
-      }
-    },
-    "사진 접근이 꺼져 있어요" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Photo access is off"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "写真へのアクセスがオフです"
-          }
-        }
-      }
-    },
-    "어떤 장면을 담을까요?" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Which scenes will you include?"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "どのシーンを入れますか？"
-          }
-        }
-      }
-    },
-    "설정에서 찰나의 사진 접근을 허용하면 Live Photo와 동영상을 선택할 수 있어요." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Allow ChalNa to access Photos in Settings to select Live Photos and videos."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "設定でChalNaに写真へのアクセスを許可すると、Live Photosやビデオを選択できます。"
-          }
-        }
-      }
-    },
-    "사진 보관함에서 Live Photo와 동영상을 골라 한 편의 필름으로 만들어요." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose Live Photos and videos from your library to make a film."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "写真ライブラリからLive Photosやビデオを選び、1本のフィルムを作りましょう。"
-          }
-        }
-      }
-    },
-    "필름 제목 (선택)" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Film title (optional)"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "フィルムのタイトル（任意）"
-          }
-        }
-      }
-    },
-    "필름 제목" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Film title"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "フィルムのタイトル"
-          }
-        }
-      }
-    },
-    "타임라인에서 촬영한 순서대로 이어져요." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scenes appear on the timeline in capture order."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "タイムラインに撮影順に並びます。"
-          }
-        }
-      }
-    },
-    "추가" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "追加"
-          }
-        }
-      }
-    },
-    "사진 보관함에서 추가" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add from Photos"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "写真から追加"
-          }
-        }
-      }
-    },
-    "선택한 미디어 %lld개" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Selected media: %lld"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "選択したメディア %lld件"
-          }
-        }
-      }
-    },
-    "%@ 미리보기" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Preview %@"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@をプレビュー"
-          }
-        }
-      }
-    },
-    "시간 정보 없음" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Time unavailable"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "時刻情報なし"
-          }
-        }
-      }
-    },
-    "동영상" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Video"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ビデオ"
-          }
-        }
-      }
-    },
-    "미디어" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Media"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "メディア"
-          }
-        }
-      }
-    },
-    "사진 보관함 열기" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open photo library"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "写真ライブラリを開く"
-          }
-        }
-      }
-    },
-    "%lld개 장면 편집하기" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Edit scenes (%lld)"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld件のシーンを編集"
-          }
-        }
-      }
-    },
-    "클립 %d개 · %02d:%02d" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$d clips · %2$02d:%3$02d"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "クリップ%1$d個 · %2$02d:%3$02d"
-          }
-        }
-      }
-    },
-    "필름 보관함을 불러오지 못했어요." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Couldn’t load your film library."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "フィルムライブラリを読み込めませんでした。"
-          }
-        }
-      }
-    },
-    "다시 선택하기" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose again"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "選び直す"
-          }
-        }
-      }
-    },
-    "필름 만들기" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Create film"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "フィルムを作成"
-          }
-        }
-      }
-    },
-    "미리보기" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Preview"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "プレビュー"
-          }
-        }
-      }
-    },
-    "클립 순서" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Clip order"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "クリップの順序"
-          }
-        }
-      }
-    },
-    "길게 눌러 이동" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hold to reorder"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "長押しして移動"
-          }
-        }
-      }
-    },
-    "선택한 클립 편집" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Edit selected clip"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "選択したクリップを編集"
-          }
-        }
-      }
-    },
-    "자막" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Caption"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "字幕"
-          }
-        }
-      }
-    },
-    "화면 조정" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Adjust framing"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "画角を調整"
-          }
-        }
-      }
-    },
-    "편집에 적용" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apply to edit"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "編集に適用"
-          }
-        }
-      }
-    },
-    "드래그로 위치를 옮기고 두 손가락으로 크기를 조정해요." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Drag to reposition. Pinch to resize."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ドラッグで位置を、ピンチでサイズを調整できます。"
-          }
-        }
-      }
-    },
-    "90° 회전" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rotate 90°"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "90°回転"
-          }
-        }
-      }
-    },
-    "장면 자막" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scene caption"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "シーンの字幕"
-          }
-        }
-      }
-    },
-    "자막 배치" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Position caption"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "字幕の配置"
-          }
-        }
-      }
-    },
-    "자막 문구" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Caption text"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "字幕テキスト"
-          }
-        }
-      }
-    },
-    "배치와 스타일" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Position and style"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "配置とスタイル"
-          }
-        }
-      }
-    },
-    "자막을 끌어 위치를 정해요." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Drag the caption into place."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "字幕をドラッグして位置を決めます。"
-          }
-        }
-      }
-    },
     "흰 배경" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4178,998 +5409,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "白い背景"
-          }
-        }
-      }
-    },
-    "자막 적용" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apply caption"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "字幕を適用"
-          }
-        }
-      }
-    },
-    "완성한 필름" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Finished film"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "完成したフィルム"
-          }
-        }
-      }
-    },
-    "클립 %lld개 · %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Clips %lld · %@"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "クリップ%lld件 · %@"
-          }
-        }
-      }
-    },
-    "클립 %lld개 · %.1f초" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Clips %lld · %.1fs"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "クリップ%lld件 · %.1f秒"
-          }
-        }
-      }
-    },
-    "필름이 완성됐어요" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your film is ready"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "フィルムが完成しました"
-          }
-        }
-      }
-    },
-    "출력 형식" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Output format"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "出力形式"
-          }
-        }
-      }
-    },
-    "생성 횟수" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Creation allowance"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "作成回数"
-          }
-        }
-      }
-    },
-    "하루 2회 · 주 5회" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "2 per day · 5 per week"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1日2回・週5回"
-          }
-        }
-      }
-    },
-    "필름 생성 한도에 도달했어요" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Film creation limit reached"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "フィルムの作成上限に達しました"
-          }
-        }
-      }
-    },
-    "영상은 하루에 2번까지 만들 수 있어요." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "You can create up to 2 films per day."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "フィルムは1日2本まで作成できます。"
-          }
-        }
-      }
-    },
-    "영상은 일주일에 5번까지 만들 수 있어요." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "You can create up to 5 films per week."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "フィルムは週に5本まで作成できます。"
-          }
-        }
-      }
-    },
-    "만들기를 누르면 생성 횟수 1회를 사용해요." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Creating this film uses one of your exports."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "作成を押すと作成回数を1回使用します。"
-          }
-        }
-      }
-    },
-    "사진 앱" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Photos"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "写真アプリ"
-          }
-        }
-      }
-    },
-    "내 필름" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "My films"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "マイフィルム"
-          }
-        }
-      }
-    },
-    "홈에 추가했어요" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Added to Home"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ホームに追加しました"
-          }
-        }
-      }
-    },
-    "사진 앱에 저장했어요" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Saved to Photos"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "写真アプリに保存しました"
-          }
-        }
-      }
-    },
-    "사진 추가 권한이 필요해요" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Permission to add to Photos is needed"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "写真の追加を許可してください"
-          }
-        }
-      }
-    },
-    "사진 앱에 다시 저장" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Retry saving to Photos"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "写真アプリへの保存を再試行"
-          }
-        }
-      }
-    },
-    "보관 다시 시도" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Retry saving to My films"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "アプリへの保存を再試行"
-          }
-        }
-      }
-    },
-    "편집 검토" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Review edit"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "編集を確認"
-          }
-        }
-      }
-    },
-    "내 필름으로" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "My films"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "マイフィルムへ"
-          }
-        }
-      }
-    },
-    "장면을 이어 붙이는 중" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Joining your clips"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "シーンをつないでいます"
-          }
-        }
-      }
-    },
-    "%@ · 클립 %lld개" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ · Clips %lld"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ · クリップ%lld件"
-          }
-        }
-      }
-    },
-    "필름을 만들지 못했어요" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Couldn’t create the film"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "フィルムを作成できませんでした"
-          }
-        }
-      }
-    },
-    "필름 상세" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Film details"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "フィルムの詳細"
-          }
-        }
-      }
-    },
-    "필름 관리" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Manage film"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "フィルムを管理"
-          }
-        }
-      }
-    },
-    "라이브러리에서 다시 확인해 주세요." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Check your film library again."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ライブラリをもう一度確認してください。"
-          }
-        }
-      }
-    },
-    "앱에 보관한 필름을 삭제해요. 사진 앱에 저장한 영상은 유지돼요." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The film will be removed from the app. Copies saved to Photos will remain."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "アプリ内のフィルムを削除します。写真アプリに保存した動画は残ります。"
-          }
-        }
-      }
-    },
-    "다시 보기" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Play again"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "もう一度再生"
-          }
-        }
-      }
-    },
-    "영상 파일이 없어 재생하거나 공유할 수 없어요." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The movie file is missing, so playback and sharing are unavailable."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "動画ファイルがないため、再生や共有はできません。"
-          }
-        }
-      }
-    },
-    "필름을 불러오지 못했어요" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Couldn’t load the film"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "フィルムを読み込めませんでした"
-          }
-        }
-      }
-    },
-    "설정 열기" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open Settings"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "設定を開く"
-          }
-        }
-      }
-    },
-    "필름 보관함을 열 수 없어요" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Couldn’t open your film library"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "フィルムライブラリを開けませんでした"
-          }
-        }
-      }
-    },
-    "영상 해상도" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Video Resolution"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "動画の解像度"
-          }
-        }
-      }
-    },
-    "내보낼 영상의 해상도를 선택하세요" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose a resolution for exported videos"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "書き出す動画の解像度を選択してください"
-          }
-        }
-      }
-    },
-    "진행률" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Progress"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "進捗"
-          }
-        }
-      }
-    },
-    "%.1fs" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%.1fs"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%.1f秒"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%.1f초"
-          }
-        }
-      }
-    },
-    "리딤 코드" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Redeem Code"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "引き換えコード"
-          }
-        }
-      }
-    },
-    "코드를 입력하면 2026년까지 영상 생성 제한이 해제돼요." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enter a code to unlock unlimited film creation through the end of 2026."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "コードを入力すると、2026年末まで動画を無制限に作成できます。"
-          }
-        }
-      }
-    },
-    "리딤 코드를 입력해 주세요." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enter a redemption code."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "引き換えコードを入力してください。"
-          }
-        }
-      }
-    },
-    "리딤 코드가 맞지 않아요." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This redemption code is invalid."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "引き換えコードが正しくありません。"
-          }
-        }
-      }
-    },
-    "2026년까지 영상 생성 제한이 해제됐어요." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Film creation is unlimited through the end of 2026."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "2026年末まで動画を無制限に作成できます。"
-          }
-        }
-      }
-    },
-    "적용" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apply"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "適用"
-          }
-        }
-      }
-    },
-    "선택한 해상도로 저장하지 못했어요." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Couldn’t save at the selected resolution."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "選択した解像度で保存できませんでした。"
-          }
-        }
-      }
-    },
-    "사진 앱에 연결된 영상이 없어요" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No video is linked in Photos."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "写真アプリに紐づけられた動画がありません。"
-          }
-        }
-      }
-    },
-    "사진 앱에서 영상이 삭제되어 재생할 수 없어요" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This video was deleted from Photos and can’t be played."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "写真アプリから動画が削除されたため、再生できません。"
-          }
-        }
-      }
-    },
-    "필름 기록은 홈에 남아 있어요." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The film is still listed on Home."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "フィルムの記録はホームに残っています。"
-          }
-        }
-      }
-    },
-    "사진 앱에 저장된 영상을 보려면 접근 권한을 허용해 주세요." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Allow access to play videos saved in Photos."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "写真アプリに保存した動画を見るには、アクセスを許可してください。"
-          }
-        }
-      }
-    },
-    "사진 접근 허용" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Allow Photo Access"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "写真へのアクセスを許可"
-          }
-        }
-      }
-    },
-    "사진 앱에서 영상을 불러오는 중이에요" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Loading video from Photos…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "写真アプリから動画を読み込んでいます…"
-          }
-        }
-      }
-    },
-    "네트워크 연결을 확인하고 다시 시도해 주세요." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Check your internet connection and try again."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ネットワーク接続を確認して、もう一度お試しください。"
-          }
-        }
-      }
-    },
-    "홈에서 필름 기록을 삭제해요. 사진 앱에 저장한 영상은 그대로예요." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Remove the film from Home. The video stays in Photos."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ホームからフィルムの記録を削除します。写真アプリの動画は残ります。"
-          }
-        }
-      }
-    },
-    "영상 저장 위치" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Video Save Location"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "動画の保存先"
-          }
-        }
-      }
-    },
-    "완성한 영상을 저장할 곳을 선택하세요" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose where to save finished videos"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "完成した動画の保存先を選んでください"
-          }
-        }
-      }
-    },
-    "사진 앱에만 저장" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Save to Photos Only"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "写真アプリのみに保存"
-          }
-        }
-      }
-    },
-    "이 앱과 사진 앱에 저장" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Save to This App and Photos"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このアプリと写真アプリに保存"
-          }
-        }
-      }
-    },
-    "앞으로 내보내는 영상에 적용돼요." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Applies to future exports."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "今後書き出す動画に適用されます。"
-          }
-        }
-      }
-    },
-    "앱에 영상을 저장했어요" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Saved the video in the app"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "動画をアプリに保存しました"
           }
         }
       }

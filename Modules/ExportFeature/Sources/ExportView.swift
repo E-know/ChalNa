@@ -273,7 +273,8 @@ public struct ExportView: View {
             HStack(spacing: 8) {
                 Button("필름 만들기") {
                     store.send(.startExport(clips: session.clips, rotations: session.rotations,
-                                            transforms: session.transforms, clipLabels: session.labels, title: session.title))
+                                            transforms: session.transforms, clipLabels: session.labels,
+                                            lyrics: session.lyrics, title: session.title))
                 }
                 .buttonStyle(.chalNa(.primary, size: .lg, fillWidth: true))
                 .disabled(session.clips.isEmpty)

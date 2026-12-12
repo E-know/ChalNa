@@ -47,11 +47,16 @@ struct FilmAudioPlaybackTests {
         #expect(playback.player.rate == 0)
     }
 
-    @Test func exportedFilmPreservesSourceSoundAtItsOriginalTime() async throws {
-        let url = try await export(clip())
+    @Test(arguments: [false, true])
+    func exportedFilmPreservesSourceSoundAtItsOriginalTime(withLyrics: Bool) async throws {
+        let song = try #require(LyricsTrack(id: 1, title: "곡", artist: "가수", album: "",
+                                           duration: 12, syncedLyrics: "[00:10] 가사"))
+        let lyrics = try #require(FilmLyrics(track: song, startSeconds: 10))
+        let url = try await export(clip(), lyrics: withLyrics ? lyrics : nil)
         defer { try? FileManager.default.removeItem(at: url) }
         let asset = AVURLAsset(url: url)
         let tracks = try await asset.loadTracks(withMediaType: .audio)
+        #expect(tracks.count == 1)
         let track = try #require(tracks.first)
         #expect(try peak(in: asset, track: track, at: 0.05) < 0.01)
         #expect(try peak(in: asset, track: track, at: 0.35) > 0.1)
@@ -120,11 +125,12 @@ struct FilmAudioPlaybackTests {
         #expect(elapsed.allSatisfy { (0...0.501).contains($0) })
     }
 
-    private func export(_ clip: Clip) async throws -> URL {
+    private func export(_ clip: Clip, lyrics: FilmLyrics? = nil) async throws -> URL {
         let composer = AVFoundationCompositionService()
         defer { withExtendedLifetime(composer) {} }
         var result: URL?
-        for await event in composer.export(clips: [clip]) {
+        for await event in composer.export(clips: [clip], rotations: [:], transforms: [:], clipLabels: [:],
+                                           lyrics: lyrics, resolution: .fullHD) {
             switch event {
             case .completed(let url): result = url
             case .failed(let message): Issue.record("Export failed: \(message)")

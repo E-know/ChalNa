@@ -12,6 +12,7 @@ public protocol FilmComposing: Sendable {
         rotations: [Clip.ID: ClipRotation],
         transforms: [Clip.ID: ClipTransform],
         clipLabels: [Clip.ID: ClipLabel],
+        lyrics: FilmLyrics?,
         resolution: FilmOutputResolution
     ) -> AsyncStream<FilmExportEvent>
 }
@@ -21,9 +22,11 @@ public extension FilmComposing {
         clips: [Clip],
         rotations: [Clip.ID: ClipRotation],
         transforms: [Clip.ID: ClipTransform],
-        clipLabels: [Clip.ID: ClipLabel]
+        clipLabels: [Clip.ID: ClipLabel],
+        resolution: FilmOutputResolution = .fullHD
     ) -> AsyncStream<FilmExportEvent> {
-        export(clips: clips, rotations: rotations, transforms: transforms, clipLabels: clipLabels, resolution: .fullHD)
+        export(clips: clips, rotations: rotations, transforms: transforms, clipLabels: clipLabels,
+               lyrics: nil, resolution: resolution)
     }
 }
 

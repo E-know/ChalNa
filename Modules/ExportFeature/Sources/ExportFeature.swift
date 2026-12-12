@@ -54,7 +54,8 @@ public struct ExportFeature {
 
     public enum Action {
         case confirmationAppeared
-        case startExport(clips: [Clip], rotations: [Clip.ID: ClipRotation], transforms: [Clip.ID: ClipTransform], clipLabels: [Clip.ID: ClipLabel], title: String = "")
+        case startExport(clips: [Clip], rotations: [Clip.ID: ClipRotation], transforms: [Clip.ID: ClipTransform],
+                         clipLabels: [Clip.ID: ClipLabel], lyrics: FilmLyrics? = nil, title: String = "")
         case exportProgress(Double)
         case exportCompleted(URL)
         case exportFailed(String)
@@ -91,7 +92,7 @@ public struct ExportFeature {
                 state.quotaUnlocked = exportQuotaClient.isUnlocked()
                 return .none
 
-            case let .startExport(clips, rotations, transforms, clipLabels, title):
+            case let .startExport(clips, rotations, transforms, clipLabels, lyrics, title):
                 guard state.phase == .idle, !clips.isEmpty else { return .none }
                 if case let .blocked(reason) = exportQuotaClient.reserveExport() {
                     state.phase = .limited(reason)
@@ -112,7 +113,7 @@ public struct ExportFeature {
                 let resolution = state.resolution
                 return .run { send in
                     for await event in composer.export(clips: clips, rotations: rotations, transforms: transforms,
-                                                       clipLabels: clipLabels, resolution: resolution) {
+                                                       clipLabels: clipLabels, lyrics: lyrics, resolution: resolution) {
                         switch event {
                         case let .progress(p): await send(.exportProgress(p))
                         case let .completed(url): await send(.exportCompleted(url))

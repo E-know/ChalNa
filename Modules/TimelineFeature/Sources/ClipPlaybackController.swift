@@ -76,7 +76,8 @@ public final class ClipPlaybackController {
     // MARK: - Observers
 
     private func attachObservers(for item: AVPlayerItem, range: ClosedRange<TimeInterval>) {
-        let interval = CMTime(seconds: 0.1, preferredTimescale: 600)
+        // 짧은 가사도 내보내기 프레임(30fps)에 맞춰 전환한다.
+        let interval = CMTime(value: 1, timescale: 30)
         timeObserverToken = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
             guard let self, self.player.currentItem === item, time.isNumeric else { return }
             self.onElapsed?(max(0, min(time.seconds, range.upperBound) - range.lowerBound))

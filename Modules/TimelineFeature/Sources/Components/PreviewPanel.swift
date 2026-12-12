@@ -13,6 +13,7 @@ struct PreviewPanel: View {
     private static let render = CGSize(width: 1080, height: 1920)
 
     @Environment(EditSession.self) private var session
+    @Dependency(\.filmOutputResolution) private var outputResolution
 
     let store: StoreOf<TimelineFeature>
     let playback: ClipPlaybackController
@@ -34,6 +35,12 @@ struct PreviewPanel: View {
             ZStack {
                 autoLabelsOverlay(box: box)
                 labelOverlay(box: box)
+                if let lyrics = session.lyrics, store.playheadSeconds < store.totalDuration,
+                   let text = lyrics.text(at: store.playheadSeconds) {
+                    LyricsOverlay(text: text, box: box, renderSize: outputResolution.get().renderSize)
+                        .equatable()
+                        .allowsHitTesting(false)
+                }
             }
         }
         .accessibilityIdentifier("timeline.preview")
@@ -92,4 +99,22 @@ struct PreviewPanel: View {
         }
     }
 
+}
+
+/// 재생 시간이 바뀌어도 같은 줄은 다시 그리지 않는다.
+private struct LyricsOverlay: View, Equatable {
+    let text: String
+    let box: CGSize
+    let renderSize: CGSize
+
+    var body: some View {
+        if let stamp = LyricsStamp(text: text, renderSize: renderSize) {
+            let scale = box.width / renderSize.width
+            Image(decorative: stamp.image, scale: 1)
+                .resizable()
+                .frame(width: stamp.frame.width * scale, height: stamp.frame.height * scale)
+                .position(x: stamp.frame.midX * scale, y: stamp.frame.midY * scale)
+                .accessibilityLabel(Text(verbatim: text))
+        }
+    }
 }

@@ -30,6 +30,7 @@ public struct TimelineFeature {
         public var trimEditorClip: Clip?
 
         @Presents public var deleteAlert: AlertState<Action.DeleteAlert>?
+        @Presents var lyricsEditor: LyricsFeature.State?
 
         public init(
             title: String = SampleData.filmTitle,
@@ -117,6 +118,8 @@ public struct TimelineFeature {
         case labelTapped
         case labelDismissed
         case labelCommitted(ClipLabel)
+        case lyricsTapped
+        case lyricsEditor(PresentationAction<LyricsFeature.Action>)
         case playbackInterrupted
         case rotateCurrentTapped
         case delegate(Delegate)
@@ -306,6 +309,26 @@ public struct TimelineFeature {
                 state.labelEditorClip = nil
                 return .none
 
+            case .lyricsTapped:
+                guard !state.clips.isEmpty else { return .none }
+                state.playbackState = .idle
+                state.lyricsEditor = LyricsFeature.State(lyrics: session.lyrics)
+                return .none
+
+            case .lyricsEditor(.presented(.applyTapped)):
+                guard let lyrics = state.lyricsEditor?.draft else { return .none }
+                session.lyrics = lyrics
+                state.lyricsEditor = nil
+                return .none
+
+            case .lyricsEditor(.presented(.removeTapped)):
+                session.lyrics = nil
+                state.lyricsEditor = nil
+                return .none
+
+            case .lyricsEditor:
+                return .none
+
             case .playbackInterrupted:
                 state.playbackState = .idle
                 return .none
@@ -319,6 +342,7 @@ public struct TimelineFeature {
             }
         }
         .ifLet(\.$deleteAlert, action: \.deleteAlert)
+        .ifLet(\.$lyricsEditor, action: \.lyricsEditor) { LyricsFeature() }
     }
 }
 

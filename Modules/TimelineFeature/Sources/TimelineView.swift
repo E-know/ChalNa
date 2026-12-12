@@ -55,6 +55,13 @@ public struct TimelineView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
+                Button("가사", systemImage: session.lyrics == nil ? "music.note" : "music.note.list") {
+                    store.send(.lyricsTapped)
+                }
+                .disabled(store.clips.isEmpty)
+                .accessibilityIdentifier("timeline.lyrics")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 Button("필름 만들기", systemImage: "film") { store.send(.saveTapped) }
                     .disabled(store.clips.isEmpty || store.isPlaying)
                     .accessibilityIdentifier("timeline.export")
@@ -84,6 +91,12 @@ public struct TimelineView: View {
             if store.isPlaying { store.send(.playbackInterrupted) }
         }
         .alert($store.scope(\.deleteAlert, action: \.deleteAlert))
+        .sheet(item: $store.scope(\.lyricsEditor, action: \.lyricsEditor)) { editor in
+            NavigationStack {
+                LyricsView(store: editor, filmDuration: store.totalDuration)
+            }
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        }
         .fullScreenCover(item: Binding(get: { store.trimEditorClip }, set: { clip in
             if clip == nil { store.send(.trimDismissed) }
         })) { clip in

@@ -25,7 +25,8 @@ struct ExportFeatureQuotaTests {
             $0.filmStoragePreference.load = { .appAndPhotos }
             $0.exportQuotaClient.isUnlocked = { true }
             $0.exportQuotaClient.reserveExport = { reservations.withValue { $0 += 1 }; return .allowed }
-            $0.filmComposer = CompositionClient(export: { _, _, _, _, resolution in
+            $0.filmComposer = CompositionClient(export: { _, _, _, _, lyrics, resolution in
+                #expect(lyrics == nil)
                 renders.withValue { $0.append(resolution) }
                 return stream
             })
@@ -47,6 +48,26 @@ struct ExportFeatureQuotaTests {
         #expect(reservations.value == 1 && renders.value == [.fourK])
     }
 
+    @Test func exportForwardsSelectedLyricsAndStartTime() async throws {
+        let track = try #require(LyricsTrack(id: 1, title: "노래", artist: "가수", album: "앨범",
+                                             duration: 60, syncedLyrics: "[00:29.50] 첫 줄\n[00:31.00] 다음 줄"))
+        let lyrics = try #require(FilmLyrics(track: track, startSeconds: 30))
+        let received = LockIsolated<FilmLyrics?>(nil)
+        let store = TestStore(initialState: ExportFeature.State()) { ExportFeature() } withDependencies: {
+            $0.uuid = .incrementing
+            $0.date.now = .distantPast
+            $0.exportQuotaClient.reserveExport = { .allowed }
+            $0.filmComposer = CompositionClient(export: { _, _, _, _, selection, _ in
+                received.withValue { $0 = selection }
+                return AsyncStream { $0.finish() }
+            })
+        }
+        store.exhaustivity = .off
+        await store.send(.startExport(clips: [clip], rotations: [:], transforms: [:], clipLabels: [:], lyrics: lyrics))
+        await store.finish()
+        #expect(received.value == lyrics)
+    }
+
     @Test(arguments: [ExportQuotaBlockReason.dailyLimit, .weeklyLimit])
     func blockedExportDoesNotStartComposition(reason: ExportQuotaBlockReason) async {
         let renders = LockIsolated(0)
@@ -54,7 +75,7 @@ struct ExportFeatureQuotaTests {
         let store = TestStore(initialState: ExportFeature.State()) { ExportFeature() } withDependencies: {
             $0.analyticsTracker = analytics
             $0.exportQuotaClient.reserveExport = { .blocked(reason) }
-            $0.filmComposer = CompositionClient(export: { _, _, _, _, _ in
+            $0.filmComposer = CompositionClient(export: { _, _, _, _, _, _ in
                 renders.withValue { $0 += 1 }
                 return AsyncStream { $0.finish() }
             })

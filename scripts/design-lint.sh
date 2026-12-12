@@ -65,6 +65,7 @@ check "cornerRadius 리터럴" 'cornerRadius *[:=(] *[0-9]' \
   'DesignSystem/Sources/Icons/ChalNaIcon.swift'
 
 # 4. 흰색 하드코딩 — 영상 출력 픽셀과 일치해야 하는 곳만 예외
+#    LyricsStamp는 미리보기와 영상에 동일한 가사 비트맵을 그린다.
 #    CompositionService: CLAUDE.md 가 "CompositionService 의 비디오 텍스트 오버레이는
 #    불가피한 예외" 라고 명시하고, 스펙 §10 비범위에도 들어 있어 손댈 수 없다.
 #    (UIColor.white 2곳: CompositionService.swift:488 라벨 전경, :566 배경 레이어)
@@ -79,6 +80,7 @@ check "cornerRadius 리터럴" 'cornerRadius *[:=(] *[0-9]' \
 #    새로 들어오는 진짜 위반을 영구히 가린다.
 check "흰색 하드코딩" '(Color\.white|\.white\b|Color\(white:|UIColor\(white:)' \
   'DesignSystem/Sources/Tokens/' \
+  'Models/Sources/LyricsStamp.swift:.*\.foregroundColor: UIColor\.white' \
   'CompositionService/Sources/CompositionService.swift' \
   'TimelineFeature/Sources/Components/ClipLabelText.swift' \
   'DesignSystem/Sources/Components/ChalNaTag.swift'
@@ -96,6 +98,7 @@ check "흰색 하드코딩" '(Color\.white|\.white\b|Color\(white:|UIColor\(whit
 #    Color.black 을 Color(white: 0) 으로 바꾸는 것만으로 규칙을 우회할 수 없게 한다.
 check "검정 하드코딩" '(Color\.black|\.black\b|Color\(white: *0(\b|\.)|UIColor\.black|UIColor\(white: *0(\b|\.))' \
   'DesignSystem/Sources/Tokens/' \
+  'Models/Sources/LyricsStamp.swift:.*UIColor\.black\.withAlphaComponent' \
   'CompositionService/Sources/CompositionService.swift' \
   'TimelineFeature/Sources/Components/ClipLabelText.swift'
 

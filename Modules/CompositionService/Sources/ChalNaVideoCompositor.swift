@@ -1,13 +1,15 @@
 import AVFoundation
 import CoreImage
 import CoreGraphics
+import Models
+import os
 
 /// 한 클립 구간의 합성 파라미터. 전경(aspectFill 센터 크롭 + 사용자 변환)을 위한
 /// y-down(natural→render) CGAffineTransform 을 담는다.
 final class ChalNaCompositionInstruction: NSObject, AVVideoCompositionInstructionProtocol, @unchecked Sendable {
     let timeRange: CMTimeRange          // 이 설명서가 적용되는 시간 구간.
     let enablePostProcessing: Bool = false
-    let containsTweening: Bool = false  // 프레임 사이 보간 안 함(소스 부족 시 복제만).
+    var containsTweening: Bool { lyrics != nil }  // 같은 소스 프레임에서도 가사가 바뀔 수 있다.
     let requiredSourceTrackIDs: [NSValue]?
     let passthroughTrackID: CMPersistentTrackID = kCMPersistentTrackID_Invalid  // 통과(원본 그대로) 안 함 → 항상 합성.
 
@@ -22,15 +24,17 @@ final class ChalNaCompositionInstruction: NSObject, AVVideoCompositionInstructio
     /// `overlayImage` 좌상단이 렌더 캔버스에서 놓일 좌표(top-left 원점).
     /// 캔버스 전체 오버레이면 `.zero` 라 기존 동작과 동일하다.
     let overlayOrigin: CGPoint
+    let lyrics: FilmLyrics?
 
     init(timeRange: CMTimeRange, trackID: CMPersistentTrackID, foreground: CGAffineTransform,
-         overlayImage: CGImage? = nil, overlayOrigin: CGPoint = .zero) {
+         overlayImage: CGImage? = nil, overlayOrigin: CGPoint = .zero, lyrics: FilmLyrics? = nil) {
         self.timeRange = timeRange
         self.trackID = trackID
         self.requiredSourceTrackIDs = [NSNumber(value: trackID)]
         self.foreground = foreground
         self.overlayImage = overlayImage
         self.overlayOrigin = overlayOrigin
+        self.lyrics = lyrics
         super.init()
     }
 }
@@ -45,6 +49,19 @@ final class ChalNaVideoCompositor: NSObject, AVVideoCompositing, @unchecked Send
         [kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA)]
 
     private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
+    // 클립이 바뀌어도 같은 소절이면 재사용한다. 캐시는 가장 최근 한 장만 유지한다.
+    private let lastLyric = OSAllocatedUnfairLock<(text: String, size: CGSize, image: CIImage)?>(initialState: nil)
+
+    private func lyricImage(text: String, renderSize: CGSize) -> CIImage? {
+        lastLyric.withLock { cached in
+            if let cached, cached.text == text, cached.size == renderSize { return cached.image }
+            guard let stamp = LyricsStamp(text: text, renderSize: renderSize) else { return nil }
+            let place = CGAffineTransform(translationX: stamp.frame.minX, y: renderSize.height - stamp.frame.maxY)
+            let image = CIImage(cgImage: stamp.image).transformed(by: place)
+            cached = (text, renderSize, image)
+            return image
+        }
+    }
 
     func renderContextChanged(_ newRenderContext: AVVideoCompositionRenderContext) {}
 
@@ -101,6 +118,12 @@ final class ChalNaVideoCompositor: NSObject, AVVideoCompositing, @unchecked Send
             let place = CGAffineTransform(translationX: origin.x, y: render.height - origin.y - h)
             let overlayCI = CIImage(cgImage: overlay).transformed(by: flipOverlay.concatenating(place))
             output = overlayCI.composited(over: output).cropped(to: renderRect)
+        }
+
+        // ③ 트림·클립 전환을 반영한 필름의 누적 시점으로 가사를 고른다.
+        if let text = instruction.lyrics?.text(at: request.compositionTime.seconds),
+           let lyric = lyricImage(text: text, renderSize: render) {
+            output = lyric.composited(over: output).cropped(to: renderRect)
         }
 
         ciContext.render(output, to: dest)

@@ -22,6 +22,29 @@ final class TimelineLayoutUITests: XCTestCase {
         XCTAssertTrue(app.buttons["필름 만들기"].isEnabled)
     }
 
+    func testLyricsSearchRequiresInputAndCancelReturnsToTimeline() {
+        for language in ["ko", "en"] {
+            let app = openTimeline(language: language)
+            defer { app.terminate() }
+            let lyrics = app.buttons["timeline.lyrics"].firstMatch
+            XCTAssertTrue(lyrics.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            lyrics.tap()
+
+            let query = app.textFields["lyrics.query"]
+            let search = app.buttons["lyrics.search"]
+            XCTAssertTrue(query.waitForExistence(timeout: 10))
+            XCTAssertTrue(search.exists)
+            XCTAssertFalse(search.isEnabled)
+            query.tap()
+            query.typeText("test")
+            XCTAssertTrue(search.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+
+            app.buttons["lyrics.cancel"].tap()
+            XCTAssertTrue(query.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(lyrics.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        }
+    }
+
     func testRotationPreservesSelectedClipOrderAndPlayhead() throws {
         let device = XCUIDevice.shared
         device.orientation = .portrait
@@ -343,10 +366,10 @@ final class TimelineLayoutUITests: XCTestCase {
         point.press(forDuration: 0.15, thenDragTo: point.withOffset(CGVector(dx: dx, dy: 0)))
     }
 
-    private func openTimeline(videoTitle: String = "카페 테이블") -> XCUIApplication {
+    private func openTimeline(videoTitle: String? = nil, language: String = "ko") -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["CHALNA_APP_MODE"] = "devMock"
-        app.launchArguments += ["-AppleLanguages", "(ko)"]
+        app.launchArguments += ["-AppleLanguages", "(\(language))", "-appLanguage", language]
         app.launch()
 
         let newVlog = app.buttons["home.newFilm"].firstMatch
@@ -354,8 +377,10 @@ final class TimelineLayoutUITests: XCTestCase {
         newVlog.tap()
 
         // dev fixture 2개 선택
-        let firstAsset = app.buttons.matching(NSPredicate(format: "label CONTAINS '협재 바다'")).firstMatch
-        XCTAssertTrue(firstAsset.waitForExistence(timeout: 10), "dev fixture: 협재 바다")
+        let firstTitle = language == "en" ? "Hyeopjae Sea" : "협재 바다"
+        let videoTitle = videoTitle ?? (language == "en" ? "Cafe table" : "카페 테이블")
+        let firstAsset = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", firstTitle)).firstMatch
+        XCTAssertTrue(firstAsset.waitForExistence(timeout: 10), "dev fixture: \(firstTitle)")
         firstAsset.tap()
         let secondAsset = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", videoTitle)).firstMatch
         XCTAssertTrue(secondAsset.waitForExistence(timeout: 5), "dev fixture: \(videoTitle)")
