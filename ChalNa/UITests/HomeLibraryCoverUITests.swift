@@ -491,6 +491,39 @@ final class HomeLibraryCoverUITests: XCTestCase {
     }
 
     #if targetEnvironment(simulator)
+    func testCancelLoadingPhotoLibraryMovieThenImmediatelyRetry() throws {
+        try XCTSkipUnless(PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized,
+                          "사진 앱 읽기를 허용한 전용 테스트 시뮬레이터에서 실행합니다.")
+        let app = XCUIApplication()
+        app.launchEnvironment["CHALNA_APP_MODE"] = "devMock"
+        app.launchEnvironment["CHALNA_UI_TEST_ISOLATE_EXPORT_QUOTA"] = "1"
+        app.launchEnvironment["CHALNA_UI_TEST_SLOW_FIRST_COPY"] = "1"
+        app.launchArguments += ["-AppleLanguages", "(ko)", "-appLanguage", "ko",
+                                "-filmStorageMode", "photosOnly", "-filmOutputResolution", "hd"]
+        app.launch()
+        let title = "다시 열기 " + UUID().uuidString.prefix(8)
+        createFilm(in: app, title: title).tap()
+        let poster = app.buttons["home.latestFilm"].firstMatch
+        XCTAssertTrue(poster.waitForExistence(timeout: 10))
+        XCTAssertTrue(poster.label.contains(title))
+        poster.tap()
+        let entry = app.buttons["filmStill.open"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        if !entry.isHittable { app.swipeUp() }
+        entry.tap()
+        let cancel = app.buttons["filmDetail.cancelDownload"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 8))
+        XCTAssertFalse(entry.isEnabled)
+        cancel.tap()
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(entry.isEnabled)
+        XCTAssertFalse(app.staticTexts["영상을 불러오지 못했어요"].exists)
+        entry.tap()
+        XCTAssertTrue(app.buttons["filmStill.share"].firstMatch.wait(for: \.isEnabled, toEqual: true, timeout: 15))
+        app.buttons["filmStill.close"].firstMatch.tap()
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+    }
+
     func testDeletingExportFromPhotosKeepsFilmRecordAndDisablesPlayback() throws {
         try checkPlaybackAfterDeletingFromPhotos(keepAppCopy: false)
     }

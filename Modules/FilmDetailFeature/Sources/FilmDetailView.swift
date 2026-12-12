@@ -53,6 +53,9 @@ public struct FilmDetailView: View {
             }
         }
         .task { await store.send(.task).finish() }
+        .onDisappear {
+            if store.isLoadingVideo { store.send(.cancelVideoLoadTapped) }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { store.send(.videoAvailabilityChanged) }
         }
@@ -148,9 +151,48 @@ public struct FilmDetailView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("완성된 영상 재생")
+        } else if let request = store.videoRequest {
+            cover.accessibilityHidden(true)
+                .overlay(alignment: .bottom) {
+                    downloadControl(for: request.action)
+                        .padding(10)
+                }
         } else {
             cover.accessibilityHidden(true)
         }
+    }
+
+    private func downloadControl(for action: FilmDetailFeature.VideoAction) -> some View {
+        let title: LocalizedStringKey = switch action {
+        case .still: "사진을 만들 영상을 불러오는 중"
+        case .share: "공유할 영상을 불러오는 중"
+        case .play: "재생할 영상을 불러오는 중"
+        }
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                ProgressView().accessibilityHidden(true)
+                Text(title).fixedSize()
+                Spacer(minLength: 0)
+                cancelDownloadButton
+            }
+            VStack(spacing: 4) {
+                Text(title).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                cancelDownloadButton
+            }
+        }
+        .font(ChalNaTypography.label)
+        .padding(.vertical, 6)
+        .padding(.horizontal, 12)
+        .background(ChalNaColor.bg, in: RoundedRectangle(cornerRadius: ChalNaRadius.sm))
+    }
+
+    private var cancelDownloadButton: some View {
+        Button("취소") { store.send(.cancelVideoLoadTapped) }
+            .buttonStyle(.chalNa(.ghost, size: .md))
+            .fixedSize()
+            .frame(minWidth: 44, minHeight: 44)
+            .accessibilityLabel("불러오기 취소")
+            .accessibilityIdentifier("filmDetail.cancelDownload")
     }
 
     private func information(_ film: ArchivedFilm, playable: Bool) -> some View {
@@ -176,10 +218,6 @@ public struct FilmDetailView: View {
                     .buttonStyle(.chalNa(.secondary, size: .lg, fillWidth: true))
                 }
                 .disabled(store.isLoadingVideo || store.isDeleting)
-                if store.isLoadingVideo {
-                    ProgressView("사진 앱에서 영상을 불러오는 중이에요")
-                        .font(ChalNaTypography.label)
-                }
                 if store.videoLoadFailed {
                     ChalNaNotice(title: "영상을 불러오지 못했어요", message: "네트워크 연결을 확인하고 다시 시도해 주세요.")
                 }

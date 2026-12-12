@@ -62,6 +62,7 @@ public struct FilmDetailFeature {
         case photoAccessTapped
         case photoAccessCompleted
         case videoTapped(VideoAction)
+        case cancelVideoLoadTapped
         case playerItemLoaded(VideoRequest, item: AVPlayerItem?)
         case videoCopyLoaded(VideoRequest, url: URL?)
         case playerDismissed
@@ -80,7 +81,7 @@ public struct FilmDetailFeature {
     @Dependency(\.uuid) var uuid
     @Dependency(\.dismiss) var dismiss
 
-    private enum CancelID { case library, photoChanges, videoLoad }
+    private enum CancelID: Hashable, Sendable { case library, photoChanges, videoLoad(UUID) }
 
     public var body: some ReducerOf<Self> {
         Reduce { state, action in
@@ -118,7 +119,7 @@ public struct FilmDetailFeature {
                 state.loadError = message
                 return .none
             case .backTapped:
-                return .run { _ in await dismiss() }
+                return .merge(cancelVideoLoad(state: &state), .run { _ in await dismiss() })
             case .videoAvailabilityChanged:
                 refreshVideoAvailability(state: &state)
                 return state.isPlayable ? .none : resetVideo(state: &state)
@@ -133,7 +134,9 @@ public struct FilmDetailFeature {
             case .photoAccessCompleted:
                 state.isRequestingPhotoAccess = false
                 refreshVideoAvailability(state: &state)
-                return .none
+                return state.isPlayable ? .none : cancelVideoLoad(state: &state)
+            case .cancelVideoLoadTapped:
+                return cancelVideoLoad(state: &state)
             case let .videoTapped(action):
                 guard !state.isLoadingVideo, !state.isDeleting, state.playerItem == nil,
                       state.shareURL == nil, state.still == nil,
@@ -150,22 +153,24 @@ public struct FilmDetailFeature {
                 state.videoRequest = request
                 state.videoLoadFailed = false
                 return .run { send in
+                    guard !Task.isCancelled else { return }
                     switch action {
                     case .play:
                         let item = await video.loadPlayerItem(assetID)
+                        guard !Task.isCancelled else { return }
                         await send(.playerItemLoaded(request, item: item))
                     case .share, .still:
                         let url = await video.loadShareURL(assetID)
                         await MainActor.run {
                             if Task.isCancelled {
-                                if let url { try? FileManager.default.removeItem(at: url) }
+                                if let url { Self.removeTemporaryCopy(url) }
                             } else {
                                 send(.videoCopyLoaded(request, url: url))
                             }
                         }
                     }
                 }
-                .cancellable(id: CancelID.videoLoad, cancelInFlight: true)
+                .cancellable(id: CancelID.videoLoad(request.id))
             case let .playerItemLoaded(request, item):
                 guard request.action == .play, finishLoadingVideo(request, state: &state) else { return .none }
                 state.playerItem = item
@@ -204,12 +209,13 @@ public struct FilmDetailFeature {
                 state.isDeleting = true
                 state.isDeleteAlertPresented = false
                 state.deleteError = nil
-                return .run { [id = state.filmID] send in
+                let cancel = cancelVideoLoad(state: &state)
+                return .merge(cancel, .run { [id = state.filmID] send in
                     do {
                         try await removal.remove(id: id)
                         await send(.deleted)
                     } catch { await send(.deleteFailed(error.localizedDescription)) }
-                }
+                })
             case .deleted:
                 state.isDeleting = false
                 analyticsTracker.log(.filmDeleted(filmID: state.filmID))
@@ -242,8 +248,16 @@ public struct FilmDetailFeature {
         return state.videoAvailability == .available
     }
 
-    private func resetVideo(state: inout State) -> Effect<Action> {
+    private func cancelVideoLoad(state: inout State) -> Effect<Action> {
+        // 같은 원본을 곧바로 다시 열어도 이전 취소가 새 요청에 닿지 않는다.
+        guard let request = state.videoRequest else { return .none }
         state.videoRequest = nil
+        state.videoLoadFailed = false
+        return .cancel(id: CancelID.videoLoad(request.id))
+    }
+
+    private func resetVideo(state: inout State) -> Effect<Action> {
+        let cancel = cancelVideoLoad(state: &state)
         state.videoLoadFailed = false
         state.playerItem = nil
         let share = state.shareURL
@@ -252,12 +266,22 @@ public struct FilmDetailFeature {
         state.still = nil
         if let share { removeUnusedCopy(share, state: state) }
         if case let .temporary(url) = still { removeUnusedCopy(url, state: state) }
-        return .cancel(id: CancelID.videoLoad)
+        return cancel
     }
 
     private func removeUnusedCopy(_ url: URL, state: State) {
         // 중복 응답이 이미 표시 중인 영상이나 앱 보관본을 지우지 않도록 보호한다.
-        guard url != state.film?.appMovieURL, url != state.shareURL, url != state.still?.url else { return }
-        try? FileManager.default.removeItem(at: url)
+        let copies = [state.film?.appMovieURL, state.shareURL, state.still?.url]
+        guard !copies.contains(where: { $0?.standardizedFileURL == url.standardizedFileURL }) else { return }
+        Self.removeTemporaryCopy(url)
+    }
+
+    private static func removeTemporaryCopy(_ url: URL) {
+        // loadShareURL은 요청마다 임시 폴더에 고유한 파일을 만든다. 앱 보관 폴더는 건드리지 않는다.
+        let files = FileManager.default
+        guard url.isFileURL,
+              url.standardizedFileURL.deletingLastPathComponent().path == files.temporaryDirectory.standardizedFileURL.path,
+              (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { return }
+        try? files.removeItem(at: url)
     }
 }

@@ -265,21 +265,7 @@ private func storedVideoAsset(with localID: String) -> PHAsset? {
 
 private func loadPlayerItemImpl(forAssetID localID: String) async -> AVPlayerItem? {
     guard !Task.isCancelled, let asset = storedVideoAsset(with: localID) else { return nil }
-    let manager = PHImageManager.default()
-    let options = PHVideoRequestOptions()
-    options.isNetworkAccessAllowed = true
-    let (items, continuation) = AsyncStream<AVPlayerItem>.makeStream()
-    let request = manager.requestPlayerItem(forVideo: asset, options: options) { item, _ in
-        if let item { continuation.yield(item) }
-        continuation.finish()
-    }
-    var iterator = items.makeAsyncIterator()
-    let item = await iterator.next()
-    if Task.isCancelled {
-        manager.cancelImageRequest(request)
-        return nil
-    }
-    return item
+    return await requestCancellablePlayerItem(for: asset)
 }
 
 private func loadShareURLImpl(forAssetID localID: String) async -> URL? {
@@ -291,14 +277,7 @@ private func loadShareURLImpl(forAssetID localID: String) async -> URL? {
     let url = FileManager.default.temporaryDirectory
         .appendingPathComponent(UUID().uuidString)
         .appendingPathExtension(ext.isEmpty ? "mov" : ext)
-    do {
-        try await writePHAssetResource(resource, to: url)
-        try Task.checkCancellation()
-        return url
-    } catch {
-        try? FileManager.default.removeItem(at: url)
-        return nil
-    }
+    return await temporaryMovie(resource, at: url)
 }
 
 private final class PhotoLibraryChanges: NSObject, PHPhotoLibraryChangeObserver, Sendable {
@@ -357,24 +336,21 @@ private func loadVideoURLImpl(forAssetID localID: String) async -> URL? {
 
     let destURL = FileManager.default.temporaryDirectory
         .appendingPathComponent("paired-\(UUID().uuidString).mov")
-    try? FileManager.default.removeItem(at: destURL)
+    return await temporaryMovie(resource, at: destURL)
+}
 
+/// 복사기는 실패했을 때 직접 부분 파일을 정리한다. 완성 후 소유권을 받은 파일만 여기에서 지운다.
+private func temporaryMovie(_ resource: PHAssetResource, at url: URL) async -> URL? {
     do {
-        try await writePHAssetResource(resource, to: destURL)
-        return destURL
+        try await writePHAssetResource(resource, to: url)
     } catch {
         return nil
     }
-}
-
-private func writePHAssetResource(_ resource: PHAssetResource, to url: URL) async throws {
-    try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
-        let options = PHAssetResourceRequestOptions()
-        options.isNetworkAccessAllowed = true
-        PHAssetResourceManager.default().writeData(for: resource, toFile: url, options: options) { error in
-            if let error { cont.resume(throwing: error) } else { cont.resume() }
-        }
+    guard !Task.isCancelled else {
+        try? FileManager.default.removeItem(at: url)
+        return nil
     }
+    return url
 }
 
 private func hasPhotoAddAccess() async -> Bool {
