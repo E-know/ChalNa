@@ -74,7 +74,7 @@ struct CompositorRenderTests {
         let service: any FilmComposing = AVFoundationCompositionService()
         for aspect in FilmOutputAspect.allCases {
             let preview = await service.firstFrame(clip: clip, rotations: [clip.id: .r180], transforms: [:],
-                                                   clipLabels: [:], lyrics: nil, aspect: aspect)
+                                                   clipLabels: [:], lyrics: nil, aspect: aspect, grade: .init())
             let data = try #require(preview)
             let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
             let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
@@ -93,12 +93,12 @@ struct CompositorRenderTests {
         let cancelled = Task {
             withUnsafeCurrentTask { $0?.cancel() }
             return await service.firstFrame(clip: validClip, rotations: [:], transforms: [:],
-                                            clipLabels: [:], lyrics: nil, aspect: .feed)
+                                            clipLabels: [:], lyrics: nil, aspect: .feed, grade: .init())
         }
         #expect(await cancelled.value == nil)
         let missing = Clip(kind: .video, capturedAt: .now, duration: 1, preset: .jejuSea)
         let invalid = await service.firstFrame(clip: missing, rotations: [:], transforms: [:],
-                                               clipLabels: [:], lyrics: nil, aspect: .feed)
+                                               clipLabels: [:], lyrics: nil, aspect: .feed, grade: .init())
         #expect(invalid == nil)
         await expectFailure([clip, missing], error: .unavailableClip(number: 2), aspect: .feed)
     }
@@ -149,7 +149,124 @@ struct CompositorRenderTests {
         }
     }
 
-    @Test func feedKeepsTheTrimmedAudioAndVideoOnTheSameClock() async throws {
+    @Test(.serialized, arguments: FilmOutputAspect.allCases)
+    func colorMatchesPreviewAndBothClipsWithoutTintingTextOrMargins(aspect: FilmOutputAspect) async throws {
+        // 좌상·우하 회색은 중간톤의 색 변화를, 나머지 초록·파랑은 회전과 은염 처리를 구분한다.
+        let url = try await makeQuadrantVideo(width: 320, height: 180, seconds: 0.5, fps: 30, grayDiagonal: true)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let first = Clip(kind: .video, capturedAt: .now, duration: 0.5, preset: .jejuSea, videoURL: url)
+        let second = Clip(kind: .live, capturedAt: first.capturedAt, duration: 0.5, preset: .jejuSea, videoURL: url)
+        let rotations = [second.id: ClipRotation.r180]
+        let framing = ClipTransform(scale: 0.5, offset: .zero)
+        let transforms = [first.id: framing, second.id: framing]
+        let label = ClipLabel(text: "I", sizeFraction: 0.055, position: CGPoint(x: 0.12, y: 0.11))
+        let labels = [first.id: label, second.id: label]
+        let track = try #require(LyricsTrack(id: 1, title: "Test", artist: "Test", album: "",
+                                              duration: 2, syncedLyrics: "[00:00.00] FILM"))
+        let lyrics = try #require(FilmLyrics(track: track, startSeconds: 0))
+        let service: any FilmComposing = AVFoundationCompositionService()
+        let grades = [FilmGrade(), FilmGrade(style: .sunset, intensity: 0), FilmGrade(style: .sunset),
+                      FilmGrade(style: .tide), FilmGrade(style: .silver)]
+        var original: [Int] = []
+        for grade in grades {
+            let output = FilmVideoOutput(resolution: .hd, aspect: aspect, grade: grade)
+            let preview = await service.firstFrame(clip: first, rotations: rotations, transforms: transforms,
+                                                   clipLabels: labels, lyrics: lyrics, aspect: aspect, grade: grade)
+            let data = try #require(preview)
+            let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+            let poster = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+            let previewColors = try checkGrade(poster, output: output, date: first.capturedAt, rotated: false)
+
+            let events = service.export(clips: [first, second], rotations: rotations, transforms: transforms,
+                                        clipLabels: labels, lyrics: lyrics, output: output)
+            var files: [URL] = []
+            defer { for file in files { try? FileManager.default.removeItem(at: file) } }
+            for await event in events {
+                switch event {
+                case .completed(let file): files.append(file)
+                case .failed(let message): Issue.record("Color export failed: \(message)")
+                case .progress: break
+                }
+            }
+            try #require(files.count == 1)
+            let movie = AVURLAsset(url: files[0])
+            let duration = try await movie.load(.duration)
+            #expect(abs(duration.seconds - 1) <= 1.0 / 30)
+            let audio = try await movie.loadTracks(withMediaType: .audio)
+            #expect(audio.isEmpty)
+            let tracks = try await movie.loadTracks(withMediaType: .video)
+            let video = try #require(tracks.first)
+            let reader = try AVAssetReader(asset: movie)
+            let samples = AVAssetReaderTrackOutput(track: video, outputSettings: nil)
+            reader.add(samples)
+            try #require(reader.startReading())
+            var frameCount = 0
+            while let sample = samples.copyNextSampleBuffer() { frameCount += CMSampleBufferGetNumSamples(sample) }
+            #expect(frameCount == 30)
+
+            let generator = AVAssetImageGenerator(asset: movie)
+            generator.requestedTimeToleranceBefore = .zero
+            generator.requestedTimeToleranceAfter = .zero
+            let frame = try await generator.image(at: .zero).image
+            let colors = try checkGrade(frame, output: output, date: first.capturedAt, rotated: false)
+            #expect(zip(previewColors, colors).allSatisfy { abs($0 - $1) <= 16 })
+            if grade.style == .original { original = colors }
+            if grade.intensity == 0 {
+                #expect(original.count == colors.count)
+                #expect(zip(original, colors).allSatisfy { abs($0 - $1) <= 4 })
+            }
+            let last = try await generator.image(at: CMTime(value: 29, timescale: 30)).image
+            _ = try checkGrade(last, output: output, date: second.capturedAt, rotated: true)
+        }
+    }
+
+    private func checkGrade(_ image: CGImage, output: FilmVideoOutput, date: Date, rotated: Bool) throws -> [Int] {
+        let canvas = output.resolution.renderSize
+        let size = output.resolution.outputSize(for: output.aspect)
+        try #require(image.width == Int(size.width) && image.height == Int(size.height))
+        let sample = try PixelSampler(cgImage: image, width: image.width, height: image.height)
+        let y = image.height * 3 / 8
+        let gray = sample.rgb(x: image.width / 3, y: y)
+        let color = sample.rgb(x: image.width * 2 / 3, y: y)
+        let style: FilmPrint = output.grade.intensity == 0 ? .original : output.grade.style
+        switch style {
+        case .original: #expect(abs(gray.r - gray.b) < 10)
+        case .sunset: #expect(gray.r > gray.b + 20)
+        case .tide: #expect(gray.b > gray.r + 20)
+        case .silver:
+            #expect(max(color.r, color.g, color.b) - min(color.r, color.g, color.b) < 12)
+            #expect(rotated ? color.g < 135 : color.g > 160)
+        }
+        if style != .silver { #expect(rotated ? color.b > color.g + 100 : color.g > color.b + 100) }
+        if output.aspect == .feed {
+            let side = sample.rgb(x: 20, y: y)
+            #expect(abs(side.r - gray.r) < 12 && abs(side.b - gray.b) < 12)
+        }
+
+        // 축소한 영상의 검정 여백에 놓인 자막·시각·가사는 색감과 무관하게 무채색이다.
+        let black = sample.rgb(x: image.width / 2, y: image.height / 10)
+        #expect(max(black.r, black.g, black.b) < 9)
+        let scale = size.height / canvas.height
+        let fit = CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: size.width * (1 - scale) / 2, ty: 0)
+        let lyric = try #require(LyricsStamp(text: "FILM", renderSize: canvas))
+        let stamp = LabelText.stampRect(renderSize: canvas, capturedAt: date)
+        for rect in [CGRect(x: 10, y: 60, width: 160, height: 160), lyric.frame, stamp] {
+            let region = rect.applying(fit).integral
+            var neutral = 0
+            for row in Int(region.minY)..<Int(region.maxY) {
+                for column in Int(region.minX)..<Int(region.maxX) {
+                    let p = sample.rgb(x: column, y: row)
+                    let low = min(p.r, p.g, p.b)
+                    if low > 150 && max(p.r, p.g, p.b) - low < 15 { neutral += 1 }
+                }
+            }
+            #expect(neutral > 50)
+        }
+        return [gray.r, gray.g, gray.b, color.r, color.g, color.b]
+    }
+
+    @Test(.serialized, arguments: [FilmGrade(), FilmGrade(style: .silver, intensity: 75)])
+    func feedKeepsTheTrimmedAudioAndVideoOnTheSameClock(grade: FilmGrade) async throws {
         let video = try await makeQuadrantVideo(width: 320, height: 180, seconds: 1, fps: 30)
         let audio = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).m4a")
         let source = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mov")
@@ -185,8 +302,9 @@ struct CompositorRenderTests {
 
         var clip = Clip(kind: .video, capturedAt: .now, duration: 1, preset: .jejuSea, videoURL: source)
         clip.setTrimRange(0.3...0.8)
+        let output = FilmVideoOutput(resolution: .hd, aspect: .feed, grade: grade)
         let stream = AVFoundationCompositionService().export(clips: [clip], rotations: [:], transforms: [:],
-                                                             clipLabels: [:], resolution: .hd, aspect: .feed)
+                                                             clipLabels: [:], output: output)
         var outputs: [URL] = []
         defer { for file in outputs { try? FileManager.default.removeItem(at: file) } }
         for await event in stream {
@@ -458,7 +576,7 @@ struct CompositorRenderTests {
     /// 4분면 색상으로 채워진 클린 H.264 가로 영상을 만들어 temp URL 반환.
     /// 좌상 RED·우상 GREEN·좌하 BLUE·우하 YELLOW (상하/좌우 뒤집힘을 픽셀로 검출 가능하게).
     private func makeQuadrantVideo(width: Int, height: Int, seconds: Double, fps: Int,
-                                   markEdgesFrom: Double? = nil) async throws -> URL {
+                                   markEdgesFrom: Double? = nil, grayDiagonal: Bool = false) async throws -> URL {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("compositor-test-\(UUID().uuidString).mp4")
         try? FileManager.default.removeItem(at: url)
@@ -492,7 +610,8 @@ struct CompositorRenderTests {
             }
             let pts = CMTime(value: CMTimeValue(frameIndex), timescale: CMTimeScale(fps))
             let buffer = try makeQuadrantBuffer(pool: adaptor.pixelBufferPool, width: width, height: height,
-                                                markEdges: pts.seconds >= (markEdgesFrom ?? .infinity))
+                                                markEdges: pts.seconds >= (markEdgesFrom ?? .infinity),
+                                                grayDiagonal: grayDiagonal)
             if !adaptor.append(buffer, withPresentationTime: pts) {
                 throw NSError(domain: "CompositorRenderTests", code: 2, userInfo: [NSLocalizedDescriptionKey: "append failed: \(String(describing: writer.error))"])
             }
@@ -509,7 +628,7 @@ struct CompositorRenderTests {
     /// 4분면 BGRA 픽셀 버퍼 생성. 좌표는 top-down (row 0 = 영상 위쪽).
     /// 좌상 RED·우상 GREEN·좌하 BLUE·우하 YELLOW.
     private func makeQuadrantBuffer(pool: CVPixelBufferPool?, width: Int, height: Int,
-                                    markEdges: Bool) throws -> CVPixelBuffer {
+                                    markEdges: Bool, grayDiagonal: Bool) throws -> CVPixelBuffer {
         var buffer: CVPixelBuffer?
         if let pool {
             CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &buffer)
@@ -540,6 +659,8 @@ struct CompositorRenderTests {
                     (r, g, b) = (255, 0, 255)
                 } else if markEdges && y >= height - height / 12 {
                     (r, g, b) = (0, 255, 255)
+                } else if grayDiagonal && top == left {
+                    (r, g, b) = (128, 128, 128)
                 } else if top && left {        // RED
                     (r, g, b) = (255, 0, 0)
                 } else if top && !left { // GREEN

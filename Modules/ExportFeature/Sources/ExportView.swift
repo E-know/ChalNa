@@ -13,6 +13,7 @@ public struct ExportView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Dependency(\.filmComposer) private var composer
     @State private var posterFrame: (request: PosterRequest, image: UIImage)?
+    @State private var showsColors = false
     @State private var showsStillEditor = false
     @State private var returningFromSettings = false
     @Bindable var store: StoreOf<ExportFeature>
@@ -110,6 +111,10 @@ public struct ExportView: View {
             returningFromSettings = false
             store.send(.saveToPhotoLibraryTapped)
         }
+        .sheet(isPresented: $showsColors) {
+            VideoColorEditor(grade: store.grade, aspect: store.aspect) { store.send(.gradeApplied($0)) }
+                .environment(session)
+        }
         .fullScreenCover(isPresented: $showsStillEditor) {
             if let url = store.exportedURL {
                 FilmStillView(url: url, title: store.entry?.title ?? session.title)
@@ -154,12 +159,12 @@ public struct ExportView: View {
     }
 
     private enum PosterRequest: Equatable {
-        case preview(FilmOutputAspect)
+        case preview(FilmOutputAspect, FilmGrade)
         case movie(URL)
     }
 
     private var posterRequest: PosterRequest? {
-        if store.phase == .idle { return .preview(store.aspect) }
+        if store.phase == .idle { return .preview(store.aspect, store.grade) }
         if store.phase == .done, store.cover == nil, !store.isSaving, let url = store.exportedURL {
             return .movie(url)
         }
@@ -174,10 +179,10 @@ public struct ExportView: View {
         }
         let data: Data?
         switch request {
-        case let .preview(aspect):
+        case let .preview(aspect, grade):
             guard let clip = session.clips.first else { return }
             data = await composer.firstFrame(clip: clip, rotations: session.rotations, transforms: session.transforms,
-                                             clipLabels: session.labels, lyrics: session.lyrics, aspect: aspect)
+                                             clipLabels: session.labels, lyrics: session.lyrics, aspect: aspect, grade: grade)
         case let .movie(url):
             // 사진 저장을 거절한 경우에도 완성된 파일로 보여 준다.
             data = await FilmCover.firstFrameJPEG(fromMovieAt: url)
@@ -269,6 +274,44 @@ public struct ExportView: View {
         Text("필름이 완성됐어요").font(ChalNaTypography.label).foregroundStyle(ChalNaColor.accent)
     }
 
+    private var colorControl: some View {
+        Button { showsColors = true } label: {
+            HStack(spacing: 12) {
+                RoundedRectangle(cornerRadius: ChalNaRadius.xs)
+                    .fill(ChalNaColor.surfaceRaised)
+                    .frame(width: 46, height: 39)
+                    .overlay {
+                        if let posterFrame, posterFrame.request == posterRequest {
+                            Image(uiImage: posterFrame.image).resizable().scaledToFill()
+                        } else {
+                            ChalNaIcon(.film, size: 20).foregroundStyle(ChalNaColor.textSecondary)
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: ChalNaRadius.xs))
+                    .accessibilityHidden(true)
+                Text("필름 색감")
+                    .font(ChalNaTypography.headline)
+                Spacer(minLength: 4)
+                HStack(spacing: 4) {
+                    Text(store.grade.style.title)
+                    if store.grade.style != .original {
+                        Text(verbatim: "\(store.grade.intensity)%").monospacedDigit()
+                    }
+                }
+                .font(ChalNaTypography.label)
+                .foregroundStyle(ChalNaColor.textSecondary)
+                ChalNaIcon(.chevronRight, size: 14)
+                    .foregroundStyle(ChalNaColor.textSecondary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(ChalNaColor.surface, in: RoundedRectangle(cornerRadius: ChalNaRadius.sm))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("export.color")
+    }
+
     @ViewBuilder
     private var information: some View {
         if store.phase == .idle {
@@ -287,6 +330,7 @@ public struct ExportView: View {
                         .foregroundStyle(ChalNaColor.textSecondary)
                 }
             }
+            colorControl
             VStack(alignment: .leading, spacing: 8) {
                 Text("생성 횟수").font(ChalNaTypography.label)
                 if store.quotaUnlocked {

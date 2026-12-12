@@ -9,8 +9,13 @@ public struct FilmGrade: Equatable, Sendable {
     public var style: FilmPrint = .original
     public var intensity: Int = 100
 
+    public init(style: FilmPrint = .original, intensity: Int = 100) {
+        self.style = style
+        self.intensity = intensity
+    }
+
     /// 모든 처리는 Core Image의 선형 RGB에서 한 번만 적용한다. 알파와 이미지 크기는 유지한다.
-    func apply(to source: CIImage) -> CIImage {
+    public func apply(to source: CIImage) -> CIImage {
         let amount = CGFloat(min(max(intensity, 0), 100)) / 100
         guard amount > 0 else { return source }
         switch style {

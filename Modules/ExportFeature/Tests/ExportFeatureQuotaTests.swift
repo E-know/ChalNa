@@ -27,10 +27,38 @@ struct ExportFeatureQuotaTests {
         await store.send(.aspectSelected(.story)) { $0.aspect = .story }
     }
 
+    @Test func appliedGradeSurvivesAspectChangesAndReappearanceForThisFilmOnly() async {
+        let store = TestStore(initialState: ExportFeature.State()) { ExportFeature() } withDependencies: {
+            $0.exportQuotaClient.isUnlocked = { false }
+        }
+        #expect(store.state.grade == FilmGrade(style: .original, intensity: 100))
+        let grade = FilmGrade(style: .tide, intensity: 67)
+        await store.send(.gradeApplied(grade)) { $0.grade = grade }
+        await store.send(.aspectSelected(.feed)) { $0.aspect = .feed }
+        await store.send(.confirmationAppeared)
+        await store.send(.aspectSelected(.story)) { $0.aspect = .story }
+        #expect(store.state.grade == grade)
+        #expect(ExportFeature.State().grade == FilmGrade())
+    }
+
+    @Test func appliedGradeClampsIntensityAndResetsOriginal() async {
+        let store = TestStore(initialState: ExportFeature.State()) { ExportFeature() }
+        await store.send(.gradeApplied(FilmGrade(style: .sunset, intensity: .min))) {
+            $0.grade = FilmGrade(style: .sunset, intensity: 0)
+        }
+        await store.send(.gradeApplied(FilmGrade(style: .silver, intensity: .max))) {
+            $0.grade = FilmGrade(style: .silver, intensity: 100)
+        }
+        await store.send(.gradeApplied(FilmGrade(style: .original, intensity: 42))) {
+            $0.grade = FilmGrade()
+        }
+    }
+
     @Test func openingConfirmationNeverReservesAndRepeatedConfirmationOnlyRendersSelectedResolutionOnce() async {
         let reservations = LockIsolated<[UUID]>([])
         let refunds = LockIsolated<[UUID]>([])
-        let renders = LockIsolated<[FilmOutputResolution]>([])
+        let grade = FilmGrade(style: .sunset, intensity: 58)
+        let renders = LockIsolated<[FilmVideoOutput]>([])
         let (stream, continuation) = AsyncStream<FilmExportEvent>.makeStream()
         let store = TestStore(initialState: ExportFeature.State(resolution: .fourK)) { ExportFeature() } withDependencies: {
             $0.uuid = .incrementing
@@ -45,15 +73,15 @@ struct ExportFeatureQuotaTests {
                 #expect(!succeeded)
                 refunds.withValue { $0.append(id) }
             }
-            $0.filmComposer = CompositionClient(export: { _, _, _, _, lyrics, resolution, aspect in
+            $0.filmComposer = CompositionClient(export: { _, _, _, _, lyrics, output in
                 #expect(lyrics == nil)
-                #expect(aspect == .feed)
-                renders.withValue { $0.append(resolution) }
+                renders.withValue { $0.append(output) }
                 return stream
             })
         }
         store.exhaustivity = .off
         await store.send(.confirmationAppeared)
+        await store.send(.gradeApplied(grade))
         await store.send(.aspectSelected(.feed))
         #expect(store.state.phase == .idle && store.state.quotaUnlocked)
         #expect(reservations.value.isEmpty && renders.value.isEmpty)
@@ -63,6 +91,8 @@ struct ExportFeatureQuotaTests {
         await store.send(start)
         #expect(store.state.storageMode == .appAndPhotos)
         await store.send(.aspectSelected(.story))
+        await store.send(.gradeApplied(FilmGrade()))
+        #expect(store.state.grade == grade)
         #expect(store.state.phase == .exporting && store.state.aspect == .feed)
         await store.send(start)
         continuation.yield(.failed("unavailable"))
@@ -71,10 +101,13 @@ struct ExportFeatureQuotaTests {
         continuation.finish()
         await store.receive(\.exportFailed)
         await store.send(.aspectSelected(.story))
+        await store.send(.gradeApplied(FilmGrade()))
+        #expect(store.state.grade == grade)
         #expect(store.state.phase == .failed && store.state.aspect == .feed)
         await store.finish()
         #expect(store.state.errorMessage == "unavailable")
-        #expect(reservations.value.count == 1 && renders.value == [.fourK])
+        #expect(reservations.value.count == 1)
+        #expect(renders.value == [FilmVideoOutput(resolution: .fourK, aspect: .feed, grade: grade)])
         #expect(refunds.value == reservations.value)
     }
 
@@ -87,8 +120,8 @@ struct ExportFeatureQuotaTests {
             $0.uuid = .incrementing
             $0.date.now = .distantPast
             $0.exportQuotaClient = .tracking()
-            $0.filmComposer = CompositionClient(export: { _, _, _, _, selection, _, aspect in
-                #expect(aspect == .story)
+            $0.filmComposer = CompositionClient(export: { _, _, _, _, selection, output in
+                #expect(output == FilmVideoOutput())
                 received.withValue { $0 = selection }
                 return AsyncStream { $0.finish() }
             })
@@ -108,7 +141,7 @@ struct ExportFeatureQuotaTests {
             $0.uuid = .incrementing
             $0.date.now = .distantPast
             $0.exportQuotaClient = quota
-            $0.filmComposer = CompositionClient(export: { _, _, _, _, _, _, _ in stream })
+            $0.filmComposer = CompositionClient(export: { _, _, _, _, _, _ in stream })
         }
         store.exhaustivity = .off
         let task = await store.send(.startExport(clips: [clip], rotations: [:], transforms: [:], clipLabels: [:]))
@@ -130,15 +163,16 @@ struct ExportFeatureQuotaTests {
     @Test(arguments: [FilmOutputAspect.story, .feed])
     func successfulRenderCommitsOnceDespiteLateFailureAndPhotoDenial(aspect: FilmOutputAspect) async {
         let saved = LockIsolated<[ExportQuotaLedger]>([])
-        let renders = LockIsolated<[FilmOutputAspect]>([])
+        let grade = FilmGrade(style: .silver, intensity: 75)
+        let renders = LockIsolated<[FilmVideoOutput]>([])
         let quota = ExportQuotaClient.tracking { ledger in saved.withValue { $0.append(ledger) } }
         let url = movie
         let store = TestStore(initialState: ExportFeature.State()) { ExportFeature() } withDependencies: {
             $0.uuid = .incrementing
             $0.date.now = .distantPast
             $0.exportQuotaClient = quota
-            $0.filmComposer = CompositionClient(export: { _, _, _, _, _, _, selected in
-                renders.withValue { $0.append(selected) }
+            $0.filmComposer = CompositionClient(export: { _, _, _, _, _, output in
+                renders.withValue { $0.append(output) }
                 return AsyncStream {
                     $0.yield(.completed(url))
                     $0.yield(.failed("late"))
@@ -152,15 +186,18 @@ struct ExportFeatureQuotaTests {
         }
         store.exhaustivity = .off
         if aspect == .feed { await store.send(.aspectSelected(.feed)) }
+        await store.send(.gradeApplied(grade))
         await store.send(.startExport(clips: [clip], rotations: [:], transforms: [:], clipLabels: [:]))
         await store.receive(\.exportCompleted)
         await store.receive(\.saveCompleted, .denied)
         await store.send(.aspectSelected(aspect == .feed ? .story : .feed))
+        await store.send(.gradeApplied(FilmGrade()))
         await store.send(.saveToPhotoLibraryTapped)
         await store.receive(\.saveCompleted, .denied)
         await store.finish()
         #expect(store.state.phase == .done && store.state.aspect == aspect)
-        #expect(renders.value == [aspect])
+        #expect(store.state.grade == grade)
+        #expect(renders.value == [FilmVideoOutput(aspect: aspect, grade: grade)])
         #expect(saved.value.map { $0.exportedAt.count } == [1])
     }
 
@@ -172,7 +209,7 @@ struct ExportFeatureQuotaTests {
             $0.analyticsTracker = analytics
             $0.uuid = .incrementing
             $0.exportQuotaClient.reserveExport = { _ in .blocked(reason) }
-            $0.filmComposer = CompositionClient(export: { _, _, _, _, _, _, _ in
+            $0.filmComposer = CompositionClient(export: { _, _, _, _, _, _ in
                 renders.withValue { $0 += 1 }
                 return AsyncStream { $0.finish() }
             })
@@ -181,6 +218,8 @@ struct ExportFeatureQuotaTests {
         await store.send(.aspectSelected(.feed))
         await store.send(.startExport(clips: [clip], rotations: [:], transforms: [:], clipLabels: [:]))
         await store.send(.aspectSelected(.story))
+        await store.send(.gradeApplied(FilmGrade(style: .tide)))
+        #expect(store.state.grade == FilmGrade())
         #expect(renders.value == 0)
         #expect(store.state.phase == .limited(reason) && store.state.aspect == .feed)
         #expect(store.state.errorMessage == reason.message)
@@ -464,7 +503,7 @@ struct ExportFeatureQuotaTests {
             $0.filmStoragePreference.load = { .photosOnly }
             $0.filmStoragePreference.save = { _ in Issue.record("Changed default storage") }
             $0.exportQuotaClient = .tracking { _ in charges.withValue { $0 += 1 } }
-            $0.filmComposer = CompositionClient(export: { _, _, _, _, _, _, _ in
+            $0.filmComposer = CompositionClient(export: { _, _, _, _, _, _ in
                 renders.withValue { $0 += 1 }
                 return AsyncStream {
                     $0.yield(.completed(source))

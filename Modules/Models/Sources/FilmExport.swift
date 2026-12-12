@@ -6,43 +6,48 @@ public enum FilmExportEvent: Sendable {
     case failed(String)
 }
 
+/// 영상 제작 시작 시 선택한 출력을 하나의 값으로 고정한다.
+public struct FilmVideoOutput: Equatable, Sendable {
+    public let resolution: FilmOutputResolution
+    public let aspect: FilmOutputAspect
+    public let grade: FilmGrade
+
+    public init(resolution: FilmOutputResolution = .fullHD, aspect: FilmOutputAspect = .story,
+                grade: FilmGrade = FilmGrade()) {
+        self.resolution = resolution
+        self.aspect = aspect
+        self.grade = grade
+    }
+}
+
 public protocol FilmComposing: Sendable {
-    func export(
-        clips: [Clip],
-        rotations: [Clip.ID: ClipRotation],
-        transforms: [Clip.ID: ClipTransform],
-        clipLabels: [Clip.ID: ClipLabel],
-        lyrics: FilmLyrics?,
-        resolution: FilmOutputResolution,
-        aspect: FilmOutputAspect
-    ) -> AsyncStream<FilmExportEvent>
+    func export(clips: [Clip], rotations: [Clip.ID: ClipRotation],
+                transforms: [Clip.ID: ClipTransform], clipLabels: [Clip.ID: ClipLabel],
+                lyrics: FilmLyrics?, output: FilmVideoOutput) -> AsyncStream<FilmExportEvent>
 
     func firstFrame(clip: Clip, rotations: [Clip.ID: ClipRotation],
                     transforms: [Clip.ID: ClipTransform], clipLabels: [Clip.ID: ClipLabel],
-                    lyrics: FilmLyrics?, aspect: FilmOutputAspect) async -> Data?
+                    lyrics: FilmLyrics?, aspect: FilmOutputAspect, grade: FilmGrade) async -> Data?
 }
 
 public extension FilmComposing {
     func firstFrame(clip: Clip, rotations: [Clip.ID: ClipRotation],
                     transforms: [Clip.ID: ClipTransform], clipLabels: [Clip.ID: ClipLabel],
-                    lyrics: FilmLyrics?, aspect: FilmOutputAspect) async -> Data? { nil }
+                    lyrics: FilmLyrics?, aspect: FilmOutputAspect, grade: FilmGrade) async -> Data? { nil }
+
+    func firstFrame(clip: Clip, rotations: [Clip.ID: ClipRotation],
+                    transforms: [Clip.ID: ClipTransform], clipLabels: [Clip.ID: ClipLabel],
+                    lyrics: FilmLyrics?, aspect: FilmOutputAspect) async -> Data? {
+        await firstFrame(clip: clip, rotations: rotations, transforms: transforms, clipLabels: clipLabels,
+                         lyrics: lyrics, aspect: aspect, grade: FilmGrade())
+    }
 
     func export(clips: [Clip], rotations: [Clip.ID: ClipRotation],
                 transforms: [Clip.ID: ClipTransform], clipLabels: [Clip.ID: ClipLabel],
-                lyrics: FilmLyrics?, resolution: FilmOutputResolution) -> AsyncStream<FilmExportEvent> {
+                lyrics: FilmLyrics? = nil, resolution: FilmOutputResolution = .fullHD,
+                aspect: FilmOutputAspect = .story) -> AsyncStream<FilmExportEvent> {
         export(clips: clips, rotations: rotations, transforms: transforms, clipLabels: clipLabels,
-               lyrics: lyrics, resolution: resolution, aspect: .story)
-    }
-
-    func export(
-        clips: [Clip],
-        rotations: [Clip.ID: ClipRotation],
-        transforms: [Clip.ID: ClipTransform],
-        clipLabels: [Clip.ID: ClipLabel],
-        resolution: FilmOutputResolution = .fullHD
-    ) -> AsyncStream<FilmExportEvent> {
-        export(clips: clips, rotations: rotations, transforms: transforms, clipLabels: clipLabels,
-               lyrics: nil, resolution: resolution, aspect: .story)
+               lyrics: lyrics, output: FilmVideoOutput(resolution: resolution, aspect: aspect))
     }
 }
 

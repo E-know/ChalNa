@@ -10,7 +10,7 @@ private enum ComposerKey: TestDependencyKey {
     private struct UnavailableComposer: FilmComposing {
         func export(clips: [Clip], rotations: [Clip.ID: ClipRotation],
                     transforms: [Clip.ID: ClipTransform], clipLabels: [Clip.ID: ClipLabel],
-                    lyrics: FilmLyrics?, resolution: FilmOutputResolution, aspect: FilmOutputAspect) -> AsyncStream<FilmExportEvent> {
+                    lyrics: FilmLyrics?, output: FilmVideoOutput) -> AsyncStream<FilmExportEvent> {
             AsyncStream { stream in
                 stream.yield(.failed(CocoaError(.featureUnsupported).localizedDescription))
                 stream.finish()

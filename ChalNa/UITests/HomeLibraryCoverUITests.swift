@@ -92,6 +92,49 @@ final class HomeLibraryCoverUITests: XCTestCase {
         XCTAssertTrue(entry.waitForExistence(timeout: 5))
     }
 
+    func testFilmColorAppliesOnlyOnConfirmationAndSurvivesRatioChanges() {
+        let app = XCUIApplication()
+        app.launchEnvironment["CHALNA_APP_MODE"] = "devMock"
+        app.launchEnvironment["CHALNA_UI_TEST_ISOLATE_EXPORT_QUOTA"] = "1"
+        app.launchArguments += ["-AppleLanguages", "(ko)", "-filmStorageMode", "appAndPhotos",
+                                "-filmOutputResolution", "hd"]
+        app.launch()
+        _ = createFilm(in: app, title: "겨울 노을", keepAppCopy: true, feed: true, checkColor: true)
+        let play = app.buttons["완성된 영상 재생"].firstMatch
+        XCTAssertTrue(play.waitForExistence(timeout: 10))
+        XCTAssertEqual(play.frame.width / play.frame.height, 0.8, accuracy: 0.015)
+    }
+
+    private func checkFilmColor(in app: XCUIApplication) {
+        let color = app.buttons["export.color"].firstMatch
+        XCTAssertTrue(color.waitForExistence(timeout: 8))
+        XCTAssertTrue(color.label.contains("원본"))
+        color.tap()
+        let warm = app.buttons["videoColor.print.sunset"].firstMatch
+        XCTAssertTrue(warm.waitForExistence(timeout: 8))
+        warm.tap()
+        let slider = app.sliders["videoColor.intensity"].firstMatch
+        XCTAssertTrue(slider.waitForExistence(timeout: 8))
+        let initial = slider.value as? String
+        slider.adjust(toNormalizedSliderPosition: 0.35)
+        let chosen = slider.value as? String
+        XCTAssertNotNil(chosen)
+        XCTAssertNotEqual(initial, chosen)
+        let apply = app.buttons["videoColor.apply"].firstMatch
+        XCTAssertTrue(apply.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        apply.tap()
+        XCTAssertTrue(color.waitForExistence(timeout: 8))
+        XCTAssertTrue(color.label.contains("노을"))
+        color.tap()
+        XCTAssertTrue(warm.waitForExistence(timeout: 8))
+        XCTAssertTrue(warm.isSelected)
+        XCTAssertEqual(slider.value as? String, chosen)
+        app.buttons["videoColor.print.silver"].firstMatch.tap()
+        app.buttons["videoColor.cancel"].firstMatch.tap()
+        XCTAssertTrue(color.waitForExistence(timeout: 8))
+        XCTAssertTrue(color.label.contains("노을"))
+    }
+
     func testFeedFilmKeepsTheChosenRatioInTheLibraryAndSupportsStillPhotos() throws {
         let app = XCUIApplication()
         app.launchEnvironment["CHALNA_APP_MODE"] = "devMock"
@@ -549,7 +592,8 @@ final class HomeLibraryCoverUITests: XCTestCase {
     #endif
 
     private func createFilm(in app: XCUIApplication, title filmTitle: String,
-                            keepAppCopy: Bool = false, feed: Bool = false) -> XCUIElement {
+                            keepAppCopy: Bool = false, feed: Bool = false,
+                            checkColor: Bool = false) -> XCUIElement {
         // 홈 → 새 Vlog
         let newVlog = app.buttons["home.newFilm"].firstMatch
         XCTAssertTrue(newVlog.waitForExistence(timeout: 10), "홈의 새 Vlog 버튼")
@@ -578,6 +622,7 @@ final class HomeLibraryCoverUITests: XCTestCase {
         save.tap()
         let startExport = app.buttons["필름 만들기"].firstMatch
         XCTAssertTrue(startExport.waitForExistence(timeout: 8))
+        if checkColor { checkFilmColor(in: app) }
         if feed {
             let story = app.buttons["export.aspect.story"].firstMatch
             let feedButton = app.buttons["export.aspect.feed"].firstMatch
@@ -588,6 +633,7 @@ final class HomeLibraryCoverUITests: XCTestCase {
             XCTAssertTrue(feedButton.isSelected)
             XCTAssertTrue(app.staticTexts["720 × 900 · 30fps"].waitForExistence(timeout: 6))
         }
+        if checkColor { XCTAssertTrue(app.buttons["export.color"].firstMatch.label.contains("노을")) }
         startExport.tap()
 
         // 사진 앱에 저장하고 홈에 필름 기록을 추가할 때까지 기다린다.

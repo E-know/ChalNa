@@ -1,7 +1,6 @@
 import AVFoundation
 import CoreImage
 import Foundation
-import ImageIO
 import Models
 import UIKit
 
@@ -68,7 +67,8 @@ public actor FilmStillRenderer {
             let canvas = PrintCoverGeometry(format: format, paper: cover.paper).photoInCoreImage
             let image = compose(grade.apply(to: CIImage(cgImage: frame)), canvas: canvas)
             let sheet = try cover.background(format: format, page: page)
-            return try encode(sheet.map { image.composited(over: $0) } ?? image, quality: 0.95)
+            return try context.filmJPEG(sheet.map { image.composited(over: $0) } ?? image,
+                                        colorSpace: colorSpace, quality: 0.95)
         }
         try Task.checkCancellation()
         return data
@@ -107,7 +107,7 @@ public actor FilmStillRenderer {
                     .cropped(to: cell)
                 output = row.composited(over: output)
             }
-            return try encode(output.cropped(to: canvas), quality: 0.95)
+            return try context.filmJPEG(output.cropped(to: canvas), colorSpace: colorSpace, quality: 0.95)
         }
         try Task.checkCancellation()
         return data
@@ -144,24 +144,7 @@ public actor FilmStillRenderer {
             let decoder = FrameDecoder(asset: asset, video: video, maximumSize: CGSize(width: 320, height: 570))
             frame = try await decoder.image(at: seconds)
         }
-        let target = CGRect(x: 0, y: 0, width: 160, height: 110)
-        let source = CIImage(cgImage: frame)
-        let scale = max(target.width / source.extent.width, target.height / source.extent.height)
-        let fit = CGAffineTransform(a: scale, b: 0, c: 0, d: scale,
-                                    tx: target.midX - source.extent.midX * scale,
-                                    ty: target.midY - source.extent.midY * scale)
-        let resized = source.clampedToExtent().transformed(by: fit, highQualityDownsample: true).cropped(to: target)
-        guard let small = context.createCGImage(resized, from: target, format: .RGBA8, colorSpace: colorSpace)
-        else { throw CocoaError(.fileReadCorruptFile) }
-        let preview = CIImage(cgImage: small)
-        let images = try FilmPrint.allCases.map { style in
-            try Task.checkCancellation()
-            return try autoreleasepool {
-                try encode(FilmGrade(style: style).apply(to: preview), quality: 0.9)
-            }
-        }
-        try Task.checkCancellation()
-        return images
+        return try FilmColorSwatches.make(source: CIImage(cgImage: frame), context: context, colorSpace: colorSpace)
     }
 
     public func thumbnails(count: Int) async throws -> [Data] {
@@ -174,7 +157,9 @@ public actor FilmStillRenderer {
             let seconds = video.range.duration.seconds * (Double(index) + 0.5) / Double(count)
             let frame = try await decoder.image(at: seconds)
             // 타임라인에는 작은 JPEG만 남긴다. 디코딩한 프레임을 배열에 모으지 않는다.
-            images.append(try autoreleasepool { try encode(CIImage(cgImage: frame), quality: 0.75) })
+            images.append(try autoreleasepool {
+                try context.filmJPEG(CIImage(cgImage: frame), colorSpace: colorSpace, quality: 0.75)
+            })
         }
         try Task.checkCancellation()
         return images
@@ -227,13 +212,6 @@ public actor FilmStillRenderer {
             .applyingGaussianBlur(sigma: 40)
             .cropped(to: canvas)
         return foreground.composited(over: background).cropped(to: canvas)
-    }
-
-    private func encode(_ image: CIImage, quality: Double) throws -> Data {
-        let key = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
-        guard let data = context.jpegRepresentation(of: image, colorSpace: colorSpace, options: [key: quality])
-        else { throw CocoaError(.fileWriteUnknown) }
-        return data
     }
 }
 

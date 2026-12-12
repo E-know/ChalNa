@@ -15,6 +15,7 @@ final class ChalNaCompositionInstruction: NSObject, AVVideoCompositionInstructio
 
     let trackID: CMPersistentTrackID    // 어느 트랙의 프레임을 읽을지.
     let canvasSize: CGSize              // 구도·라벨·가사의 원래 9:16 편집 좌표계.
+    let grade: FilmGrade
     let foreground: CGAffineTransform   // natural→render, y-down (Self.transform 결과)
     /// 이 클립 구간에 전경 위로 올릴 정적 라벨 오버레이(정상 방향 = top-left, visual-top=row0).
     ///
@@ -27,11 +28,13 @@ final class ChalNaCompositionInstruction: NSObject, AVVideoCompositionInstructio
     let overlayOrigin: CGPoint
     let lyrics: FilmLyrics?
 
-    init(timeRange: CMTimeRange, trackID: CMPersistentTrackID, canvasSize: CGSize, foreground: CGAffineTransform,
+    init(timeRange: CMTimeRange, trackID: CMPersistentTrackID, canvasSize: CGSize,
+         grade: FilmGrade, foreground: CGAffineTransform,
          overlayImage: CGImage? = nil, overlayOrigin: CGPoint = .zero, lyrics: FilmLyrics? = nil) {
         self.timeRange = timeRange
         self.trackID = trackID
         self.canvasSize = canvasSize
+        self.grade = grade
         self.requiredSourceTrackIDs = [NSNumber(value: trackID)]
         self.foreground = foreground
         self.overlayImage = overlayImage
@@ -103,7 +106,9 @@ final class ChalNaVideoCompositor: NSObject, AVVideoCompositing, @unchecked Send
         //    서브픽셀 경계 틈뿐 아니라, 축소·캔버스 밖 이동으로 생기는 여백도 이 베이스가 채운다.
         //    (`CompositorRenderTests.testCompositor_ScaleBelowFill_LeavesBlackMargin` 가 픽셀로 잠근다.)
         let base = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 1)).cropped(to: renderRect)
-        let foreground = placeYDown(src, instruction.foreground).cropped(to: renderRect)
+        // 원본 장면에만 색감을 적용한다. 검정 여백·문자는 그대로 두고 피드 배경은 이 장면을 공유한다.
+        let framed = placeYDown(src, instruction.foreground).cropped(to: renderRect)
+        let foreground = instruction.grade.apply(to: framed)
         let scene = foreground.composited(over: base).cropped(to: renderRect)
         var output = scene
 

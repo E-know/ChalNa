@@ -29,6 +29,7 @@ public struct ExportFeature {
     public struct State: Equatable {
         public let resolution: FilmOutputResolution
         public var aspect: FilmOutputAspect = .story
+        public var grade = FilmGrade()
         public var phase: ExportPhase
         public var progress: Double
         public var exportedURL: URL?
@@ -68,6 +69,7 @@ public struct ExportFeature {
     public enum Action {
         case confirmationAppeared
         case aspectSelected(FilmOutputAspect)
+        case gradeApplied(FilmGrade)
         case startExport(clips: [Clip], rotations: [Clip.ID: ClipRotation], transforms: [Clip.ID: ClipTransform],
                          clipLabels: [Clip.ID: ClipLabel], lyrics: FilmLyrics? = nil, title: String = "")
         case exportProgress(Double)
@@ -114,6 +116,13 @@ public struct ExportFeature {
                 state.aspect = aspect
                 return .none
 
+            case let .gradeApplied(grade):
+                guard state.phase == .idle else { return .none }
+                state.grade = grade.style == .original
+                    ? FilmGrade()
+                    : FilmGrade(style: grade.style, intensity: min(100, max(0, grade.intensity)))
+                return .none
+
             case let .startExport(clips, rotations, transforms, clipLabels, lyrics, title):
                 guard state.phase == .idle, !clips.isEmpty else { return .none }
                 let id = uuid()
@@ -133,14 +142,12 @@ public struct ExportFeature {
                 )
                 state.phase = .exporting
                 analyticsTracker.log(.exportStarted(clipCount: clips.count))
-                let resolution = state.resolution
-                let aspect = state.aspect
+                let output = FilmVideoOutput(resolution: state.resolution, aspect: state.aspect, grade: state.grade)
                 return .run { send in
                     // 예약은 합성 작업과 수명이 같다. 사진 앱 저장과 보관 재시도는 횟수에 영향을 주지 않는다.
                     var failure: String?
                     for await event in composer.export(clips: clips, rotations: rotations, transforms: transforms,
-                                                       clipLabels: clipLabels, lyrics: lyrics, resolution: resolution,
-                                                       aspect: aspect) {
+                                                       clipLabels: clipLabels, lyrics: lyrics, output: output) {
                         guard !Task.isCancelled else { break }
                         switch event {
                         case let .progress(p):

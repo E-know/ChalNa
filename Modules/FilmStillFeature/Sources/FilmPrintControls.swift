@@ -1,8 +1,9 @@
+import Models
 import ComposableArchitecture
 import DesignSystem
 import SwiftUI
 
-extension FilmPrint {
+public extension FilmPrint {
     var title: LocalizedStringKey {
         switch self {
         case .original: "원본"
@@ -58,6 +59,30 @@ struct FilmPrintControls: View {
     let store: StoreOf<FilmStillFeature>
 
     var body: some View {
+        FilmColorPicker(grade: store.grade, swatches: store.swatches, idPrefix: "filmStill",
+                        select: { store.send(.printSelected($0)) },
+                        intensityChanged: { store.send(.intensityChanged($0)) })
+    }
+}
+
+/// 같은 장면으로 색감을 비교한다. 사진과 영상의 편집 상태는 각 화면에서 관리한다.
+public struct FilmColorPicker: View {
+    private let grade: FilmGrade
+    private let swatches: [Data]
+    private let idPrefix: String
+    private let select: (FilmPrint) -> Void
+    private let intensityChanged: (Int) -> Void
+
+    public init(grade: FilmGrade, swatches: [Data], idPrefix: String,
+                select: @escaping (FilmPrint) -> Void, intensityChanged: @escaping (Int) -> Void) {
+        self.grade = grade
+        self.swatches = swatches
+        self.idPrefix = idPrefix
+        self.select = select
+        self.intensityChanged = intensityChanged
+    }
+
+    public var body: some View {
         VStack(spacing: 8) {
             HStack(spacing: 12) {
                 ForEach(Array(FilmPrint.allCases.enumerated()), id: \.element) { index, style in
@@ -65,17 +90,17 @@ struct FilmPrintControls: View {
                 }
             }
 
-            if store.grade.style != .original {
-                let intensity = store.grade.intensity
+            if grade.style != .original {
+                let intensity = grade.intensity
                 HStack(spacing: 12) {
                     Text("강도")
                     ChalNaSlider(value: Binding(
-                        get: { Double(store.grade.intensity) },
-                        set: { store.send(.intensityChanged(Int($0.rounded()))) }
+                        get: { Double(grade.intensity) },
+                        set: { intensityChanged(Int($0.rounded())) }
                     ), range: 0...100, step: 1)
                     .accessibilityLabel("색감 강도")
                     .accessibilityValue(Text(verbatim: "\(intensity)%"))
-                    .accessibilityIdentifier("filmStill.intensity")
+                    .accessibilityIdentifier("\(idPrefix).intensity")
                     Text(verbatim: "\(intensity)%")
                         .monospacedDigit()
                         .frame(minWidth: 44, alignment: .trailing)
@@ -92,16 +117,16 @@ struct FilmPrintControls: View {
     }
 
     private func sample(_ style: FilmPrint, index: Int) -> some View {
-        let selected = style == store.grade.style
+        let selected = style == grade.style
         let outline = RoundedRectangle(cornerRadius: ChalNaRadius.xs)
         return Button {
-            store.send(.printSelected(style))
+            select(style)
         } label: {
             VStack(spacing: 6) {
                 outline.fill(ChalNaColor.surface)
                     .frame(height: 52)
                     .overlay {
-                        if store.swatches.indices.contains(index), let image = UIImage(data: store.swatches[index]) {
+                        if swatches.indices.contains(index), let image = UIImage(data: swatches[index]) {
                             Image(uiImage: image).resizable().scaledToFill().accessibilityHidden(true)
                         }
                     }
@@ -120,6 +145,6 @@ struct FilmPrintControls: View {
         .buttonStyle(.plain)
         .accessibilityLabel(Text(style.title))
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier("filmStill.print.\(style.rawValue)")
+        .accessibilityIdentifier("\(idPrefix).print.\(style.rawValue)")
     }
 }

@@ -1,5 +1,5 @@
-Choose Story or Feed for your video
+Bring your photo colors to film
 
-On the final export screen, switch from the default Story 9:16 to Feed 4:5. Preview the first frame with soft side fills from the same scene. The full vertical edit stays visible in the center.
+Try a warm, cool or monochrome look on the opening frame before exporting. Adjust the intensity and tap Apply to use the same look for every scene.
 
-Check the dates, captions, lyrics and audio timing. Play the result from your library, then try making photos from the film in both formats.
+Cancel an edit and check that your previous choice is intact. Switch between Story and Feed, then play the finished film. Check that the background matches the footage and the text colors and sound stay unchanged.
