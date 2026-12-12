@@ -21,11 +21,9 @@ if not (app / info["CFBundleExecutable"]).is_file():
 markers = (b"api.telegram.org/bot", b"TelegramFeedbackBotToken", b"TelegramFeedbackChatID",
            b"TELEGRAM_FEEDBACK_BOT_TOKEN", b"TELEGRAM_FEEDBACK_CHAT_ID")
 for item in app.rglob("*"):
-    if item.is_symlink() or not item.is_file():
-        continue
-    if item.suffix in (".storekit", ".xctest", ".xcconfig"):
+    if item.suffix.lower() in (".storekit", ".xctest", ".xcconfig"):
         raise SystemExit("Found a development or test configuration in the Release bundle")
-    if item.stat().st_size == 0:
+    if item.is_symlink() or not item.is_file() or item.stat().st_size == 0:
         continue
     with item.open("rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as content:
         if any(content.find(marker) != -1 for marker in markers):

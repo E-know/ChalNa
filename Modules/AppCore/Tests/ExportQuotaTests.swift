@@ -277,7 +277,8 @@ struct ExportQuotaTests {
     }
 
     private func redeemPromotion(in ledger: inout ExportQuotaLedger, now: Date, calendar: Calendar) -> Bool {
-        ledger.redeem(code: "tobyisinho", now: now, calendar: calendar)
+        ledger.redeem(code: "  TEST-Fixture-only  ", now: now, calendar: calendar,
+                      digest: "144683cbcb0161d1a3ce57eaed505ea35c4e56a163694fbd5d7507d484d45688")
     }
 
     private func date(year: Int, month: Int, day: Int, hour: Int, minute: Int = 0) -> Date {

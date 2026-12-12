@@ -109,7 +109,7 @@ struct SupportFeatureTests {
         let redeemedCodes = LockIsolated<[String]>([])
         var initial = SupportFeature.State()
         initial.isRedeemPresented = true
-        initial.redeemCode = "tobyisinho"
+        initial.redeemCode = "test-fixture-only"
         let store = TestStore(initialState: initial) {
             SupportFeature()
         } withDependencies: {
@@ -122,7 +122,7 @@ struct SupportFeatureTests {
 
         await store.send(.redeemSubmitted)
 
-        #expect(redeemedCodes.value == ["tobyisinho"])
+        #expect(redeemedCodes.value == ["test-fixture-only"])
         #expect(!store.state.isRedeemPresented)
         #expect(store.state.alert?.message == "2026년까지 영상 생성 제한이 해제됐어요.")
     }

@@ -34,6 +34,9 @@ public struct RootView: View {
         .sheet(isPresented: $store.showsStudio.sending(\.studioPresented)) {
             StudioView(cover: store.home.films.first?.thumbnailData)
         }
+        .onChange(of: StudioStore.shared.isPurchased) { _, purchased in
+            if purchased, store.quotaAlert != nil { store.send(.studioUnlocked) }
+        }
         .environment(session)
         .environment(\.locale, languageStore.locale)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)

@@ -7,6 +7,8 @@ import DesignSystem
 public struct HomeView: View {
     @Environment(AppLanguageStore.self) private var languageStore
     @State private var pickingPhotos = false
+    @State private var waitingForStudio = false
+    @Dependency(\.exportQuotaClient) private var quota
     private var films: [ArchivedFilm] { store.films }
     let store: StoreOf<HomeFeature>
 
@@ -69,14 +71,31 @@ public struct HomeView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("설정", systemImage: "gearshape") { store.send(.settingsButtonTapped) }
+                Button("설정", systemImage: "gearshape") {
+                    waitingForStudio = false
+                    store.send(.settingsButtonTapped)
+                }
                     .accessibilityIdentifier("home.settings")
             }
         }
         .modifier(PhotoPrintPresentation(picking: $pickingPhotos))
         .onAppear { store.send(.onAppear) }
         .task { await store.send(.task).finish() }
-        .onDisappear { store.send(.disappeared) }
+        .onDisappear {
+            waitingForStudio = false
+            store.send(.disappeared)
+        }
+        .onChange(of: pickingPhotos) { _, picking in
+            if picking { waitingForStudio = false }
+        }
+        .onChange(of: StudioStore.shared.checkingFirstEntitlement) { _, checking in
+            if !checking { finishWaitingForAccess() }
+        }
+        .task(id: waitingForStudio) {
+            guard waitingForStudio else { return }
+            do { try await Task.sleep(for: .milliseconds(800)) } catch { return }
+            finishWaitingForAccess()
+        }
     }
 
     private var header: some View {
@@ -121,6 +140,7 @@ public struct HomeView: View {
 
     private func coverButton(_ film: ArchivedFilm) -> some View {
         Button {
+            waitingForStudio = false
             store.send(.filmTapped(filmID: film.id))
         } label: {
             cover(film)
@@ -132,6 +152,7 @@ public struct HomeView: View {
 
     private func featuredInfo(_ film: ArchivedFilm) -> some View {
         Button {
+            waitingForStudio = false
             store.send(.filmTapped(filmID: film.id))
         } label: {
             HStack {
@@ -166,6 +187,7 @@ public struct HomeView: View {
                     .accessibilityAddTraits(.isHeader)
                 ForEach(films.dropFirst(), id: \.id) { film in
                     Button {
+                        waitingForStudio = false
                         store.send(.filmTapped(filmID: film.id))
                     } label: {
                         HStack(spacing: 14) {
@@ -213,9 +235,20 @@ public struct HomeView: View {
         }
     }
 
+    private func finishWaitingForAccess() {
+        guard waitingForStudio else { return }
+        waitingForStudio = false
+        store.send(.newVlogButtonTapped)
+    }
+
     private var makeFilmButton: some View {
         Button {
-            store.send(.newVlogButtonTapped)
+            guard !waitingForStudio else { return }
+            if StudioStore.shared.checkingFirstEntitlement, case .blocked = quota.checkExport() {
+                waitingForStudio = true
+            } else {
+                store.send(.newVlogButtonTapped)
+            }
         } label: {
             HStack {
                 ChalNaIcon(.plus, size: 16)

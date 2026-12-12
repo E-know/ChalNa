@@ -10,6 +10,8 @@ public final class StudioStore {
         case unavailable, notFound, verificationFailed, purchaseFailed, restoreFailed, restored
     }
 
+    /// 최초 소유 여부 확인은 가격 표시가 준비되기 전에 끝날 수 있다.
+    public private(set) var checkingFirstEntitlement = false
     public private(set) var isPurchased: Bool
     public private(set) var price: String?
     public private(set) var pending = false
@@ -24,6 +26,7 @@ public final class StudioStore {
     private let access: StudioAccess
     private var entitlementKnown = false
     @ObservationIgnored private var listener: Task<Void, Never>?
+    @ObservationIgnored private var verificationTask: Task<Void, Never>?
     @ObservationIgnored private var requestID: UInt64 = 0
     @ObservationIgnored private var transactionRevision: UInt64 = 0
     @ObservationIgnored private var entitlementRevision: UInt64 = 0
@@ -35,15 +38,24 @@ public final class StudioStore {
         self.isPurchased = access.isPurchased
     }
 
-    deinit { listener?.cancel() }
+    deinit {
+        listener?.cancel()
+        verificationTask?.cancel()
+    }
 
     public func start() {
         guard listener == nil else { return }
+        checkingFirstEntitlement = !entitlementKnown
         let stream = client.updates()
         listener = Task { [weak self] in
-            for await transaction in stream {
+            for await update in stream {
                 guard !Task.isCancelled, let self else { return }
-                await self.apply(transaction)
+                switch update {
+                case let .verified(transaction):
+                    await self.apply(transaction)
+                case .unverified:
+                    self.recheckUnverifiedPurchase()
+                }
             }
         }
         _ = beginRefresh()
@@ -58,19 +70,19 @@ public final class StudioStore {
         guard !isCheckingOut else { return nil }
         let id = beginRequest()
         let revision = transactionRevision
+        let ownership = entitlementRevision
         return Task {
             async let loadedPrice = try? client.loadPrice()
             do {
                 let purchased = try await client.entitlement()
                 guard requestID == id else { return }
-                if transactionRevision == revision {
+                if transactionRevision == revision, entitlementRevision == ownership {
                     setEntitlement(purchased)
                 }
             } catch {
                 guard requestID == id else { return }
-                if transactionRevision == revision {
-                    entitlementKnown = false
-                    notice = .verificationFailed
+                if transactionRevision == revision, entitlementRevision == ownership {
+                    markVerificationFailed()
                 }
             }
             let value = await loadedPrice
@@ -88,6 +100,7 @@ public final class StudioStore {
         isCheckingOut = true
         _ = beginRequest()
         let revision = transactionRevision
+        let ownership = entitlementRevision
         await Task {
             defer { endRequest() }
             do {
@@ -95,18 +108,17 @@ public final class StudioStore {
                 case .cancelled:
                     break
                 case .pending:
-                    if transactionRevision == revision { pending = true }
+                    if transactionRevision == revision, entitlementRevision == ownership { pending = true }
                 case let .verified(transaction):
                     await apply(transaction)
                 }
             } catch is CancellationError {
                 return
             } catch {
-                guard transactionRevision == revision else { return }
+                guard transactionRevision == revision, entitlementRevision == ownership else { return }
                 switch error as? StudioClientError {
                 case .unverified:
-                    entitlementKnown = false
-                    notice = .verificationFailed
+                    recheckUnverifiedPurchase()
                 case .priceChanged, .unavailable:
                     price = nil
                     notice = .unavailable
@@ -124,6 +136,7 @@ public final class StudioStore {
         isCheckingOut = true
         _ = beginRequest()
         let revision = transactionRevision
+        let beforeSync = entitlementRevision
         await Task {
             defer { endRequest() }
             do {
@@ -131,29 +144,31 @@ public final class StudioStore {
             } catch is CancellationError {
                 return
             } catch {
-                if transactionRevision == revision {
-                    notice = (error as? StudioClientError) == .unverified ? .verificationFailed : .restoreFailed
+                if transactionRevision == revision, entitlementRevision == beforeSync {
+                    if (error as? StudioClientError) == .unverified { markVerificationFailed() }
+                    else { notice = .restoreFailed }
                 }
                 return
             }
+            let afterSync = entitlementRevision
             do {
                 let purchased = try await client.entitlement()
-                if transactionRevision == revision {
+                if transactionRevision == revision, entitlementRevision == afterSync {
                     // 사용자가 직접 동기화한 결과가 미보유라면 다시 구입할 수 있게 한다.
                     pending = false
                     setEntitlement(purchased)
                 }
-                if !pending { notice = isPurchased ? .restored : .notFound }
+                if !pending, entitlementKnown { notice = isPurchased ? .restored : .notFound }
             } catch {
-                if transactionRevision == revision {
-                    entitlementKnown = false
-                    notice = .verificationFailed
+                if transactionRevision == revision, entitlementRevision == afterSync {
+                    markVerificationFailed()
                 }
             }
         }.value
     }
 
     private func beginRequest() -> UInt64 {
+        cancelVerification()
         requestID &+= 1
         isBusy = true
         notice = nil
@@ -162,18 +177,51 @@ public final class StudioStore {
     }
 
     private func endRequest() {
+        checkingFirstEntitlement = false
         isCheckingOut = false
         isBusy = false
         publishAccess()
     }
 
     private func setEntitlement(_ purchased: Bool) {
+        cancelVerification()
         entitlementRevision &+= 1
         isPurchased = purchased
         entitlementKnown = true
         // 승인 대기 거래는 currentEntitlements에 아직 나타나지 않는다.
         if purchased { pending = false }
         publishAccess()
+        checkingFirstEntitlement = false
+    }
+
+    private func markVerificationFailed() {
+        cancelVerification()
+        entitlementRevision &+= 1
+        pending = false
+        entitlementKnown = false
+        notice = .verificationFailed
+        publishAccess()
+        checkingFirstEntitlement = false
+    }
+
+    private func cancelVerification() {
+        verificationTask?.cancel()
+        verificationTask = nil
+    }
+
+    private func recheckUnverifiedPurchase() {
+        guard verificationTask == nil else { return }
+        markVerificationFailed()
+        // 갱신 수신은 계속한다. 검증된 구매·환불이나 명시적 복원이 도착하면 이 조회를 폐기한다.
+        verificationTask = Task { [weak self, client] in
+            let purchased = try? await client.entitlement()
+            guard !Task.isCancelled, let self else { return }
+            self.verificationTask = nil
+            // 미검증 직후의 빈 결과만으로 이미 보유한 권한을 잃거나 새 결제를 제안하지 않는다.
+            guard purchased == true else { return }
+            self.notice = nil
+            self.setEntitlement(true)
+        }
     }
 
     private func publishAccess() {
@@ -182,7 +230,15 @@ public final class StudioStore {
 
     private func apply(_ transaction: StudioTransaction) async {
         // 같은 ID의 철회는 반영하되 늦은 구입 응답이 철회를 되돌리면 안 된다.
-        if let active = applied[transaction.id], !active || transaction.isActive { return }
+        if let active = applied[transaction.id], !active || transaction.isActive {
+            // 같은 권한을 다시 확인했으면 경고만 지운다. 이미 끝낸 거래를 재처리하지 않는다.
+            if active, isPurchased, !entitlementKnown {
+                notice = nil
+                setEntitlement(true)
+            }
+            return
+        }
+        cancelVerification()
         applied[transaction.id] = transaction.isActive
         transactionRevision &+= 1
         notice = nil
@@ -198,9 +254,7 @@ public final class StudioStore {
             } catch {
                 if entitlementRevision == revision {
                     if !applied.values.contains(true) { isPurchased = false }
-                    entitlementKnown = false
-                    notice = .verificationFailed
-                    publishAccess()
+                    markVerificationFailed()
                 }
             }
         }

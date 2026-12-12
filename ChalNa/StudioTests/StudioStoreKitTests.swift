@@ -16,8 +16,8 @@ struct StudioStoreKitTests {
     private actor Updates {
         var revocation: StudioTransaction?
 
-        func record(_ stream: AsyncStream<StudioTransaction>) async {
-            for await transaction in stream where !transaction.isActive {
+        func record(_ stream: AsyncStream<StudioUpdate>) async {
+            for await case let .verified(transaction) in stream where !transaction.isActive {
                 revocation = transaction
             }
         }

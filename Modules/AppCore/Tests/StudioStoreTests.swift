@@ -10,7 +10,7 @@ struct StudioStoreTests {
         entitlement: @escaping @Sendable () async throws -> Bool = { false },
         purchase: @escaping @Sendable () async throws -> StudioPurchase = { .cancelled },
         restore: @escaping @Sendable () async throws -> Void = {},
-        updates: @escaping @Sendable () -> AsyncStream<StudioTransaction> = { AsyncStream { $0.finish() } }
+        updates: @escaping @Sendable () -> AsyncStream<StudioUpdate> = { AsyncStream { $0.finish() } }
     ) -> StudioClient {
         StudioClient(loadPrice: loadPrice, entitlement: entitlement, purchase: purchase,
                      restore: restore, updates: updates)
@@ -144,7 +144,7 @@ struct StudioStoreTests {
 
     @Test func pendingSurvivesRefreshAndUpdatesFinishOnceAfterApplyingEachChange() async throws {
         let access = StudioAccess()
-        let updates = AsyncStream<StudioTransaction>.makeStream()
+        let updates = AsyncStream<StudioUpdate>.makeStream()
         defer { updates.continuation.finish() }
         let purchases = LockIsolated(0)
         let finishes = LockIsolated<[Bool]>([])
@@ -161,15 +161,15 @@ struct StudioStoreTests {
         let active = StudioTransaction(id: 7, isActive: true) {
             finishes.withValue { $0.append(access.isPurchased) }
         }
-        updates.continuation.yield(active)
-        updates.continuation.yield(active)
+        updates.continuation.yield(.verified(active))
+        updates.continuation.yield(.verified(active))
         try await waitUntil { !finishes.value.isEmpty }
         #expect(!store.pending && store.isPurchased && !access.canOffer)
         await store.purchase()
         #expect(purchases.value == 1)
-        updates.continuation.yield(StudioTransaction(id: 7, isActive: false) {
+        updates.continuation.yield(.verified(StudioTransaction(id: 7, isActive: false) {
             finishes.withValue { $0.append(access.isPurchased) }
-        })
+        }))
         try await waitUntil { finishes.value.last == false }
         #expect(finishes.value == [true, false])
         #expect(!store.isPurchased && !access.isPurchased && access.canOffer)
@@ -205,7 +205,7 @@ struct StudioStoreTests {
 
     @Test func refundWinsAgainstDelayedPurchaseForTheSameTransaction() async throws {
         let access = StudioAccess()
-        let updates = AsyncStream<StudioTransaction>.makeStream()
+        let updates = AsyncStream<StudioUpdate>.makeStream()
         let result = AsyncStream<Void>.makeStream()
         defer {
             updates.continuation.finish()
@@ -223,9 +223,9 @@ struct StudioStoreTests {
         try await waitUntil { !store.isBusy }
         let purchase = Task { await store.purchase() }
         try await waitUntil { store.isBusy }
-        updates.continuation.yield(StudioTransaction(id: 15, isActive: false) {
+        updates.continuation.yield(.verified(StudioTransaction(id: 15, isActive: false) {
             refunded.withValue { $0 = true }
-        })
+        }))
         try await waitUntil { refunded.value }
         result.continuation.yield(())
         await purchase.value
@@ -235,7 +235,7 @@ struct StudioStoreTests {
     @Test(arguments: [false, true])
     func lateEntitlementReadCannotUndoAPurchaseOrRefund(activated: Bool) async throws {
         let access = StudioAccess()
-        let updates = AsyncStream<StudioTransaction>.makeStream()
+        let updates = AsyncStream<StudioUpdate>.makeStream()
         let read = AsyncStream<Bool>.makeStream()
         defer {
             updates.continuation.finish()
@@ -254,9 +254,9 @@ struct StudioStoreTests {
         }, updates: { updates.stream }), access: access)
         store.start()
         try await waitUntil { reads.value == 1 }
-        updates.continuation.yield(StudioTransaction(id: 21, isActive: activated) {
+        updates.continuation.yield(.verified(StudioTransaction(id: 21, isActive: activated) {
             completed.withValue { $0 = true }
-        })
+        }))
         try await waitUntil { completed.value }
         read.continuation.yield(!activated)
         try await waitUntil { !store.isBusy }
@@ -266,7 +266,7 @@ struct StudioStoreTests {
 
     @Test func delayedRefundOfAnOlderTransactionKeepsTheNewPurchase() async throws {
         let access = StudioAccess()
-        let updates = AsyncStream<StudioTransaction>.makeStream()
+        let updates = AsyncStream<StudioUpdate>.makeStream()
         defer { updates.continuation.finish() }
         let owns = LockIsolated(false)
         let checks = LockIsolated(0)
@@ -283,16 +283,16 @@ struct StudioStoreTests {
         store.start()
         try await waitUntil { !store.isBusy }
         await store.purchase()
-        updates.continuation.yield(StudioTransaction(id: 101, isActive: false) {
+        updates.continuation.yield(.verified(StudioTransaction(id: 101, isActive: false) {
             finished.withValue { $0.append(access.isPurchased) }
-        })
+        }))
         try await waitUntil { finished.value.count == 2 }
         #expect(checks.value == 2 && finished.value == [true, true])
         #expect(store.isPurchased && access.isPurchased && !store.canPurchase)
         owns.withValue { $0 = false }
-        updates.continuation.yield(StudioTransaction(id: 102, isActive: false) {
+        updates.continuation.yield(.verified(StudioTransaction(id: 102, isActive: false) {
             finished.withValue { $0.append(access.isPurchased) }
-        })
+        }))
         try await waitUntil { finished.value.count == 3 }
         #expect(!store.isPurchased && !access.isPurchased && store.canPurchase)
         #expect(finished.value == [true, true, false])
@@ -300,7 +300,7 @@ struct StudioStoreTests {
 
     @Test func purchaseArrivingDuringARefundRecheckSupersedesItsStaleResult() async throws {
         let access = StudioAccess()
-        let updates = AsyncStream<StudioTransaction>.makeStream()
+        let updates = AsyncStream<StudioUpdate>.makeStream()
         let stale = AsyncStream<Bool>.makeStream()
         defer {
             updates.continuation.finish()
@@ -321,9 +321,9 @@ struct StudioStoreTests {
         }, updates: { updates.stream }), access: access)
         store.start()
         try await waitUntil { !store.isBusy }
-        updates.continuation.yield(StudioTransaction(id: 201, isActive: false) {
+        updates.continuation.yield(.verified(StudioTransaction(id: 201, isActive: false) {
             finished.withValue { $0 = true }
-        })
+        }))
         try await waitUntil { checks.value == 2 }
         await store.purchase()
         stale.continuation.yield(false)
@@ -333,7 +333,7 @@ struct StudioStoreTests {
 
     @Test func explicitRestoreClearsUnconfirmedPendingAndLaterApprovalStillApplies() async throws {
         let access = StudioAccess()
-        let updates = AsyncStream<StudioTransaction>.makeStream()
+        let updates = AsyncStream<StudioUpdate>.makeStream()
         defer { updates.continuation.finish() }
         let purchases = LockIsolated(0)
         let approved = LockIsolated(false)
@@ -350,9 +350,9 @@ struct StudioStoreTests {
         #expect(!store.pending && store.canPurchase && access.canOffer && store.notice == .notFound)
         await store.purchase()
         #expect(purchases.value == 2 && store.pending)
-        updates.continuation.yield(StudioTransaction(id: 301, isActive: true) {
+        updates.continuation.yield(.verified(StudioTransaction(id: 301, isActive: true) {
             approved.withValue { $0 = access.isPurchased }
-        })
+        }))
         try await waitUntil { approved.value }
         #expect(store.isPurchased && store.notice == nil && !store.pending && !store.canPurchase)
     }
@@ -436,5 +436,271 @@ struct StudioStoreTests {
         await store.restore()
         #expect(store.isPurchased && access.isPurchased && !store.isBusy)
         #expect(store.notice == .restoreFailed)
+    }
+}
+
+extension StudioStoreTests {
+    @Test func onlyStudioUpdatesReachTheStoreAndUnverifiedOnesHaveNoTransaction() {
+        let transaction = StudioTransaction(id: 801, isActive: true) {
+            Issue.record("Filtering must not finish transactions")
+        }
+        #expect(StudioClient.update(productID: "other", verified: transaction) == nil)
+        #expect(StudioClient.update(productID: "other", verified: nil) == nil)
+        guard case .unverified? = StudioClient.update(productID: StudioClient.productID, verified: nil),
+              case let .verified(received)? = StudioClient.update(productID: StudioClient.productID, verified: transaction)
+        else { Issue.record("Unexpected update type"); return }
+        #expect(received.id == transaction.id && received.isActive)
+    }
+
+    @Test func unverifiedApprovalStopsPendingAndDoesNotBlockLaterVerifiedApproval() async throws {
+        let access = StudioAccess()
+        let updates = AsyncStream<StudioUpdate>.makeStream()
+        let slow = AsyncStream<Bool>.makeStream()
+        defer {
+            updates.continuation.finish()
+            slow.continuation.finish()
+        }
+        let checks = LockIsolated(0)
+        let attempts = LockIsolated(0)
+        let finishes = LockIsolated(0)
+        let store = StudioStore(client: client(entitlement: {
+            let read = checks.withValue { $0 += 1; return $0 }
+            if read == 1 { return false }
+            var iterator = slow.stream.makeAsyncIterator()
+            return await iterator.next() ?? false
+        }, purchase: {
+            attempts.withValue { $0 += 1 }
+            return .pending
+        }, restore: {
+            Issue.record("A verification error must not request account sync")
+        }, updates: { updates.stream }), access: access)
+        store.start()
+        try await waitUntil { store.canPurchase }
+        await store.purchase()
+        try #require(store.pending)
+        updates.continuation.yield(.unverified)
+        try await waitUntil { checks.value == 2 }
+        #expect(store.notice == .verificationFailed && !store.pending)
+        #expect(!store.canPurchase && !access.canOffer && !access.isPurchased)
+        await store.purchase()
+        #expect(attempts.value == 1)
+        updates.continuation.yield(.unverified)
+        let approval = StudioTransaction(id: 802, isActive: true) {
+            #expect(access.isPurchased)
+            finishes.withValue { $0 += 1 }
+        }
+        updates.continuation.yield(.verified(approval))
+        updates.continuation.yield(.verified(approval))
+        try await waitUntil { finishes.value == 1 }
+        #expect(checks.value == 2 && store.notice == nil && !store.pending && store.isPurchased)
+        #expect(access.isPurchased && !access.canOffer)
+    }
+
+    @Test(arguments: [false, true])
+    func onlyAnIndependentEntitlementCanRecoverAnUnverifiedPurchase(direct: Bool) async throws {
+        let updates = AsyncStream<StudioUpdate>.makeStream()
+        defer { updates.continuation.finish() }
+        let access = StudioAccess()
+        let reads = LockIsolated(0)
+        let prices = LockIsolated(0)
+        let store = StudioStore(client: client(loadPrice: {
+            prices.withValue { $0 += 1 }
+            return "₩1,000"
+        }, entitlement: {
+            reads.withValue { $0 += 1; return $0 > 1 }
+        }, purchase: {
+            throw StudioClientError.unverified
+        }, updates: { updates.stream }), access: access)
+        store.start()
+        try await waitUntil { access.canOffer }
+        if direct { await store.purchase() }
+        else { updates.continuation.yield(.unverified) }
+        try await waitUntil { access.isPurchased }
+        #expect(reads.value == 2 && prices.value == 1)
+        #expect(store.isPurchased && !store.canPurchase && !access.canOffer && store.notice == nil)
+    }
+
+    @Test func repeatingAPreviouslyAppliedVerifiedUpdateClearsTheWarningWithoutFinishingAgain() async throws {
+        let updates = AsyncStream<StudioUpdate>.makeStream()
+        defer { updates.continuation.finish() }
+        let access = StudioAccess()
+        let finishes = LockIsolated(0)
+        let store = StudioStore(client: client(updates: { updates.stream }), access: access)
+        let purchase = StudioTransaction(id: 805, isActive: true) { finishes.withValue { $0 += 1 } }
+        store.start()
+        try await waitUntil { !store.isBusy }
+        updates.continuation.yield(.verified(purchase))
+        try await waitUntil { finishes.value == 1 }
+        updates.continuation.yield(.unverified)
+        try await waitUntil { store.notice == .verificationFailed }
+        #expect(access.isPurchased && !access.canOffer)
+        updates.continuation.yield(.verified(purchase))
+        try await waitUntil { store.notice == nil }
+        #expect(finishes.value == 1 && access.isPurchased && !store.canPurchase)
+    }
+
+    @Test(arguments: [true, false])
+    func failedRecheckKeepsEarlierRightsAndBlocksNewOffersUntilRefresh(owned: Bool) async throws {
+        let updates = AsyncStream<StudioUpdate>.makeStream()
+        defer { updates.continuation.finish() }
+        let access = StudioAccess()
+        let checks = LockIsolated(0)
+        let store = StudioStore(client: client(entitlement: {
+            let read = checks.withValue { $0 += 1; return $0 }
+            if read == 2 {
+                if owned { return false }
+                throw StudioClientError.unverified
+            }
+            return owned
+        }, purchase: {
+            Issue.record("Purchasing without a verified ownership check")
+            return .cancelled
+        }, updates: { updates.stream }), access: access)
+        store.start()
+        try await waitUntil { !store.isBusy }
+        updates.continuation.yield(.unverified)
+        try await waitUntil { checks.value == 2 && store.notice == .verificationFailed }
+        await store.purchase()
+        #expect(!access.canOffer && !store.canPurchase && !store.pending)
+        #expect(access.isPurchased == owned && store.isPurchased == owned)
+        await store.refresh()
+        #expect(store.notice == nil && store.canPurchase == !owned && access.canOffer == !owned)
+    }
+
+    @Test(arguments: [true, false])
+    func delayedStartupOrRestoreReadCannotResolveANewerVerificationFailure(restoring: Bool) async throws {
+        let updates = AsyncStream<StudioUpdate>.makeStream()
+        let delayed = AsyncStream<Bool>.makeStream()
+        defer {
+            updates.continuation.finish()
+            delayed.continuation.finish()
+        }
+        let access = StudioAccess()
+        let checks = LockIsolated(0)
+        let staleRead = restoring ? 2 : 1
+        let store = StudioStore(client: client(entitlement: {
+            let read = checks.withValue { $0 += 1; return $0 }
+            guard read == staleRead else { return false }
+            var iterator = delayed.stream.makeAsyncIterator()
+            return await iterator.next() ?? false
+        }, updates: { updates.stream }), access: access)
+        store.start()
+        if restoring { try await waitUntil { store.canPurchase } }
+        let restore = Task { if restoring { await store.restore() } }
+        try await waitUntil { checks.value == staleRead }
+        updates.continuation.yield(.unverified)
+        try await waitUntil { checks.value == staleRead + 1 }
+        delayed.continuation.yield(true)
+        await restore.value
+        try await waitUntil { !store.isBusy }
+        #expect(!access.isPurchased && !access.canOffer && !store.isPurchased)
+        #expect(store.notice == .verificationFailed && !store.pending)
+    }
+
+    @Test(arguments: [true, false])
+    func delayedCheckoutCanOnlyRecoverWithAVerifiedResult(approved: Bool) async throws {
+        let updates = AsyncStream<StudioUpdate>.makeStream()
+        let delayed = AsyncStream<Void>.makeStream()
+        defer {
+            updates.continuation.finish()
+            delayed.continuation.finish()
+        }
+        let access = StudioAccess()
+        let finished = LockIsolated(false)
+        let store = StudioStore(client: client(purchase: {
+            var iterator = delayed.stream.makeAsyncIterator()
+            _ = await iterator.next()
+            guard approved else { return .pending }
+            return .verified(StudioTransaction(id: 803, isActive: true) {
+                finished.setValue(access.isPurchased)
+            })
+        }, updates: { updates.stream }), access: access)
+        store.start()
+        try await waitUntil { access.canOffer }
+        let checkout = Task { await store.purchase() }
+        try await waitUntil { store.isCheckingOut }
+        updates.continuation.yield(.unverified)
+        try await waitUntil { store.notice == .verificationFailed }
+        delayed.continuation.yield(())
+        await checkout.value
+        #expect(!store.pending && !store.isCheckingOut && !access.canOffer)
+        #expect(store.isPurchased == approved && access.isPurchased == approved && finished.value == approved)
+        #expect(store.notice == (approved ? nil : .verificationFailed))
+    }
+
+    @Test(arguments: [true, false])
+    func newerRestoreOrRefundDiscardsDelayedPositiveRecheck(refunding: Bool) async throws {
+        let updates = AsyncStream<StudioUpdate>.makeStream()
+        let delayed = AsyncStream<Bool>.makeStream()
+        defer {
+            updates.continuation.finish()
+            delayed.continuation.finish()
+        }
+        let access = StudioAccess()
+        let checks = LockIsolated(0)
+        let returned = LockIsolated(false)
+        let finished = LockIsolated(false)
+        // 취소 신호를 무시하고 응답하는 상점 조회를 재현한다.
+        let response = Task {
+            var iterator = delayed.stream.makeAsyncIterator()
+            return await iterator.next() ?? false
+        }
+        let store = StudioStore(client: client(entitlement: {
+            let read = checks.withValue { $0 += 1; return $0 }
+            if read == 1 { return refunding }
+            guard read == 2 else { return false }
+            let answer = await response.value
+            returned.setValue(true)
+            return answer
+        }, updates: { updates.stream }), access: access)
+        store.start()
+        try await waitUntil { !store.isBusy }
+        updates.continuation.yield(.unverified)
+        try await waitUntil { checks.value == 2 }
+        if refunding {
+            updates.continuation.yield(.verified(StudioTransaction(id: 804, isActive: false) {
+                finished.setValue(true)
+            }))
+            try await waitUntil { finished.value }
+        } else {
+            await store.restore()
+        }
+        delayed.continuation.yield(true)
+        try await waitUntil { returned.value }
+        await Task.yield()
+        #expect(checks.value == 3 && !access.isPurchased && !store.isPurchased)
+        #expect(access.canOffer && store.canPurchase && store.notice == (refunding ? nil : .notFound))
+    }
+
+    @Test(arguments: [true, false])
+    func launchOwnershipIsResolvedBeforePriceAndCanFailWithoutAnOffer(verified: Bool) async throws {
+        let access = StudioAccess()
+        let now = Date()
+        let quota = ExportQuotaClient.tracking(
+            ExportQuotaLedger(exportedAt: [now, now]), isStudio: { access.isPurchased }
+        )
+        let blockPrice = AsyncStream<String>.makeStream()
+        defer { blockPrice.continuation.finish() }
+        let blockOwnership = AsyncStream<Bool>.makeStream()
+        defer { blockOwnership.continuation.finish() }
+        let store = StudioStore(client: client(loadPrice: {
+            var iterator = blockPrice.stream.makeAsyncIterator()
+            return await iterator.next() ?? ""
+        }, entitlement: {
+            var iterator = blockOwnership.stream.makeAsyncIterator()
+            guard await iterator.next() == true else { throw StudioClientError.unverified }
+            return true
+        }), access: access)
+        store.start()
+        #expect(store.checkingFirstEntitlement && quota.checkExport() == .blocked(.dailyLimit))
+        blockOwnership.continuation.yield(verified)
+        try await waitUntil { !store.checkingFirstEntitlement }
+        #expect(store.isBusy && store.price == nil)
+        #expect(access.isPurchased == verified && !access.canOffer)
+        #expect(quota.checkExport() == (verified ? .allowed : .blocked(.dailyLimit)))
+        blockPrice.continuation.yield("₩7,700")
+        try await waitUntil { !store.isBusy }
+        #expect(!store.canPurchase && !access.canOffer)
+        #expect(store.notice == (verified ? nil : .verificationFailed))
     }
 }

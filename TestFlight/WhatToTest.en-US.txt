@@ -1,5 +1,5 @@
-Make a six-second film from two photos
+Checking and restoring Studio access
 
-Start a film and pick two photos. Each photo starts at three seconds. Reorder or trim the scenes, add captions and color, then export in 9:16 for Stories or 4:5 for a feed post.
+Reopen the app and start a new film. Existing owners can start creating as soon as ownership is verified, even if the price is still loading. Free creation limits and existing promotions are unchanged.
 
-Mix photos with videos and Live Photos. Check that scenes play in capture order and still photos stay silent. Undated scenes go last in selection order, with no date stamp. Check the photo count in the saved film’s menu.
+If approval or verification takes time, check that the app does not offer another purchase. After a verification failure, try checking again or restoring from Studio in Settings. Price and purchase controls stay hidden where the product is unavailable. No purchase is needed for this test.

@@ -1,4 +1,5 @@
 import ComposableArchitecture
+import CryptoKit
 import Foundation
 import Models
 
@@ -70,15 +71,22 @@ public struct ExportQuotaLedger: Equatable, Codable, Sendable {
 
     @discardableResult
     public mutating func redeem(code: String, now: Date, calendar: Calendar = .autoupdatingCurrent) -> Bool {
+        redeem(code: code, now: now, calendar: calendar, digest: Self.invitationDigest)
+    }
+
+    mutating func redeem(code: String, now: Date, calendar: Calendar, digest: String) -> Bool {
         let normalized = code.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard normalized == Self.redeemCode else { return false }
+            .precomposedStringWithCanonicalMapping
+        let received = SHA256.hash(data: Data(normalized.utf8)).map { String(format: "%02x", $0) }.joined()
+        guard received == digest else { return false }
         let expiry = Self.promotionEnd(timeZone: calendar.timeZone)
         guard now < expiry.addingTimeInterval(1) else { return false }
         unlockExpiresAt = expiry
         return true
     }
 
-    private static let redeemCode = "tobyisinho"
+    // 기존 기간제 초대의 호환성만 유지한다. 영구 구입 권한은 StoreKit에서 검증한다.
+    private static let invitationDigest = "1bb95cc4f667712232582841e88c4c57db5b1d2b501669f389547b65778751b3"
 
     private static let utcPromotionEnd = Date(timeIntervalSince1970: 1_798_761_599)
 

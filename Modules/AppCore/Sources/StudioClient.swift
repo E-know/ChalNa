@@ -26,6 +26,12 @@ public enum StudioPurchase: Sendable {
     case verified(StudioTransaction)
 }
 
+/// 검증에 실패한 이벤트에는 상품 정보나 완료 핸들러를 전달하지 않는다.
+public enum StudioUpdate: Sendable {
+    case verified(StudioTransaction)
+    case unverified
+}
+
 public struct StudioClient: Sendable {
     public static let productID = "ios.inho.ChalNa.studio.lifetime"
 
@@ -33,14 +39,14 @@ public struct StudioClient: Sendable {
     public var entitlement: @Sendable () async throws -> Bool
     public var purchase: @Sendable () async throws -> StudioPurchase
     public var restore: @Sendable () async throws -> Void
-    public var updates: @Sendable () -> AsyncStream<StudioTransaction>
+    public var updates: @Sendable () -> AsyncStream<StudioUpdate>
 
     public init(
         loadPrice: @escaping @Sendable () async throws -> String,
         entitlement: @escaping @Sendable () async throws -> Bool,
         purchase: @escaping @Sendable () async throws -> StudioPurchase,
         restore: @escaping @Sendable () async throws -> Void,
-        updates: @escaping @Sendable () -> AsyncStream<StudioTransaction>
+        updates: @escaping @Sendable () -> AsyncStream<StudioUpdate>
     ) {
         self.loadPrice = loadPrice
         self.entitlement = entitlement
@@ -55,16 +61,20 @@ public struct StudioClient: Sendable {
         return Self(
             loadPrice: { try await offer.loadPrice() },
             entitlement: {
-                var active = false
+                var failed = false
                 for await result in StoreKit.Transaction.currentEntitlements {
                     try Task.checkCancellation()
-                    // 다른 정상 상품은 이 권한과 무관하다. 서명 검증 실패를 미보유로 바꾸지 않는다.
-                    if case let .verified(other) = result, other.productID != productID { continue }
-                    let transaction = try verify(result)
-                    if transaction.isActive { active = true }
+                    guard let event = update(for: result) else { continue }
+                    switch event {
+                    case let .verified(transaction):
+                        if transaction.isActive { return true }
+                    case .unverified:
+                        failed = true
+                    }
                 }
                 try Task.checkCancellation()
-                return active
+                if failed { throw StudioClientError.unverified }
+                return false
             },
             purchase: { try await offer.purchase() },
             restore: {
@@ -81,14 +91,30 @@ public struct StudioClient: Sendable {
                         defer { continuation.finish() }
                         for await result in StoreKit.Transaction.updates {
                             guard !Task.isCancelled else { break }
-                            guard let transaction = try? verify(result) else { continue }
-                            if case .terminated = continuation.yield(transaction) { break }
+                            guard let event = update(for: result) else { continue }
+                            if case .terminated = continuation.yield(event) { break }
                         }
                     }
                     continuation.onTermination = { _ in observer.cancel() }
                 }
             }
         )
+    }
+
+    private static func update(for result: VerificationResult<StoreKit.Transaction>) -> StudioUpdate? {
+        switch result {
+        case let .verified(transaction):
+            return update(productID: transaction.productID, verified: try? verify(result))
+        case let .unverified(transaction, _):
+            // 서명이 확인되지 않은 필드는 무관한 상품을 거르는 데만 쓴다.
+            return update(productID: transaction.productID, verified: nil)
+        }
+    }
+
+    static func update(productID: String, verified: StudioTransaction?) -> StudioUpdate? {
+        guard productID == Self.productID else { return nil }
+        if let verified { return .verified(verified) }
+        return .unverified
     }
 
     /// 환불·철회도 검증된 갱신이다. 권한을 반영한 호출자가 그 뒤에 완료 처리한다.

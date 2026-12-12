@@ -38,6 +38,7 @@ public struct AppFeature {
         case settings(PresentationAction<SettingsFeature.Action>)
         case quotaAlert(PresentationAction<LimitAction>)
         case studioPresented(Bool)
+        case studioUnlocked
     }
 
     @Reducer
@@ -66,7 +67,8 @@ public struct AppFeature {
             case let .home(.delegate(delegateAction)):
                 switch delegateAction {
                 case .newVlogRequested:
-                    guard canStartFilm(state: &state) else { return .none }
+                    guard state.path.isEmpty, state.settings == nil, !state.showsStudio,
+                          canStartFilm(state: &state) else { return .none }
                     pushMediaPicker(state: &state)
                 case .settingsRequested:
                     state.settings = SettingsFeature.State()
@@ -126,6 +128,15 @@ public struct AppFeature {
                 }
                 guard let temporaryMovie else { return .none }
                 return .run { _ in try? FileManager.default.removeItem(at: temporaryMovie) }
+
+            case .studioUnlocked:
+                // 인증이 늦었을 때도 사용자가 닫은 안내나 다른 화면에서 새 필름을 열지 않는다.
+                guard state.quotaAlert != nil, exportQuotaClient.checkExport() == .allowed else { return .none }
+                state.quotaAlert = nil
+                if state.path.isEmpty, state.settings == nil, !state.showsStudio {
+                    pushMediaPicker(state: &state)
+                }
+                return .none
 
             case .quotaAlert(.presented(.openStudio)):
                 state.showsStudio = true
