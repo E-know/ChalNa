@@ -15,7 +15,7 @@ public enum FilmStillFormat: String, CaseIterable, Sendable {
 public actor FilmStillRenderer {
     private let asset: AVURLAsset
     private var videoRange: CMTimeRange?
-    private var stripFrames: [Double: CGImage] = [:]
+    private var rawFrames: [Double: CGImage] = [:]
     private let context = CIContext(options: [.cacheIntermediates: false])
     private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
 
@@ -28,39 +28,26 @@ public actor FilmStillRenderer {
     }
 
     public func jpeg(at seconds: Double, format: FilmStillFormat) async throws -> Data {
-        guard seconds.isFinite else { throw CocoaError(.fileReadInvalidFileName) }
-        let range = try await playableRange()
-        let decoder = FrameDecoder(asset: asset, maximumSize: CGSize(width: 1080, height: 1920))
-        let frame = try await decoder.image(at: seconds, in: range)
+        try await jpeg(at: seconds, format: format, grade: .init())
+    }
+
+    func jpeg(at seconds: Double, format: FilmStillFormat, grade: FilmGrade) async throws -> Data {
+        guard let frame = try await frames(at: [seconds])[seconds] else { throw CocoaError(.fileReadCorruptFile) }
         let data = try autoreleasepool {
-            let image = compose(CIImage(cgImage: frame), format: format)
+            // 같은 원본에 먼저 색감을 적용해야 피드의 흐린 여백도 같은 톤이 된다.
+            let image = compose(grade.apply(to: CIImage(cgImage: frame)), format: format)
             return try encode(image, quality: 0.95)
         }
         try Task.checkCancellation()
         return data
     }
 
-    func stripJPEG(_ strip: FilmStripSelection, format: FilmStillFormat) async throws -> Data {
+    func stripJPEG(_ strip: FilmStripSelection, format: FilmStillFormat, grade: FilmGrade = .init()) async throws -> Data {
         try Task.checkCancellation()
         guard strip.frames.count == 3, strip.frames.allSatisfy({
-            $0.seconds.isFinite && $0.position.isFinite && (0...1).contains($0.position)
+            $0.position.isFinite && (0...1).contains($0.position)
         }) else { throw CocoaError(.coderInvalidValue) }
-
-        // 새 구도·인화지·비율에서 같은 장면을 다시 디코딩하지 않는다.
-        // 선택에서 빠진 시각은 다음 디코딩 전에 해제한다. 같은 시각의 두 칸도 한 장만 보관한다.
-        let times = Set(strip.frames.map(\.seconds))
-        var frames = stripFrames.filter { times.contains($0.key) }
-        stripFrames = frames
-        if frames.count < times.count {
-            let range = try await playableRange()
-            let decoder = FrameDecoder(asset: asset, maximumSize: CGSize(width: 1080, height: 1920))
-            for selection in strip.frames where frames[selection.seconds] == nil {
-                let image = try await decoder.image(at: selection.seconds, in: range)
-                try Task.checkCancellation()
-                frames[selection.seconds] = image
-                stripFrames = frames
-            }
-        }
+        let frames = try await self.frames(at: strip.frames.map(\.seconds))
 
         let data = try autoreleasepool {
             let geometry = FilmStripGeometry(format: format)
@@ -70,7 +57,8 @@ public actor FilmStillRenderer {
             for (index, selection) in strip.frames.enumerated() {
                 try Task.checkCancellation()
                 guard let frame = frames[selection.seconds] else { throw CocoaError(.fileReadCorruptFile) }
-                let source = CIImage(cgImage: frame)
+                // 색감은 사진에만 입힌다. 인화지와 칸 사이는 원래 색을 유지한다.
+                let source = grade.apply(to: CIImage(cgImage: frame))
                 let rect = geometry.rect(for: index)
                 // 편집기는 좌상단, Core Image는 좌하단이 원점이다. 위치 0이면 영상 위쪽을 남긴다.
                 let cell = CGRect(x: rect.minX, y: canvas.height - rect.maxY, width: rect.width, height: rect.height)
@@ -90,6 +78,57 @@ public actor FilmStillRenderer {
         }
         try Task.checkCancellation()
         return data
+    }
+
+    /// 한 컷과 세 컷이 공유하는 현재 선택의 원본만 보관한다. 비율·구도·색감은 키에 넣지 않는다.
+    private func frames(at seconds: [Double]) async throws -> [Double: CGImage] {
+        try Task.checkCancellation()
+        guard seconds.allSatisfy(\.isFinite), seconds.count <= 3 else { throw CocoaError(.coderInvalidValue) }
+        let requested = Set(seconds)
+        var selected = rawFrames.filter { requested.contains($0.key) }
+        rawFrames = selected
+        guard selected.count < requested.count else { return selected }
+        let range = try await playableRange()
+        let decoder = FrameDecoder(asset: asset, maximumSize: CGSize(width: 1080, height: 1920))
+        for time in seconds where selected[time] == nil {
+            let image = try await decoder.image(at: time, in: range)
+            try Task.checkCancellation()
+            selected[time] = image
+            rawFrames = selected
+        }
+        return selected
+    }
+
+    func swatches(at seconds: Double) async throws -> [Data] {
+        try Task.checkCancellation()
+        guard seconds.isFinite else { throw CocoaError(.coderInvalidValue) }
+        let frame: CGImage
+        if let cached = rawFrames[seconds] {
+            frame = cached
+        } else {
+            // 최종 사진과 견본을 동시에 요청해도 견본이 세 컷의 캐시를 밀어내지 않는다.
+            let range = try await playableRange()
+            let decoder = FrameDecoder(asset: asset, maximumSize: CGSize(width: 320, height: 570))
+            frame = try await decoder.image(at: seconds, in: range)
+        }
+        let target = CGRect(x: 0, y: 0, width: 160, height: 110)
+        let source = CIImage(cgImage: frame)
+        let scale = max(target.width / source.extent.width, target.height / source.extent.height)
+        let fit = CGAffineTransform(a: scale, b: 0, c: 0, d: scale,
+                                    tx: target.midX - source.extent.midX * scale,
+                                    ty: target.midY - source.extent.midY * scale)
+        let resized = source.clampedToExtent().transformed(by: fit, highQualityDownsample: true).cropped(to: target)
+        guard let small = context.createCGImage(resized, from: target, format: .RGBA8, colorSpace: colorSpace)
+        else { throw CocoaError(.fileReadCorruptFile) }
+        let preview = CIImage(cgImage: small)
+        let images = try FilmPrint.allCases.map { style in
+            try Task.checkCancellation()
+            return try autoreleasepool {
+                try encode(FilmGrade(style: style).apply(to: preview), quality: 0.9)
+            }
+        }
+        try Task.checkCancellation()
+        return images
     }
 
     public func thumbnails(count: Int) async throws -> [Data] {

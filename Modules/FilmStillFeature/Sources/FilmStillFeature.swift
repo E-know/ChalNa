@@ -23,6 +23,9 @@ public struct FilmStillFeature {
             return strip.frames[selectedIndex].seconds
         }
         public var format: FilmStillFormat = .story
+        public var grade = FilmGrade()
+        public var isGrading = false
+        public var swatches: [Data] = []
         public var thumbnails: [Data] = []
         public var jpeg: Data?
         public var isRendering = false
@@ -33,6 +36,7 @@ public struct FilmStillFeature {
 
         // 같은 시각을 여러 번 선택하거나 저장을 재시도해도 이전 응답과 구분한다.
         var requestID = 0
+        var swatchID = 0
         var source: FilmStillSource?
 
         public init(url: URL) { self.url = url }
@@ -42,6 +46,9 @@ public struct FilmStillFeature {
         case task
         case formatSelected(FilmStillFormat)
         case stripModeChanged(Bool)
+        case gradingChanged(Bool)
+        case printSelected(FilmPrint)
+        case intensityChanged(Int)
         case selectFrame(Int)
         case positionChanged(index: Int, position: Double)
         case paperChanged(FilmStripPaper)
@@ -51,6 +58,7 @@ public struct FilmStillFeature {
         case cancelTapped
         case durationLoaded(Int, Double?)
         case thumbnailsLoaded([Data])
+        case swatchesLoaded(Int, [Data])
         case frameRendered(Int, Data?)
         case saveFinished(Int, FilmPhotoSaveResult)
     }
@@ -58,7 +66,7 @@ public struct FilmStillFeature {
     @Dependency(\.stillSource) private var makeSource
     @Dependency(\.stillWriter) private var writer
     @Dependency(\.continuousClock) private var clock
-    private enum CancelID: Hashable { case load, frame(Int) }
+    private enum CancelID: Hashable { case load, frame(Int), swatches(Int) }
 
     public var body: some ReducerOf<Self> {
         Reduce { state, action in
@@ -95,16 +103,41 @@ public struct FilmStillFeature {
                     state.strip = FilmStripSelection(duration: state.duration)
                 }
                 state.isStrip = enabled
+                let frame = render(&state)
+                return state.isGrading ? .merge(frame, refreshSwatches(&state)) : frame
+
+            case let .gradingChanged(enabled):
+                guard state.canEdit, state.isGrading != enabled else { return .none }
+                state.isGrading = enabled
+                return refreshSwatches(&state)
+
+            case let .swatchesLoaded(id, images):
+                guard state.isGrading, state.swatchID == id, images.count == FilmPrint.allCases.count,
+                      images.allSatisfy({ !$0.isEmpty }) else { return .none }
+                state.swatches = images
+                return .none
+
+            case let .printSelected(style):
+                guard state.canEdit, state.isGrading, state.grade.style != style else { return .none }
+                state.grade.style = style
                 return render(&state)
 
+            case let .intensityChanged(value):
+                guard state.canEdit, state.isGrading, state.grade.style != .original else { return .none }
+                let intensity = min(100, max(0, value))
+                guard state.grade.intensity != intensity else { return .none }
+                state.grade.intensity = intensity
+                return render(&state, delay: .milliseconds(32))
+
             case let .selectFrame(index):
-                guard state.canEdit, state.isStrip, state.strip?.frames.indices.contains(index) == true else { return .none }
+                guard state.canEdit, !state.isGrading, state.isStrip,
+                      state.strip?.frames.indices.contains(index) == true else { return .none }
                 // 선택 표시는 편집 화면에만 있으므로 JPEG를 바꾸지 않는다.
                 state.selectedIndex = index
                 return .none
 
             case let .positionChanged(index, position):
-                guard state.canEdit, state.isStrip, position.isFinite,
+                guard state.canEdit, !state.isGrading, state.isStrip, position.isFinite,
                       var strip = state.strip, strip.frames.indices.contains(index) else { return .none }
                 state.selectedIndex = index
                 let clamped = min(max(position, 0), 1)
@@ -120,7 +153,7 @@ public struct FilmStillFeature {
                 return render(&state)
 
             case let .seek(seconds):
-                guard state.canEdit, seconds.isFinite else { return .none }
+                guard state.canEdit, !state.isGrading, seconds.isFinite else { return .none }
                 let position = min(max(seconds, 0), state.duration)
                 guard position != state.activeSeconds else { return .none }
                 if state.isStrip {
@@ -163,11 +196,30 @@ public struct FilmStillFeature {
             case .cancelTapped:
                 guard state.saveStatus != .saving else { return .none }
                 let previousID = state.requestID
+                let previousSwatchID = state.swatchID
                 state = State(url: state.url)
                 state.requestID = previousID &+ 1
-                return .merge(.cancel(id: CancelID.load), .cancel(id: CancelID.frame(previousID)))
+                state.swatchID = previousSwatchID &+ 1
+                return .merge(.cancel(id: CancelID.load), .cancel(id: CancelID.frame(previousID)),
+                              .cancel(id: CancelID.swatches(previousSwatchID)))
             }
         }
+    }
+
+    /// 견본은 선택 시각만 사용한다. 색감, 강도, 비율을 바꿔도 다시 만들지 않는다.
+    private func refreshSwatches(_ state: inout State) -> Effect<Action> {
+        let cancel = Effect<Action>.cancel(id: CancelID.swatches(state.swatchID))
+        state.swatchID &+= 1
+        state.swatches = []
+        guard state.isGrading, let source = state.source else { return cancel }
+        let effect = Effect<Action>.run { [id = state.swatchID, seconds = state.activeSeconds] send in
+            try Task.checkCancellation()
+            // 견본을 만들지 못해도 현재 사진의 저장과 공유는 유지한다.
+            guard let images = try? await source.swatches(seconds) else { return }
+            await send(.swatchesLoaded(id, images))
+        }
+        .cancellable(id: CancelID.swatches(state.swatchID))
+        return .merge(cancel, effect)
     }
 
     private func load(_ state: inout State) -> Effect<Action> {
@@ -198,14 +250,15 @@ public struct FilmStillFeature {
         // 새 장면을 고른 즉시 이전 JPEG의 공유·저장을 차단한다.
         state.jpeg = nil
         let strip = state.isStrip ? state.strip : nil
-        let effect = Effect<Action>.run { [id = state.requestID, seconds = state.seconds, format = state.format] send in
+        let effect = Effect<Action>.run { [id = state.requestID, seconds = state.seconds,
+                                           format = state.format, grade = state.grade] send in
             if let delay { try await clock.sleep(for: delay) }
             try Task.checkCancellation()
             let data: Data?
             if let strip {
-                data = try? await source.stripJPEG(strip, format)
+                data = try? await source.stripJPEG(strip, format, grade)
             } else {
-                data = try? await source.jpeg(seconds, format)
+                data = try? await source.jpeg(seconds, format, grade)
             }
             await send(.frameRendered(id, data))
         }
@@ -228,8 +281,9 @@ public struct FilmStillFeature {
 struct FilmStillSource: Equatable, Sendable {
     let url: URL
     let duration: @Sendable () async throws -> Double
-    let jpeg: @Sendable (Double, FilmStillFormat) async throws -> Data
-    let stripJPEG: @Sendable (FilmStripSelection, FilmStillFormat) async throws -> Data
+    let jpeg: @Sendable (Double, FilmStillFormat, FilmGrade) async throws -> Data
+    let stripJPEG: @Sendable (FilmStripSelection, FilmStillFormat, FilmGrade) async throws -> Data
+    let swatches: @Sendable (Double) async throws -> [Data]
     let thumbnails: @Sendable (Int) async throws -> [Data]
 
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.url == rhs.url }
@@ -241,8 +295,9 @@ private enum FilmStillSourceKey: DependencyKey {
         return FilmStillSource(
             url: url,
             duration: { try await renderer.duration() },
-            jpeg: { try await renderer.jpeg(at: $0, format: $1) },
-            stripJPEG: { try await renderer.stripJPEG($0, format: $1) },
+            jpeg: { try await renderer.jpeg(at: $0, format: $1, grade: $2) },
+            stripJPEG: { try await renderer.stripJPEG($0, format: $1, grade: $2) },
+            swatches: { try await renderer.swatches(at: $0) },
             thumbnails: { try await renderer.thumbnails(count: $0) }
         )
     }

@@ -92,6 +92,57 @@ final class HomeLibraryCoverUITests: XCTestCase {
         XCTAssertTrue(entry.waitForExistence(timeout: 5))
     }
 
+    func testPrintStrengthStaysWithThePhotoAcrossFormatsAndLayouts() {
+        let app = XCUIApplication()
+        app.launchEnvironment["CHALNA_APP_MODE"] = "devMock"
+        app.launchEnvironment["CHALNA_UI_TEST_ISOLATE_EXPORT_QUOTA"] = "1"
+        app.launchArguments += ["-AppleLanguages", "(ko)", "-filmStorageMode", "appAndPhotos"]
+        app.launch()
+        let home = createFilm(in: app, title: "바닷빛", keepAppCopy: true)
+        let entry = app.buttons["filmStill.open"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 8))
+        entry.tap()
+        let color = app.buttons["filmStill.color"].firstMatch
+        XCTAssertTrue(color.waitForExistence(timeout: 10))
+        color.tap()
+        let warm = app.buttons["filmStill.print.sunset"].firstMatch
+        XCTAssertTrue(warm.waitForExistence(timeout: 8))
+        warm.tap()
+        XCTAssertTrue(warm.isSelected)
+
+        let slider = app.sliders["filmStill.intensity"].firstMatch
+        XCTAssertTrue(slider.waitForExistence(timeout: 8))
+        let initial = slider.value as? String
+        slider.adjust(toNormalizedSliderPosition: 0.35)
+        let chosen = slider.value as? String
+        XCTAssertNotNil(chosen)
+        XCTAssertNotEqual(initial, chosen)
+        app.buttons["filmStill.feed"].firstMatch.tap()
+        app.buttons["filmStill.strip"].firstMatch.tap()
+        XCTAssertTrue(warm.isSelected)
+        XCTAssertEqual(slider.value as? String, chosen)
+        XCTAssertFalse(app.buttons["filmStill.cell.1"].exists)
+
+        app.buttons["filmStill.scene"].firstMatch.tap()
+        let cell = app.buttons["filmStill.cell.1"].firstMatch
+        XCTAssertTrue(cell.waitForExistence(timeout: 8))
+        cell.tap()
+        color.tap()
+        XCTAssertEqual(slider.value as? String, chosen)
+        app.buttons["filmStill.print.original"].firstMatch.tap()
+        XCTAssertTrue(slider.waitForNonExistence(timeout: 5))
+        let silver = app.buttons["filmStill.print.silver"].firstMatch
+        silver.tap()
+        XCTAssertTrue(silver.isSelected)
+        let save = app.buttons["filmStill.save"].firstMatch
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        if !save.isHittable { app.swipeUp() }
+        save.tap()
+        XCTAssertTrue(app.staticTexts["filmStill.saved"].waitForExistence(timeout: 10))
+        app.buttons["filmStill.close"].firstMatch.tap()
+        XCTAssertTrue(home.waitForExistence(timeout: 5))
+    }
+
     func testThreeFramesCanBeReplacedAndReframedIndependently() {
         let app = XCUIApplication()
         app.launchEnvironment["CHALNA_APP_MODE"] = "devMock"

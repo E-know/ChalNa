@@ -10,23 +10,25 @@ struct FilmStillFeatureTests {
     private let url = URL(fileURLWithPath: "/tmp/film-still.mp4")
 
     private func loadedState(
-        jpeg: @escaping @Sendable (Double, FilmStillFormat) async throws -> Data = { _, _ in Data([2]) },
-        stripJPEG: @escaping @Sendable (FilmStripSelection, FilmStillFormat) async throws -> Data = { _, _ in Data([3]) }
+        jpeg: @escaping @Sendable (Double, FilmStillFormat, FilmGrade) async throws -> Data = { _, _, _ in Data([2]) },
+        stripJPEG: @escaping @Sendable (FilmStripSelection, FilmStillFormat, FilmGrade) async throws -> Data = { _, _, _ in Data([3]) },
+        swatches: @escaping @Sendable (Double) async throws -> [Data] = { _ in [] }
     ) -> FilmStillFeature.State {
         var state = FilmStillFeature.State(url: url)
         state.duration = 3
         state.jpeg = Data([1])
-        state.source = FilmStillSource(url: url, duration: { 3 }, jpeg: jpeg, stripJPEG: stripJPEG, thumbnails: { _ in [] })
+        state.source = FilmStillSource(url: url, duration: { 3 }, jpeg: jpeg, stripJPEG: stripJPEG,
+                                       swatches: swatches, thumbnails: { _ in [] })
         return state
     }
 
     @Test func firstFrameCanBeSharedWhileEightThumbnailsLoad() async {
         let (gate, completion) = AsyncStream<Void>.makeStream()
         defer { completion.finish() }
-        let source = FilmStillSource(url: url, duration: { 3 }, jpeg: { time, format in
+        let source = FilmStillSource(url: url, duration: { 3 }, jpeg: { time, format, _ in
             #expect(time == 0 && format == .story)
             return Data([1])
-        }, stripJPEG: { _, _ in throw CocoaError(.featureUnsupported) }, thumbnails: { count in
+        }, stripJPEG: { _, _, _ in throw CocoaError(.featureUnsupported) }, swatches: { _ in [] }, thumbnails: { count in
             #expect(count == 8)
             var iterator = gate.makeAsyncIterator()
             _ = await iterator.next()
@@ -62,8 +64,8 @@ struct FilmStillFeatureTests {
                         count += 1
                         return count == 1 ? duration : 3
                     }
-                }, jpeg: { _, _ in Data([1]) }, stripJPEG: { _, _ in throw CocoaError(.featureUnsupported) },
-                   thumbnails: { _ in throw CocoaError(.fileReadCorruptFile) })
+                }, jpeg: { _, _, _ in Data([1]) }, stripJPEG: { _, _, _ in throw CocoaError(.featureUnsupported) },
+                   swatches: { _ in [] }, thumbnails: { _ in throw CocoaError(.fileReadCorruptFile) })
             }
         }
         store.exhaustivity = .off
@@ -82,7 +84,7 @@ struct FilmStillFeatureTests {
     @Test func dragCoalescesRequestsClampsToMovieAndRejectsStaleData() async {
         let clock = TestClock()
         let rendered = LockIsolated<[Double]>([])
-        let state = loadedState(jpeg: { seconds, _ in
+        let state = loadedState(jpeg: { seconds, _, _ in
             rendered.withValue { $0.append(seconds) }
             return Data([2])
         })
@@ -120,7 +122,7 @@ struct FilmStillFeatureTests {
     @Test func formatChangeCancelsPendingSeekAndRetriesTheSameSelection() async {
         let attempts = LockIsolated(0)
         let clock = TestClock()
-        let state = loadedState(jpeg: { seconds, format in
+        let state = loadedState(jpeg: { seconds, format, _ in
             #expect(seconds == 1.5 && format == .feed)
             return attempts.withValue { count in
                 count += 1
@@ -186,7 +188,7 @@ struct FilmStillFeatureTests {
     }
 
     @Test func rapidFormatAndCropChangesAlwaysRenderTheLastChoice() async {
-        var state = loadedState(stripJPEG: { selection, format in
+        var state = loadedState(stripJPEG: { selection, format, _ in
             Data([selection.frames[1].seconds == 2 && format == .feed && selection.paper == .ink ? 7 : 3])
         })
         state.isStrip = true
@@ -208,10 +210,10 @@ struct FilmStillFeatureTests {
     @Test func stripKeepsThreeChoicesAndSingleTimeAcrossModeAndFormatChanges() async throws {
         let clock = TestClock()
         let renders = LockIsolated<[FilmStripSelection]>([])
-        var state = loadedState(jpeg: { seconds, format in
+        var state = loadedState(jpeg: { seconds, format, _ in
             #expect(seconds == 1.25 && format == .feed)
             return Data([2])
-        }, stripJPEG: { strip, format in
+        }, stripJPEG: { strip, format, _ in
             renders.withValue { $0.append(strip) }
             return format == .story ? Data([3]) : Data([4])
         })
@@ -262,7 +264,7 @@ struct FilmStillFeatureTests {
 
     @Test func stripRejectsInvalidEditsAndCannotReplaceSingleWithLateJPEG() async {
         let clock = TestClock()
-        var state = loadedState(stripJPEG: { _, _ in
+        var state = loadedState(stripJPEG: { _, _, _ in
             Issue.record("Superseded changes should not render")
             return Data([3])
         })
@@ -295,7 +297,7 @@ struct FilmStillFeatureTests {
         let writes = LockIsolated<[Data]>([])
         let (results, completion) = AsyncStream<FilmPhotoSaveResult>.makeStream()
         defer { completion.finish() }
-        let state = loadedState(stripJPEG: { _, _ in
+        let state = loadedState(stripJPEG: { _, _, _ in
             let count = attempts.withValue { $0 += 1; return $0 }
             if count == 1 { throw CocoaError(.fileReadCorruptFile) }
             return Data([5])
@@ -333,9 +335,161 @@ struct FilmStillFeatureTests {
         await store.finish()
     }
 
+    @Test func swatchesFollowTheSelectedSceneOnlyWhenGradingIsOpen() async {
+        let requested = LockIsolated<[Double]>([])
+        var state = loadedState(swatches: { seconds in
+            requested.withValue { $0.append(seconds) }
+            return FilmPrint.allCases.map { _ in Data([UInt8(seconds * 10)]) }
+        })
+        state.seconds = 1
+        let store = Store(initialState: state) { FilmStillFeature() }
+        await store.send(.formatSelected(.feed)).finish()
+        #expect(requested.value.isEmpty && store.swatches.isEmpty)
+        await store.send(.gradingChanged(true)).finish()
+        let first = store.swatchID
+        let firstSwatches = store.swatches
+        #expect(firstSwatches.count == FilmPrint.allCases.count && firstSwatches.first == Data([10]))
+        await store.send(.gradingChanged(true)).finish()
+        await store.send(.printSelected(.tide)).finish()
+        await store.send(.formatSelected(.story)).finish()
+        #expect(requested.value == [1])
+        await store.send(.stripModeChanged(true)).finish()
+        #expect(store.swatches.first == Data([5]))
+        store.send(.swatchesLoaded(first, firstSwatches))
+        store.send(.selectFrame(2))
+        store.send(.seek(3))
+        store.send(.positionChanged(index: 2, position: 1))
+        #expect(store.activeSeconds == 0.5 && store.swatches.first == Data([5]))
+        await store.send(.gradingChanged(false)).finish()
+        #expect(store.swatches.isEmpty)
+        store.send(.selectFrame(2))
+        #expect(requested.value == [1, 0.5])
+        await store.send(.gradingChanged(true)).finish()
+        #expect(store.swatches.first == Data([25]))
+        await store.send(.stripModeChanged(false)).finish()
+        #expect(store.swatches == firstSwatches)
+        #expect(requested.value == [1, 0.5, 2.5, 1])
+        #expect(store.grade.style == .tide)
+    }
+
+    @Test func intensityClampsAndDebouncesWithoutExposingStaleJPEG() async {
+        let clock = TestClock()
+        let rendered = LockIsolated<[FilmGrade]>([])
+        var state = loadedState(jpeg: { _, _, grade in
+            rendered.withValue { $0.append(grade) }
+            return Data([UInt8(grade.intensity)])
+        })
+        state.isGrading = true
+        let store = TestStore(initialState: state) { FilmStillFeature() } withDependencies: {
+            $0.continuousClock = clock
+            $0.stillWriter = { _ in
+                Issue.record("A stale print was saved")
+                return .denied
+            }
+        }
+        await store.send(.intensityChanged(1))
+        await store.send(.printSelected(.original))
+        store.exhaustivity = .off
+        await store.send(.printSelected(.sunset))
+        await store.receive(\.frameRendered)
+        await store.send(.intensityChanged(-50))
+        let oldID = store.state.requestID
+        #expect(store.state.grade.intensity == 0)
+        await store.send(.intensityChanged(101))
+        #expect(store.state.grade.intensity == 100)
+        await store.send(.intensityChanged(37))
+        let latestID = store.state.requestID
+        await store.send(.intensityChanged(37))
+        await store.send(.frameRendered(oldID, Data([0])))
+        await store.send(.saveTapped)
+        #expect(store.state.requestID == latestID && store.state.jpeg == nil)
+        #expect(store.state.isRendering && store.state.saveStatus == .idle)
+        await clock.advance(by: .milliseconds(50))
+        await store.receive(\.frameRendered)
+        #expect(store.state.jpeg == Data([37]))
+        #expect(rendered.value.map(\.intensity) == [100, 37])
+        await store.send(.printSelected(.original))
+        await store.receive(\.frameRendered)
+        await store.send(.intensityChanged(94))
+        await store.send(.printSelected(.silver))
+        await store.receive(\.frameRendered)
+        #expect(rendered.value.last == FilmGrade(style: .silver, intensity: 37))
+        await store.finish()
+    }
+
+    @Test func rapidSynchronousGradeAndModeChangesKeepTheLastRequest() async {
+        let state = loadedState(jpeg: { _, _, grade in
+            Data([UInt8(grade.intensity)])
+        }, stripJPEG: { _, format, grade in
+            Data([grade.style == .silver && format == .feed ? UInt8(grade.intensity) : 0])
+        }, swatches: { seconds in
+            FilmPrint.allCases.map { _ in Data([UInt8(seconds * 10)]) }
+        })
+        for _ in 0..<5 {
+            let store = Store(initialState: state) { FilmStillFeature() } withDependencies: {
+                $0.continuousClock = ContinuousClock()
+            }
+            store.send(.gradingChanged(true))
+            store.send(.printSelected(.sunset))
+            store.send(.intensityChanged(15))
+            store.send(.stripModeChanged(true))
+            store.send(.formatSelected(.feed))
+            store.send(.printSelected(.silver))
+            await store.send(.intensityChanged(62)).finish()
+            #expect(!store.isRendering && store.jpeg == Data([62]))
+            await store.send(.stripModeChanged(false)).finish()
+            #expect(store.grade == FilmGrade(style: .silver, intensity: 62))
+            #expect(store.jpeg == Data([62]) && store.swatches.first == Data([0]))
+        }
+    }
+
+    @Test func closingGradingCancelsSwatchesAndRejectsLateResults() async {
+        let (gate, completion) = AsyncStream<Void>.makeStream()
+        defer { completion.finish() }
+        let state = loadedState(swatches: { _ in
+            var iterator = gate.makeAsyncIterator()
+            _ = await iterator.next()
+            return FilmPrint.allCases.map { _ in Data([3]) }
+        })
+        let store = TestStore(initialState: state) { FilmStillFeature() }
+        store.exhaustivity = .off
+        await store.send(.gradingChanged(true))
+        let oldID = store.state.swatchID
+        await store.send(.gradingChanged(false))
+        await store.send(.swatchesLoaded(oldID, FilmPrint.allCases.map { _ in Data([1]) }))
+        await store.finish()
+        #expect(store.state.swatches.isEmpty && store.state.jpeg == Data([1]))
+    }
+
+    @Test func unavailableSwatchesNeverBlockSavingOrAllowEditsDuringSave() async {
+        let (results, completion) = AsyncStream<FilmPhotoSaveResult>.makeStream()
+        defer { completion.finish() }
+        var state = loadedState(swatches: { _ in throw CocoaError(.fileReadCorruptFile) })
+        state.grade = FilmGrade(style: .tide, intensity: 78)
+        let store = TestStore(initialState: state) { FilmStillFeature() } withDependencies: {
+            $0.stillWriter = { data in
+                #expect(data == Data([1]))
+                var iterator = results.makeAsyncIterator()
+                return await iterator.next() ?? .denied
+            }
+        }
+        store.exhaustivity = .off
+        await store.send(.gradingChanged(true))
+        await store.finish()
+        #expect(store.state.swatches.isEmpty && !store.state.loadFailed)
+        await store.send(.saveTapped)
+        store.exhaustivity = .on
+        await store.send(.gradingChanged(false))
+        await store.send(.printSelected(.silver))
+        await store.send(.intensityChanged(0))
+        completion.yield(.ok(localIdentifier: "print"))
+        await store.receive(\.saveFinished) { $0.saveStatus = .saved }
+        await store.finish()
+    }
+
     @Test func closingClearsTheRendererAndCancelsPendingFrameWork() async {
         let clock = TestClock()
-        let state = loadedState(jpeg: { _, _ in
+        let state = loadedState(jpeg: { _, _, _ in
             Issue.record("A closed screen started decoding")
             return Data()
         })

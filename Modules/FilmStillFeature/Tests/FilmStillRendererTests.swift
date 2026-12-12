@@ -6,6 +6,99 @@ import UniformTypeIdentifiers
 @testable import FilmStillFeature
 
 struct FilmStillRendererTests {
+    @Test func nativeStoryPreservesOriginalAndBlendsWarmAndCoolMidtones() async throws {
+        let url = try await movie(nativePatches: true)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let renderer = FilmStillRenderer(url: url)
+        let original = try await renderer.jpeg(at: 0, format: .story)
+        let reference = try decode(original)
+        #expect(reference.width == 1080 && reference.height == 1920)
+        let initial = try warmth(reference)
+        #expect(abs(initial) < 10)
+        for style in [FilmPrint.sunset, .tide] {
+            let zero = try await renderer.jpeg(at: 0, format: .story, grade: .init(style: style, intensity: 0))
+            #expect(zero == original)
+            let half = try await renderer.jpeg(at: 0, format: .story, grade: .init(style: style, intensity: 50))
+            let full = try await renderer.jpeg(at: 0, format: .story, grade: .init(style: style))
+            let sign = style == .sunset ? 1 : -1
+            let middle = try (warmth(decode(half)) - initial) * sign
+            let maximum = try (warmth(decode(full)) - initial) * sign
+            #expect(middle > 6 && maximum > middle + 6, "\(style) at 50%: \(middle), 100%: \(maximum)")
+            let above = try await renderer.jpeg(at: 0, format: .story, grade: .init(style: style, intensity: 140))
+            #expect(above == full)
+        }
+        // 중복 적용이나 원본 캐시 변조 없이 기존 출력으로 돌아간다.
+        let reset = try await renderer.jpeg(at: 0, format: .story, grade: .init(style: .original, intensity: 90))
+        let below = try await renderer.jpeg(at: 0, format: .story, grade: .init(style: .silver, intensity: -10))
+        #expect(reset == original && below == original)
+    }
+
+    @Test func silverGradesFeedBackgroundAndAllThreePhotosButLeavesPaperUntouched() async throws {
+        let url = try await movie(nativePatches: true)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let renderer = FilmStillRenderer(url: url)
+        let silver = FilmGrade(style: .silver)
+        let feed = try decode(await renderer.jpeg(at: 0, format: .feed))
+        let mono = try decode(await renderer.jpeg(at: 0, format: .feed, grade: silver))
+        #expect(mono.width == 1080 && mono.height == 1350)
+        for x in [820, 1020] {
+            let before = try chroma(feed, x: x, y: 675)
+            let after = try chroma(mono, x: x, y: 675)
+            #expect(before > 100 && after < 8, "feed x=\(x): \(before) → \(after)")
+        }
+        var strip = FilmStripSelection(duration: 1)
+        strip.paper = .ink
+        let original = try await renderer.stripJPEG(strip, format: .story)
+        let zero = try await renderer.stripJPEG(strip, format: .story, grade: .init(style: .tide, intensity: 0))
+        #expect(original == zero)
+        let base = try decode(original)
+        let result = try decode(await renderer.stripJPEG(strip, format: .story, grade: silver))
+        #expect(result.width == 1080 && result.height == 1920)
+        for y in [342, 960, 1578] {
+            let before = try chroma(base, x: 880, y: y)
+            let after = try chroma(result, x: 880, y: y)
+            #expect(before > 100 && after < 8, "strip y=\(y): \(before) → \(after)")
+        }
+        let paperBefore = try pixel(base, x: 20, y: 20)
+        let paperAfter = try pixel(result, x: 20, y: 20)
+        #expect(paperBefore == paperAfter)
+    }
+
+    @Test func swatchesUseCurrentTimeInStyleOrderAndKeepTheSelectedPhotoUnchanged() async throws {
+        let url = try await movie(nativePatches: true)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let renderer = FilmStillRenderer(url: url)
+        let photo = try await renderer.jpeg(at: 0, format: .feed)
+        let samples = try await renderer.swatches(at: 0).map(decode)
+        try #require(samples.count == 4)
+        #expect(samples.allSatisfy { $0.width == 160 && $0.height == 110 })
+        #expect(try abs(warmth(samples[0])) < 10)
+        #expect(try warmth(samples[1]) > 12)
+        #expect(try warmth(samples[2]) < -12)
+        #expect(try chroma(samples[3], x: 130, y: 55) < 8)
+        let last = try await renderer.swatches(at: 1).map(decode)
+        try #require(last.count == 4)
+        let firstPatch = try pixel(samples[0], x: 130, y: 55)
+        let lastPatch = try pixel(last[0], x: 130, y: 55)
+        #expect(firstPatch.b > 180 && firstPatch.g < 60 && lastPatch.b > 180 && lastPatch.g > 180)
+        let restored = try await renderer.jpeg(at: 0, format: .feed)
+        #expect(restored == photo)
+        await #expect(throws: (any Error).self) { try await renderer.swatches(at: .nan) }
+        let cancelled = Task { try await renderer.swatches(at: 0) }
+        cancelled.cancel()
+        await #expect(throws: CancellationError.self) { try await cancelled.value }
+    }
+
+    private func warmth(_ image: CGImage) throws -> Int {
+        let rgb = try pixel(image, x: image.width / 4, y: image.height / 2)
+        return Int(rgb.r) - Int(rgb.b)
+    }
+
+    private func chroma(_ image: CGImage, x: Int, y: Int) throws -> Int {
+        let rgb = try pixel(image, x: x, y: y)
+        return Int(max(rgb.r, rgb.g, rgb.b) - min(rgb.r, rgb.g, rgb.b))
+    }
+
     @Test func storyRespectsRotationAndExactFrameBoundaries() async throws {
         let url = try await movie()
         defer { try? FileManager.default.removeItem(at: url) }
@@ -201,19 +294,23 @@ struct FilmStillRendererTests {
         return (rgb[0], rgb[1], rgb[2])
     }
 
-    /// 가로 영상의 회전 메타데이터를 적용하면 180×320 세로 장면이 된다. 오디오 트랙은 없다.
-    private func movie() async throws -> URL {
+    /// 기본 영상은 회전 메타데이터 적용 후 180×320이 된다. 색감 검증용은 1080×1920 원본이다.
+    private func movie(nativePatches: Bool = false) async throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mp4")
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         defer { if writer.status != .completed { try? FileManager.default.removeItem(at: url) } }
+        let width = nativePatches ? 1080 : 320
+        let height = nativePatches ? 1920 : 180
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 320, AVVideoHeightKey: 180,
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
             AVVideoCompressionPropertiesKey: [AVVideoAllowFrameReorderingKey: false],
         ])
-        input.transform = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 180, ty: 0)
+        if !nativePatches {
+            input.transform = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 180, ty: 0)
+        }
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
             kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA),
-            kCVPixelBufferWidthKey as String: 320, kCVPixelBufferHeightKey as String: 180,
+            kCVPixelBufferWidthKey as String: width, kCVPixelBufferHeightKey as String: height,
         ])
         writer.add(input)
         try #require(writer.startWriting())
@@ -243,6 +340,15 @@ struct FilmStillRendererTests {
         CVPixelBufferLockBaseAddress(frame, [])
         defer { CVPixelBufferUnlockBaseAddress(frame, []) }
         let base = try #require(CVPixelBufferGetBaseAddress(frame))
+        if CVPixelBufferGetWidth(frame) == 1080 {
+            // 2/3는 중간 회색, 나머지 1/3은 프레임마다 바뀌는 고채도 표본.
+            for y in 0..<1920 {
+                let row = base.advanced(by: y * CVPixelBufferGetBytesPerRow(frame)).assumingMemoryBound(to: UInt32.self)
+                row.update(repeating: 0xFF808080, count: 720)
+                row.advanced(by: 720).update(repeating: color, count: 360)
+            }
+            return
+        }
         for y in 0..<180 {
             let row = base.advanced(by: y * CVPixelBufferGetBytesPerRow(frame)).assumingMemoryBound(to: UInt32.self)
             for x in 0..<320 {

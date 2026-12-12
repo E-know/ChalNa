@@ -44,7 +44,7 @@ public struct FilmStillView: View {
                     ScrollView {
                         VStack(spacing: 16) {
                             formats
-                            preview(height: min((size.width - 48) * 1.25, max(220, size.height - (store.isStrip ? 356 : 300))))
+                            preview(height: min((size.width - 48) * 1.25, max(220, size.height - (store.isStrip ? 410 : 378))))
                             controls
                         }
                         .padding(.horizontal, 24)
@@ -149,8 +149,10 @@ public struct FilmStillView: View {
                     if let image = previewImage {
                         Image(uiImage: image).resizable().scaledToFit().accessibilityHidden(true)
                     }
-                    FilmStripOverlay(store: store)
-                        .disabled(isSaving)
+                    if !store.isGrading {
+                        FilmStripOverlay(store: store)
+                            .disabled(isSaving)
+                    }
                 }
                 .aspectRatio(CGFloat(store.format.width) / CGFloat(store.format.height), contentMode: .fit)
             } else if let image = previewImage {
@@ -175,37 +177,55 @@ public struct FilmStillView: View {
 
     private var controls: some View {
         VStack(spacing: 12) {
-            if store.isStrip {
-                Text("위아래로 밀어 구도를 바꿔 보세요")
-                    .font(ChalNaTypography.label)
-                    .foregroundStyle(ChalNaColor.textSecondary)
-                    .multilineTextAlignment(.center)
-                    .accessibilityHidden(true)
-            }
-            StillScrubber(seconds: store.activeSeconds, duration: store.duration, thumbnails: store.thumbnails,
-                          stripIndex: store.isStrip ? store.selectedIndex : nil) {
-                store.send(.seek($0))
-            }
-            .disabled(isSaving)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 6) {
-                    status
-                    if store.isStrip { Spacer(minLength: 0); papers }
+            StillTools(store: store)
+                .disabled(isSaving)
+            if store.isGrading {
+                FilmPrintControls(store: store)
+                    .disabled(isSaving)
+                if store.saveStatus != .idle {
+                    status.font(ChalNaTypography.label)
+                } else if store.isStrip {
+                    Text("세 컷에 같은 색감을 적용해요")
+                        .font(ChalNaTypography.label)
+                        .foregroundStyle(ChalNaColor.textSecondary)
                 }
-                VStack(spacing: 6) {
-                    status
-                    if store.isStrip { papers }
-                }
+            } else {
+                sceneControls
             }
-                .font(ChalNaTypography.label)
-                .foregroundStyle(ChalNaColor.textSecondary)
-                .multilineTextAlignment(.center)
-                .frame(minHeight: 24)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { actionButtons }
                 VStack(spacing: 8) { actionButtons }
             }
         }
+    }
+
+    @ViewBuilder private var sceneControls: some View {
+        if store.isStrip {
+            Text("위아래로 밀어 구도를 바꿔 보세요")
+                .font(ChalNaTypography.label)
+                .foregroundStyle(ChalNaColor.textSecondary)
+                .multilineTextAlignment(.center)
+                .accessibilityHidden(true)
+        }
+        StillScrubber(seconds: store.activeSeconds, duration: store.duration, thumbnails: store.thumbnails,
+                      stripIndex: store.isStrip ? store.selectedIndex : nil) {
+            store.send(.seek($0))
+        }
+        .disabled(isSaving)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                status
+                if store.isStrip { Spacer(minLength: 0); papers }
+            }
+            VStack(spacing: 6) {
+                status
+                if store.isStrip { papers }
+            }
+        }
+        .font(ChalNaTypography.label)
+        .foregroundStyle(ChalNaColor.textSecondary)
+        .multilineTextAlignment(.center)
+        .frame(minHeight: 24)
     }
 
     private var papers: some View {
