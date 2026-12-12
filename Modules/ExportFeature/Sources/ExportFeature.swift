@@ -28,6 +28,7 @@ public struct ExportFeature {
     @ObservableState
     public struct State: Equatable {
         public let resolution: FilmOutputResolution
+        public var aspect: FilmOutputAspect = .story
         public var phase: ExportPhase
         public var progress: Double
         public var exportedURL: URL?
@@ -66,6 +67,7 @@ public struct ExportFeature {
 
     public enum Action {
         case confirmationAppeared
+        case aspectSelected(FilmOutputAspect)
         case startExport(clips: [Clip], rotations: [Clip.ID: ClipRotation], transforms: [Clip.ID: ClipTransform],
                          clipLabels: [Clip.ID: ClipLabel], lyrics: FilmLyrics? = nil, title: String = "")
         case exportProgress(Double)
@@ -107,6 +109,11 @@ public struct ExportFeature {
                 state.quotaUnlocked = exportQuotaClient.isUnlocked()
                 return .none
 
+            case let .aspectSelected(aspect):
+                guard state.phase == .idle else { return .none }
+                state.aspect = aspect
+                return .none
+
             case let .startExport(clips, rotations, transforms, clipLabels, lyrics, title):
                 guard state.phase == .idle, !clips.isEmpty else { return .none }
                 let id = uuid()
@@ -127,11 +134,13 @@ public struct ExportFeature {
                 state.phase = .exporting
                 analyticsTracker.log(.exportStarted(clipCount: clips.count))
                 let resolution = state.resolution
+                let aspect = state.aspect
                 return .run { send in
                     // 예약은 합성 작업과 수명이 같다. 사진 앱 저장과 보관 재시도는 횟수에 영향을 주지 않는다.
                     var failure: String?
                     for await event in composer.export(clips: clips, rotations: rotations, transforms: transforms,
-                                                       clipLabels: clipLabels, lyrics: lyrics, resolution: resolution) {
+                                                       clipLabels: clipLabels, lyrics: lyrics, resolution: resolution,
+                                                       aspect: aspect) {
                         guard !Task.isCancelled else { break }
                         switch event {
                         case let .progress(p):

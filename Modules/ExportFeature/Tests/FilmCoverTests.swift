@@ -4,13 +4,7 @@ import UIKit
 import Testing
 import Models
 
-/// `FilmCover` — 필름 표지는 "재료(첫 클립 원본)"가 아니라 **"결과물(합성 mp4)"의 첫 프레임**이어야 한다.
-///
-/// 표지가 원본 클립 썸네일(원본 비율: 16:9·4:3 등)이면 홈/상세의 9:16 포스터 박스가
-/// scaledToFill 로 좌우를 크게 잘라낸다(16:9 원본이면 가로의 ~32%만 보임).
-/// 결과물 프레임은 항상 1080×1920(9:16)이라 박스와 비율이 일치해 잘림이 없다.
-///
-/// Models 에는 전용 테스트 타겟이 없어(8개 스위트 체제) 소비자인 ExportFeatureTests 에 둔다.
+/// 합성한 MP4의 첫 프레임으로 스토리와 피드 영상의 보관함 표지 비율을 검증한다.
 struct FilmCoverTests {
 
     /// 추출된 커버는 영상(=합성 결과물)과 같은 비율이어야 한다. 9:16 영상 → 9:16 JPEG.
@@ -24,6 +18,15 @@ struct FilmCoverTests {
         let image = try #require(UIImage(data: jpeg))
         let aspect = image.size.width / image.size.height
         #expect(abs(aspect - 9.0 / 16.0) < 0.01, "커버 비율 \(aspect) ≠ 9:16")
+    }
+
+    @Test func honorsFeedPosterAndKeepsLegacyFallbackForMissingThumbnails() async throws {
+        let url = try await makeSolidVideo(width: 720, height: 900, seconds: 0.2, fps: 30)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let poster = await FilmCover.firstFrameJPEG(fromMovieAt: url)
+        #expect(FilmCover.aspect(for: poster) == .feed)
+        #expect(FilmCover.aspect(for: nil) == .story)
+        #expect(FilmCover.aspect(for: Data([0])) == .story)
     }
 
     /// 존재하지 않는 파일이면 nil (크래시·placeholder 없이 폴백 판단은 호출처가 한다).

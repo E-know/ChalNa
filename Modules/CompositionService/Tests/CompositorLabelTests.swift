@@ -191,7 +191,8 @@ struct CompositorLabelTests {
         }
     }
 
-    @Test func lyricsFollowFilmTimeAcrossTrimmedClips() async throws {
+    @Test(.serialized, arguments: FilmOutputAspect.allCases)
+    func lyricsFollowFilmTimeAcrossTrimmedClips(aspect: FilmOutputAspect) async throws {
         let srcURL = try await makeSolidGrayVideo(width: 640, height: 360, seconds: 1.5, fps: 30)
         defer { try? FileManager.default.removeItem(at: srcURL) }
         func clip(start: TimeInterval) -> Clip {
@@ -210,15 +211,20 @@ struct CompositorLabelTests {
         ))
         let lyrics = try #require(FilmLyrics(track: track, startSeconds: 10))
         let first = clip(start: 0.4)
+        let label = aspect == .feed
+            ? ClipLabel(text: "I", sizeFraction: 0.1, position: CGPoint(x: 0.12, y: 0.5))
+            : ClipLabel(text: "BOX")
         let url = try await export(clips: [first, clip(start: 0.2)],
-                                   clipLabels: [first.id: ClipLabel(text: "BOX")], lyrics: lyrics)
+                                   clipLabels: [first.id: label], lyrics: lyrics, aspect: aspect)
         defer { try? FileManager.default.removeItem(at: url) }
 
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         generator.requestedTimeToleranceBefore = .zero
         generator.requestedTimeToleranceAfter = .zero
         let size = FilmOutputResolution.fullHD.renderSize
-        let region = try #require(LyricsStamp(text: "LLLLLLLL", renderSize: size)).frame
+        let scale: CGFloat = aspect == .feed ? 1350.0 / 1920 : 1
+        let fit = CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: size.width * (1 - scale) / 2, ty: 0)
+        let region = try #require(LyricsStamp(text: "LLLLLLLL", renderSize: size)).frame.applying(fit)
         var counts: [Int] = []
         for second in [0.1, 0.3, 0.8, 1.1, 1.3, 1.5, 1.8] {
             let frame = try await generator.image(at: CMTime(seconds: second, preferredTimescale: 600)).image
@@ -228,9 +234,15 @@ struct CompositorLabelTests {
                 // L의 가로획이 아래에 있어야 글자가 상하 반전되지 않은 것이다.
                 let (top, bottom) = region.divided(atDistance: region.height / 2, from: .minYEdge)
                 #expect(sample.countNearWhite(in: bottom, threshold: 210) > sample.countNearWhite(in: top, threshold: 210))
-                let date = LabelText.stampRect(renderSize: size, capturedAt: first.capturedAt)
+                let date = LabelText.stampRect(renderSize: size, capturedAt: first.capturedAt).applying(fit)
                 #expect(sample.countNearWhite(in: date, threshold: 190) > 100)
-                #expect(sample.countNearWhite(in: CGRect(x: 440, y: 860, width: 200, height: 200), threshold: 210) > 200)
+                let box = CGRect(x: label.position.x * size.width - 100, y: 860, width: 200, height: 200)
+                #expect(sample.countNearWhite(in: box.applying(fit), threshold: 210) > 200)
+                if aspect == .feed {
+                    // 왼쪽 여백의 확대된 장면에 흰 박스가 번져 보이면 안 된다.
+                    let side = CGRect(x: 12, y: 550, width: 130, height: 250)
+                    #expect(sample.countNearWhite(in: side, threshold: 165) < 10)
+                }
             }
         }
         #expect(counts[0] < 10) // 첫 줄 전
@@ -247,12 +259,13 @@ struct CompositorLabelTests {
     private func export(
         clips: [Clip],
         clipLabels: [Clip.ID: ClipLabel],
-        lyrics: FilmLyrics? = nil
+        lyrics: FilmLyrics? = nil,
+        aspect: FilmOutputAspect = .story
     ) async throws -> URL {
         let service = AVFoundationCompositionService()
         var outURL: URL?
         for await event in service.export(clips: clips, rotations: [:], transforms: [:], clipLabels: clipLabels,
-                                          lyrics: lyrics, resolution: .fullHD) {
+                                          lyrics: lyrics, resolution: .fullHD, aspect: aspect) {
             switch event {
             case .completed(let url): outURL = url
             case .failed(let msg):

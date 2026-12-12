@@ -92,6 +92,53 @@ final class HomeLibraryCoverUITests: XCTestCase {
         XCTAssertTrue(entry.waitForExistence(timeout: 5))
     }
 
+    func testFeedFilmKeepsTheChosenRatioInTheLibraryAndSupportsStillPhotos() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["CHALNA_APP_MODE"] = "devMock"
+        app.launchEnvironment["CHALNA_UI_TEST_ISOLATE_EXPORT_QUOTA"] = "1"
+        app.launchArguments += ["-AppleLanguages", "(ko)", "-filmStorageMode", "appAndPhotos",
+                                "-filmOutputResolution", "hd"]
+        app.launch()
+        #if targetEnvironment(simulator)
+        let canInspect = PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized
+        let previous = canInspect ? videoAssetIDs() : []
+        #endif
+
+        let home = createFilm(in: app, title: "피드용 영상", keepAppCopy: true, feed: true)
+        let play = app.buttons["완성된 영상 재생"].firstMatch
+        XCTAssertTrue(play.waitForExistence(timeout: 10))
+        XCTAssertEqual(play.frame.width / play.frame.height, 0.8, accuracy: 0.015)
+        #if targetEnvironment(simulator)
+        if canInspect {
+            let added = videoAssetIDs().subtracting(previous)
+            XCTAssertEqual(added.count, 1)
+            let asset = try XCTUnwrap(PHAsset.fetchAssets(withLocalIdentifiers: Array(added), options: nil).firstObject)
+            XCTAssertEqual(asset.pixelWidth, 720)
+            XCTAssertEqual(asset.pixelHeight, 900)
+        }
+        #endif
+        home.tap()
+        let latest = app.buttons["home.latestFilm"].firstMatch
+        XCTAssertTrue(latest.waitForExistence(timeout: 8))
+        latest.tap()
+        XCTAssertTrue(play.waitForExistence(timeout: 10))
+        XCTAssertEqual(play.frame.width / play.frame.height, 0.8, accuracy: 0.015)
+        play.tap()
+        let close = app.buttons["닫기"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 6))
+        close.tap()
+        let entry = app.buttons["filmStill.open"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        if !entry.isHittable { app.swipeUp() }
+        entry.tap()
+        let share = app.buttons["filmStill.share"].firstMatch
+        XCTAssertTrue(share.wait(for: \.isEnabled, toEqual: true, timeout: 15))
+        app.buttons["filmStill.strip"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["filmStill.cell.1"].waitForExistence(timeout: 8))
+        XCTAssertTrue(share.wait(for: \.isEnabled, toEqual: true, timeout: 12))
+        app.buttons["filmStill.close"].firstMatch.tap()
+    }
+
     func testBookmarkReopensWithoutApplyingAndNeverRestoresAPrivateTitle() {
         let app = XCUIApplication()
         app.launchEnvironment["CHALNA_APP_MODE"] = "devMock"
@@ -501,7 +548,8 @@ final class HomeLibraryCoverUITests: XCTestCase {
     }
     #endif
 
-    private func createFilm(in app: XCUIApplication, title filmTitle: String, keepAppCopy: Bool = false) -> XCUIElement {
+    private func createFilm(in app: XCUIApplication, title filmTitle: String,
+                            keepAppCopy: Bool = false, feed: Bool = false) -> XCUIElement {
         // 홈 → 새 Vlog
         let newVlog = app.buttons["home.newFilm"].firstMatch
         XCTAssertTrue(newVlog.waitForExistence(timeout: 10), "홈의 새 Vlog 버튼")
@@ -530,6 +578,16 @@ final class HomeLibraryCoverUITests: XCTestCase {
         save.tap()
         let startExport = app.buttons["필름 만들기"].firstMatch
         XCTAssertTrue(startExport.waitForExistence(timeout: 8))
+        if feed {
+            let story = app.buttons["export.aspect.story"].firstMatch
+            let feedButton = app.buttons["export.aspect.feed"].firstMatch
+            XCTAssertTrue(story.waitForExistence(timeout: 6))
+            XCTAssertTrue(story.isSelected)
+            XCTAssertTrue(app.staticTexts["720 × 1280 · 30fps"].exists)
+            feedButton.tap()
+            XCTAssertTrue(feedButton.isSelected)
+            XCTAssertTrue(app.staticTexts["720 × 900 · 30fps"].waitForExistence(timeout: 6))
+        }
         startExport.tap()
 
         // 사진 앱에 저장하고 홈에 필름 기록을 추가할 때까지 기다린다.

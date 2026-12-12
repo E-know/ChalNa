@@ -14,6 +14,7 @@ final class ChalNaCompositionInstruction: NSObject, AVVideoCompositionInstructio
     let passthroughTrackID: CMPersistentTrackID = kCMPersistentTrackID_Invalid  // 통과(원본 그대로) 안 함 → 항상 합성.
 
     let trackID: CMPersistentTrackID    // 어느 트랙의 프레임을 읽을지.
+    let canvasSize: CGSize              // 구도·라벨·가사의 원래 9:16 편집 좌표계.
     let foreground: CGAffineTransform   // natural→render, y-down (Self.transform 결과)
     /// 이 클립 구간에 전경 위로 올릴 정적 라벨 오버레이(정상 방향 = top-left, visual-top=row0).
     ///
@@ -26,10 +27,11 @@ final class ChalNaCompositionInstruction: NSObject, AVVideoCompositionInstructio
     let overlayOrigin: CGPoint
     let lyrics: FilmLyrics?
 
-    init(timeRange: CMTimeRange, trackID: CMPersistentTrackID, foreground: CGAffineTransform,
+    init(timeRange: CMTimeRange, trackID: CMPersistentTrackID, canvasSize: CGSize, foreground: CGAffineTransform,
          overlayImage: CGImage? = nil, overlayOrigin: CGPoint = .zero, lyrics: FilmLyrics? = nil) {
         self.timeRange = timeRange
         self.trackID = trackID
+        self.canvasSize = canvasSize
         self.requiredSourceTrackIDs = [NSNumber(value: trackID)]
         self.foreground = foreground
         self.overlayImage = overlayImage
@@ -48,7 +50,7 @@ final class ChalNaVideoCompositor: NSObject, AVVideoCompositing, @unchecked Send
     let requiredPixelBufferAttributesForRenderContext: [String: any Sendable] =
         [kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA)]
 
-    private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
+    private let ciContext = CIContext(options: [.useSoftwareRenderer: false, .cacheIntermediates: false])
     // 클립이 바뀌어도 같은 소절이면 재사용한다. 캐시는 가장 최근 한 장만 유지한다.
     private let lastLyric = OSAllocatedUnfairLock<(text: String, size: CGSize, image: CIImage)?>(initialState: nil)
 
@@ -72,7 +74,7 @@ final class ChalNaVideoCompositor: NSObject, AVVideoCompositing, @unchecked Send
             request.finish(with: NSError(domain: "ChalNaVideoCompositor", code: -1))
             return
         }
-        let render = request.renderContext.size
+        let render = instruction.canvasSize
         let renderRect = CGRect(origin: .zero, size: render)
         let src = CIImage(cvPixelBuffer: srcBuffer)
 
@@ -102,7 +104,8 @@ final class ChalNaVideoCompositor: NSObject, AVVideoCompositing, @unchecked Send
         //    (`CompositorRenderTests.testCompositor_ScaleBelowFill_LeavesBlackMargin` 가 픽셀로 잠근다.)
         let base = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 1)).cropped(to: renderRect)
         let foreground = placeYDown(src, instruction.foreground).cropped(to: renderRect)
-        var output = foreground.composited(over: base).cropped(to: renderRect)
+        let scene = foreground.composited(over: base).cropped(to: renderRect)
+        var output = scene
 
         // ② 라벨 오버레이: 미리 렌더한 "정상 방향(top-left, visual-top=row0)" 정적 이미지.
         // 전경은 `placeYDown` 의 두 flip 으로 "소스 visual-top → 출력 visual-top" 이 되도록 맞춰져 있다.
@@ -126,7 +129,37 @@ final class ChalNaVideoCompositor: NSObject, AVVideoCompositing, @unchecked Send
             output = lyric.composited(over: output).cropped(to: renderRect)
         }
 
+        // ④ 스토리는 그대로 출력하고 피드에서는 모든 글자가 담긴 화면 전체를 축소한다.
+        let outputSize = request.renderContext.size
+        if outputSize != render {
+            output = Self.feedFrame(film: output, scene: scene, size: outputSize)
+        }
         ciContext.render(output, to: dest)
         request.finish(withComposedVideoFrame: dest)
+    }
+
+    private static func feedFrame(film: CIImage, scene: CIImage, size: CGSize) -> CIImage {
+        let target = CGRect(origin: .zero, size: size)
+        let scale = size.height / film.extent.height
+        let fit = CGAffineTransform(a: scale, b: 0, c: 0, d: scale,
+                                    tx: target.midX - film.extent.midX * scale, ty: 0)
+        // 폭이 소수 픽셀이어도 양쪽 경계에 반투명 선이 생기지 않게 끝 픽셀을 연장한다.
+        let bounds = film.extent.applying(fit).integral.intersection(target)
+        let center = film.clampedToExtent()
+            .transformed(by: fit, highQualityDownsample: true)
+            .cropped(to: bounds)
+
+        // 글자가 없는 장면만 사용한다. 블러는 270×480 기준으로 계산해 4K에서도
+        // 같은 비율로 흐려지게 하고, 중간 비트맵 없이 최종 픽셀 버퍼에 함께 렌더한다.
+        let shrink = 270 / scene.extent.width
+        let expand = size.width / 270
+        let fill = CGAffineTransform(a: expand, b: 0, c: 0, d: expand,
+                                     tx: 0, ty: target.midY - scene.extent.midY * shrink * expand)
+        let background = scene.clampedToExtent()
+            .transformed(by: CGAffineTransform(scaleX: shrink, y: shrink), highQualityDownsample: true)
+            .applyingGaussianBlur(sigma: 10)
+            .transformed(by: fill)
+            .cropped(to: target)
+        return center.composited(over: background).cropped(to: target)
     }
 }

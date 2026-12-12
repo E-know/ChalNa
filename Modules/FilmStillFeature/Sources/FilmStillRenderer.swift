@@ -2,6 +2,7 @@ import AVFoundation
 import CoreImage
 import Foundation
 import ImageIO
+import Models
 import UIKit
 
 public enum FilmStillFormat: String, CaseIterable, Sendable {
@@ -14,7 +15,7 @@ public enum FilmStillFormat: String, CaseIterable, Sendable {
 /// 날짜와 자막까지 합성된 영상에서 한 장을 꺼낸다. 원본 클립이나 편집 세션은 필요 없다.
 public actor FilmStillRenderer {
     private let asset: AVURLAsset
-    private var videoRange: CMTimeRange?
+    private var video: StillVideo?
     private var rawFrames: [Double: CGImage] = [:]
     private let context = CIContext(options: [.cacheIntermediates: false])
     private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
@@ -24,7 +25,7 @@ public actor FilmStillRenderer {
     }
 
     public func duration() async throws -> Double {
-        try await playableRange().duration.seconds
+        try await playableVideo().range.duration.seconds
     }
 
     public func jpeg(at seconds: Double, format: FilmStillFormat) async throws -> Data {
@@ -120,10 +121,10 @@ public actor FilmStillRenderer {
         var selected = rawFrames.filter { requested.contains($0.key) }
         rawFrames = selected
         guard selected.count < requested.count else { return selected }
-        let range = try await playableRange()
-        let decoder = FrameDecoder(asset: asset, maximumSize: CGSize(width: 1080, height: 1920))
+        let video = try await playableVideo()
+        let decoder = FrameDecoder(asset: asset, video: video, maximumSize: CGSize(width: 1080, height: 1920))
         for time in seconds where selected[time] == nil {
-            let image = try await decoder.image(at: time, in: range)
+            let image = try await decoder.image(at: time)
             try Task.checkCancellation()
             selected[time] = image
             rawFrames = selected
@@ -139,9 +140,9 @@ public actor FilmStillRenderer {
             frame = cached
         } else {
             // 최종 사진과 견본을 동시에 요청해도 견본이 세 컷의 캐시를 밀어내지 않는다.
-            let range = try await playableRange()
-            let decoder = FrameDecoder(asset: asset, maximumSize: CGSize(width: 320, height: 570))
-            frame = try await decoder.image(at: seconds, in: range)
+            let video = try await playableVideo()
+            let decoder = FrameDecoder(asset: asset, video: video, maximumSize: CGSize(width: 320, height: 570))
+            frame = try await decoder.image(at: seconds)
         }
         let target = CGRect(x: 0, y: 0, width: 160, height: 110)
         let source = CIImage(cgImage: frame)
@@ -166,12 +167,12 @@ public actor FilmStillRenderer {
     public func thumbnails(count: Int) async throws -> [Data] {
         try Task.checkCancellation()
         guard count > 0 else { return [] }
-        let range = try await playableRange()
-        let decoder = FrameDecoder(asset: asset, maximumSize: CGSize(width: 144, height: 256))
+        let video = try await playableVideo()
+        let decoder = FrameDecoder(asset: asset, video: video, maximumSize: CGSize(width: 144, height: 256))
         var images: [Data] = []
         for index in 0..<count {
-            let seconds = range.duration.seconds * (Double(index) + 0.5) / Double(count)
-            let frame = try await decoder.image(at: seconds, in: range)
+            let seconds = video.range.duration.seconds * (Double(index) + 0.5) / Double(count)
+            let frame = try await decoder.image(at: seconds)
             // 타임라인에는 작은 JPEG만 남긴다. 디코딩한 프레임을 배열에 모으지 않는다.
             images.append(try autoreleasepool { try encode(CIImage(cgImage: frame), quality: 0.75) })
         }
@@ -179,9 +180,9 @@ public actor FilmStillRenderer {
         return images
     }
 
-    private func playableRange() async throws -> CMTimeRange {
+    private func playableVideo() async throws -> StillVideo {
         try Task.checkCancellation()
-        if let videoRange { return videoRange }
+        if let video { return video }
         guard asset.url.isFileURL, try await asset.load(.isPlayable),
               let track = try await asset.loadTracks(withMediaType: .video).first
         else { throw CocoaError(.fileReadCorruptFile) }
@@ -191,8 +192,20 @@ public actor FilmStillRenderer {
         guard range.start.isNumeric, range.duration.isNumeric, range.duration > .zero else {
             throw CocoaError(.fileReadCorruptFile)
         }
-        videoRange = range
-        return range
+        // 찰나의 피드 출력과 일치할 때만 여백을 제거한다. 방향이나 크기가 다른 원본은 보존한다.
+        let hasFeedMargins: Bool
+        if let size = try? await track.load(.naturalSize),
+           FilmOutputResolution.allCases.contains(where: { $0.outputSize(for: .feed) == size }),
+           let transform = try? await track.load(.preferredTransform), transform.isIdentity,
+           let fps = try? await track.load(.nominalFrameRate), abs(fps - 30) < 0.01 {
+            hasFeedMargins = true
+        } else {
+            hasFeedMargins = false
+        }
+        try Task.checkCancellation()
+        let result = StillVideo(range: range, hasFeedMargins: hasFeedMargins)
+        video = result
+        return result
     }
 
     private func compose(_ source: CIImage, canvas: CGRect) -> CIImage {
@@ -224,21 +237,32 @@ public actor FilmStillRenderer {
     }
 }
 
+private struct StillVideo: Sendable {
+    let range: CMTimeRange
+    let hasFeedMargins: Bool
+}
+
 /// 요청마다 독립적인 생성기를 쓴다. 설정은 초기화 후 바꾸지 않고, 순차 추출 도중
 /// 다른 스레드에서 실행할 수 있는 유일한 작업은 해당 요청의 취소다.
 private struct FrameDecoder: @unchecked Sendable {
     private let generator: AVAssetImageGenerator
+    private let video: StillVideo
 
-    init(asset: AVAsset, maximumSize: CGSize) {
+    init(asset: AVAsset, video: StillVideo, maximumSize: CGSize) {
+        self.video = video
         generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = maximumSize
+        // 1920 높이의 4:5 영상에서는 1536 너비로 읽어야 중앙의 1080 픽셀을 온전히 얻는다.
+        generator.maximumSize = video.hasFeedMargins
+            ? CGSize(width: (maximumSize.height * 4 / 5).rounded(.up), height: maximumSize.height)
+            : maximumSize
         generator.requestedTimeToleranceBefore = .zero
         generator.requestedTimeToleranceAfter = .zero
     }
 
-    func image(at seconds: Double, in range: CMTimeRange) async throws -> CGImage {
+    func image(at seconds: Double) async throws -> CGImage {
         // 영상 구간의 끝은 포함되지 않는다. 끝점에서는 마지막 프레임 안쪽을 요청한다.
+        let range = video.range
         let scale = max(60_000, range.duration.timescale)
         let last = max(.zero, range.duration - CMTime(value: 1, timescale: scale))
         let offset = CMTime(seconds: min(max(seconds, 0), range.duration.seconds), preferredTimescale: scale)
@@ -248,7 +272,16 @@ private struct FrameDecoder: @unchecked Sendable {
             do {
                 let result = try await generator.image(at: time)
                 try Task.checkCancellation()
-                return result.image
+                guard video.hasFeedMargins else { return result.image }
+                // 디코딩된 실제 높이를 기준으로 양쪽 경계를 안쪽 정수 픽셀로 맞춘다.
+                // 단일 사진, 세 컷, 견본, 탐색 막대 모두 이 원본을 공유한다.
+                let image = result.image
+                let inset = (image.width - image.height * 9 / 16 + 1) / 2
+                let width = image.width - 2 * inset
+                guard inset > 0, width > 0,
+                      let center = image.cropping(to: CGRect(x: inset, y: 0, width: width, height: image.height))
+                else { throw CocoaError(.fileReadCorruptFile) }
+                return center
             } catch {
                 try Task.checkCancellation()
                 throw error

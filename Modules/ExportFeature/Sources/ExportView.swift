@@ -11,6 +11,8 @@ public struct ExportView: View {
     @Environment(EditSession.self) private var session
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
+    @Dependency(\.filmComposer) private var composer
+    @State private var posterFrame: (request: PosterRequest, image: UIImage)?
     @State private var showsStillEditor = false
     @State private var returningFromSettings = false
     @Bindable var store: StoreOf<ExportFeature>
@@ -28,7 +30,7 @@ public struct ExportView: View {
                 case .idle, .done:
                     if split {
                         HStack(spacing: 28) {
-                            poster(width: min(size.width * 0.42, max(1, size.height - 82) * 9 / 16))
+                            poster(width: min(size.width * 0.42, max(1, size.height - 82) * store.aspect.ratio))
                                 .frame(maxWidth: .infinity)
                             ScrollView {
                                 VStack(alignment: .leading, spacing: 18) {
@@ -50,8 +52,8 @@ public struct ExportView: View {
                             VStack(alignment: .leading, spacing: 22) {
                                 if store.phase == .done { completionLabel }
                                 HStack(spacing: 16) {
-                                    poster(width: min(max(1, size.width - 48) * (store.phase == .done ? 0.56 : 0.36),
-                                                      max(90, size.height * (store.phase == .done ? 0.44 : 0.28)) * 9 / 16))
+                                    poster(width: min(max(1, size.width - 48) * (store.phase == .done ? 0.56 : (store.aspect == .feed ? 0.46 : 0.36)),
+                                                      max(90, size.height * (store.phase == .done ? 0.44 : 0.28)) * store.aspect.ratio))
                                     titleBlock
                                 }
                                 Divider()
@@ -95,6 +97,7 @@ public struct ExportView: View {
         } message: {
             Text("이 화면을 닫으면 완성한 영상이 사라져요.")
         }
+        .task(id: posterRequest) { await loadPoster(posterRequest) }
         .onAppear { if store.phase == .idle { store.send(.confirmationAppeared) } }
         .onChange(of: store.phase, initial: true) { _, phase in
             UIApplication.shared.isIdleTimerDisabled = phase == .exporting
@@ -150,37 +153,56 @@ public struct ExportView: View {
         }
     }
 
+    private enum PosterRequest: Equatable {
+        case preview(FilmOutputAspect)
+        case movie(URL)
+    }
+
+    private var posterRequest: PosterRequest? {
+        if store.phase == .idle { return .preview(store.aspect) }
+        if store.phase == .done, store.cover == nil, !store.isSaving, let url = store.exportedURL {
+            return .movie(url)
+        }
+        return nil
+    }
+
+    // 첫 프레임만 요청한다. 내보내기를 시작하거나 비율을 다시 바꾼 뒤의 늦은 응답은 버린다.
+    private func loadPoster(_ request: PosterRequest?) async {
+        guard let request else {
+            posterFrame = nil
+            return
+        }
+        let data: Data?
+        switch request {
+        case let .preview(aspect):
+            guard let clip = session.clips.first else { return }
+            data = await composer.firstFrame(clip: clip, rotations: session.rotations, transforms: session.transforms,
+                                             clipLabels: session.labels, lyrics: session.lyrics, aspect: aspect)
+        case let .movie(url):
+            // 사진 저장을 거절한 경우에도 완성된 파일로 보여 준다.
+            data = await FilmCover.firstFrameJPEG(fromMovieAt: url)
+        }
+        guard !Task.isCancelled, request == posterRequest, let data, let image = UIImage(data: data) else { return }
+        posterFrame = (request, image)
+    }
+
     @ViewBuilder
     private func poster(width: CGFloat) -> some View {
-        let h = width * 16 / 9
+        let h = width / store.aspect.ratio
         let cover = Group {
             if let data = store.cover, let image = UIImage(data: data) {
-                Image(uiImage: image).resizable().scaledToFill()
+                Image(uiImage: image).resizable().scaledToFit()
+            } else if let posterFrame, posterFrame.request == posterRequest {
+                Image(uiImage: posterFrame.image).resizable().scaledToFit()
             } else if let clip = session.clips.first {
-                let size = CGSize(width: width, height: h)
-                let rotation = session.rotation(for: clip.id)
-                let rect = ClipFraming.resolvedRect(display: clip.displaySize ?? size, rotation: rotation,
-                                                    render: size, transform: session.transform(for: clip.id))
-                ZStack(alignment: .bottomTrailing) {
-                    ChalNaColor.canvas
-                    clip.thumbnailView()
-                        .frame(width: rotation.swapsAxes ? rect.height : rect.width,
-                               height: rotation.swapsAxes ? rect.width : rect.height)
-                        .rotationEffect(.degrees(rotation.degrees))
-                        .position(x: rect.midX, y: rect.midY)
-                    VStack(alignment: .trailing, spacing: width * LabelLayout.stackGapFraction) {
-                        Text(verbatim: LabelText.timeString(clip.capturedAt))
-                            .font(LabelText.font(px: width * LabelLayout.timeFontFraction))
-                        Text(verbatim: LabelText.dateString(clip.capturedAt))
-                            .font(LabelText.font(px: width * LabelLayout.dateFontFraction))
+                let size = CGSize(width: h * FilmOutputAspect.story.ratio, height: h)
+                ZStack {
+                    if store.aspect == .feed {
+                        thumbnail(clip, size: size, showLabels: false)
+                            .scaleEffect(width / size.width * 1.1)
+                            .blur(radius: width * 0.04, opaque: true)
                     }
-                    .foregroundStyle(ChalNaColor.onMedia.opacity(LabelLayout.opacity))
-                    .padding(.trailing, width * LabelLayout.paddingFraction)
-                    .padding(.bottom, h * LabelLayout.paddingFraction)
-                    let label = session.label(for: clip.id)
-                    if label.isVisible {
-                        caption(label, size: size)
-                    }
+                    thumbnail(clip, size: size, showLabels: true)
                 }
             } else { ChalNaColor.surface }
         }
@@ -193,6 +215,35 @@ public struct ExportView: View {
                 .accessibilityLabel("완성된 영상 재생")
                 .disabled(store.isSaving)
         } else { cover.accessibilityHidden(true) }
+    }
+
+    private func thumbnail(_ clip: Clip, size: CGSize, showLabels: Bool) -> some View {
+        let rotation = session.rotation(for: clip.id)
+        let rect = ClipFraming.resolvedRect(display: clip.displaySize ?? size, rotation: rotation,
+                                            render: size, transform: session.transform(for: clip.id))
+        return ZStack(alignment: .bottomTrailing) {
+            ChalNaColor.canvas
+            clip.thumbnailView()
+                .frame(width: rotation.swapsAxes ? rect.height : rect.width,
+                       height: rotation.swapsAxes ? rect.width : rect.height)
+                .rotationEffect(.degrees(rotation.degrees))
+                .position(x: rect.midX, y: rect.midY)
+            if showLabels {
+                VStack(alignment: .trailing, spacing: size.width * LabelLayout.stackGapFraction) {
+                    Text(verbatim: LabelText.timeString(clip.capturedAt))
+                        .font(LabelText.font(px: size.width * LabelLayout.timeFontFraction))
+                    Text(verbatim: LabelText.dateString(clip.capturedAt))
+                        .font(LabelText.font(px: size.width * LabelLayout.dateFontFraction))
+                }
+                .foregroundStyle(ChalNaColor.onMedia.opacity(LabelLayout.opacity))
+                .padding(.trailing, size.width * LabelLayout.paddingFraction)
+                .padding(.bottom, size.height * LabelLayout.paddingFraction)
+                let label = session.label(for: clip.id)
+                if label.isVisible { caption(label, size: size) }
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .clipped()
     }
 
     private func caption(_ label: ClipLabel, size: CGSize) -> some View {
@@ -223,9 +274,18 @@ public struct ExportView: View {
         if store.phase == .idle {
             VStack(alignment: .leading, spacing: 8) {
                 Text("출력 형식").font(ChalNaTypography.label).foregroundStyle(ChalNaColor.textSecondary)
-                Text(verbatim: "\(store.resolution.width) × \(store.resolution.height) · 30fps")
+                FilmAspectSelector(selection: store.aspect, idPrefix: "export.aspect") {
+                    store.send(.aspectSelected($0))
+                }
+                let output = store.resolution.outputSize(for: store.aspect)
+                Text(verbatim: "\(Int(output.width)) × \(Int(output.height)) · 30fps")
                     .font(ChalNaTypography.headline)
                     .accessibilityIdentifier("export.outputFormat")
+                if store.aspect == .feed {
+                    Text("장면을 자르지 않고 양옆을 흐리게 채워요.")
+                        .font(ChalNaTypography.label)
+                        .foregroundStyle(ChalNaColor.textSecondary)
+                }
             }
             VStack(alignment: .leading, spacing: 8) {
                 Text("생성 횟수").font(ChalNaTypography.label)

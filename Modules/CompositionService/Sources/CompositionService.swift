@@ -4,6 +4,8 @@ import AVFoundation
 import CoreGraphics
 import QuartzCore
 import CoreImage
+import ImageIO
+import UniformTypeIdentifiers
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -54,7 +56,25 @@ public extension CompositionServicing {
 public actor AVFoundationCompositionService: CompositionServicing {
     public init() {}
 
-    /// 외부에서 부르는 유일한 진입점. actor 메서드인데 `nonisolated` — actor 잠금을
+    /// 첫 클립의 트림 시작점에 본편과 같은 구도·문자·가사를 적용한다. 영상 파일은 만들지 않는다.
+    public func firstFrame(
+        clip: Clip,
+        rotations: [Clip.ID: ClipRotation],
+        transforms: [Clip.ID: ClipTransform],
+        clipLabels: [Clip.ID: ClipLabel],
+        lyrics: FilmLyrics?,
+        aspect: FilmOutputAspect
+    ) async -> Data? {
+        let resolution = FilmOutputResolution.hd
+        guard let built = try? await buildComposition(clips: [clip], rotations: rotations, transforms: transforms,
+                                                     clipLabels: clipLabels, lyrics: lyrics,
+                                                     renderSize: resolution.renderSize,
+                                                     outputSize: resolution.outputSize(for: aspect)),
+              !Task.isCancelled else { return nil }
+        return await FirstFrameDecoder(built).jpeg()
+    }
+
+    /// actor 메서드인데 `nonisolated` — actor 잠금을
     /// 기다리지 않고 즉시 실행된다. "이벤트가 흘러나올 통로(AsyncStream)"만 곧바로 만들어
     /// 돌려주고, 실제 무거운 작업은 그 안쪽 Task에서 비동기로 시작한다.
     public nonisolated func export(
@@ -63,14 +83,15 @@ public actor AVFoundationCompositionService: CompositionServicing {
         transforms: [Clip.ID: ClipTransform],   // 클립별 확대·이동(없으면 .fill = 센터 크롭)
         clipLabels: [Clip.ID: ClipLabel],       // 클립별 사용자 자막
         lyrics: FilmLyrics? = nil,
-        resolution: FilmOutputResolution
+        resolution: FilmOutputResolution,
+        aspect: FilmOutputAspect = .story
     ) -> AsyncStream<ExportEvent> {             // 반환값 = 이벤트가 흘러나오는 통로
         AsyncStream { continuation in
             // continuation = 이 통로에 이벤트를 밀어 넣는 손잡이.
             // 스트림만 보관하는 호출자도 반드시 완료 또는 실패를 받도록 작업이 서비스를 소유한다.
             let task = Task {
                 await self.run(clips: clips, rotations: rotations, transforms: transforms, clipLabels: clipLabels,
-                               lyrics: lyrics, resolution: resolution, continuation: continuation)
+                               lyrics: lyrics, resolution: resolution, aspect: aspect, continuation: continuation)
             }
             // 구독자가 통로를 버리면(화면 이탈 등) 굽기 Task도 취소된다.
             // 안 보이는 영상을 계속 굽느라 배터리·발열을 낭비하지 않기 위함.
@@ -89,12 +110,16 @@ public actor AVFoundationCompositionService: CompositionServicing {
         clipLabels: [Clip.ID: ClipLabel],
         lyrics: FilmLyrics?,
         resolution: FilmOutputResolution,
+        aspect: FilmOutputAspect,
         continuation: AsyncStream<ExportEvent>.Continuation
     ) async {
         do {
             // [1·2·3단계] 트랙 잇기 + 클립별 변환·라벨 instruction 만들기.
+            let outputSize = resolution.outputSize(for: aspect)
             let built = try await buildComposition(clips: clips, rotations: rotations, transforms: transforms,
-                                                   clipLabels: clipLabels, lyrics: lyrics, renderSize: resolution.renderSize)
+                                                   clipLabels: clipLabels, lyrics: lyrics,
+                                                   renderSize: resolution.renderSize, outputSize: outputSize)
+            try Task.checkCancellation()
             let outputURL = Self.makeOutputURL()                // 임시폴더/chalNa-<UUID>.mp4
             var keepsOutput = false
             defer {
@@ -133,9 +158,10 @@ public actor AVFoundationCompositionService: CompositionServicing {
             let output = AVURLAsset(url: outputURL)
             let videoTracks = try await output.loadTracks(withMediaType: .video)
             guard let videoTrack = videoTracks.first,
-                  try await videoTrack.load(.naturalSize) == resolution.renderSize else {
+                  try await videoTrack.load(.naturalSize) == outputSize else {
                 throw ExportError.unexpectedOutputSize
             }
+            try Task.checkCancellation()
             keepsOutput = true
             continuation.yield(.progress(1.0))          // 진짜 끝났을 때만 100%.
             continuation.yield(.completed(outputURL))   // 완성 파일 위치 전달.
@@ -155,6 +181,35 @@ public actor AVFoundationCompositionService: CompositionServicing {
         let videoComposition: AVMutableVideoComposition
     }
 
+    /// 요청별 생성기의 설정은 초기화 시 고정하고, 취소만 다른 스레드에서 허용한다.
+    private struct FirstFrameDecoder: @unchecked Sendable {
+        private let generator: AVAssetImageGenerator
+
+        init(_ built: BuiltComposition) {
+            generator = AVAssetImageGenerator(asset: built.composition)
+            generator.videoComposition = built.videoComposition
+            generator.requestedTimeToleranceBefore = .zero
+            generator.requestedTimeToleranceAfter = .zero
+        }
+
+        func jpeg() async -> Data? {
+            await withTaskCancellationHandler {
+                guard !Task.isCancelled, let frame = try? await generator.image(at: .zero).image,
+                      !Task.isCancelled else { return nil }
+                let data = NSMutableData()
+                guard let destination = CGImageDestinationCreateWithData(
+                    data, UTType.jpeg.identifier as CFString, 1, nil
+                ) else { return nil }
+                let options = [kCGImageDestinationLossyCompressionQuality as String: 0.86] as CFDictionary
+                CGImageDestinationAddImage(destination, frame, options)
+                guard CGImageDestinationFinalize(destination), !Task.isCancelled else { return nil }
+                return data as Data
+            } onCancel: {
+                generator.cancelAllCGImageGeneration()
+            }
+        }
+    }
+
     /// [1·2·3단계] 클립을 한 트랙에 시간순으로 이어 붙이며(1단계), 클립마다 배치 변환
     /// (센터 크롭, 2단계)과 라벨 도장(3단계)을 준비하고, 우리만의 VideoComposition을 조립한다.
     private func buildComposition(
@@ -163,7 +218,8 @@ public actor AVFoundationCompositionService: CompositionServicing {
         transforms: [Clip.ID: ClipTransform],
         clipLabels: [Clip.ID: ClipLabel],
         lyrics: FilmLyrics?,
-        renderSize: CGSize
+        renderSize: CGSize,
+        outputSize: CGSize
     ) async throws -> BuiltComposition {
         guard !clips.isEmpty else { throw ExportError.noVideoClips }
         // [1단계] 빈 필름 릴 + 비디오 트랙 1줄.
@@ -253,10 +309,10 @@ public actor AVFoundationCompositionService: CompositionServicing {
             cursor = CMTimeAdd(cursor, clipDuration)   // 집게를 오른쪽으로 전진.
         }
 
-        // 3) [3·4단계] AVMutableVideoComposition 구성. 전경이 캔버스를 꽉 덮으므로(센터 크롭)
-        //    커스텀 컴포지터(`ChalNaVideoCompositor`)는 전경 배치 + 라벨 합성만 담당한다.
+        // 구도·문자 위치는 9:16 편집 캔버스(renderSize) 기준이다.
+        // 인코더의 출력 크기만 바꾸고 컴포지터에서 한 번에 완성한다.
         let videoComposition = AVMutableVideoComposition()
-        videoComposition.renderSize = renderSize
+        videoComposition.renderSize = outputSize
         videoComposition.frameDuration = frameDuration
         videoComposition.customVideoCompositorClass = ChalNaVideoCompositor.self  // 우리 플레이팅 담당을 끼운다.
         // 같은 "시각 문자열 + 날짜 문자열 + 자막" 조합은 완전히 같은 그림이다. 한 편의 vlog 는
@@ -291,6 +347,7 @@ public actor AVFoundationCompositionService: CompositionServicing {
             return ChalNaCompositionInstruction(
                 timeRange: entry.timeRange,
                 trackID: compVideoTrack.trackID,
+                canvasSize: renderSize,
                 foreground: entry.transform,
                 overlayImage: overlay?.image,
                 overlayOrigin: overlay?.origin ?? .zero,

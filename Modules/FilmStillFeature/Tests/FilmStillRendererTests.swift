@@ -441,6 +441,89 @@ struct FilmStillRendererTests {
         try checkFrame(selected, index: 2)
     }
 
+    @Test(.serialized, arguments: [720, 1080, 2160])
+    func appFeedRestoresTheWholeStoryAndGeneratesOnlyOneSetOfMargins(width: Int) async throws {
+        let url = try await movie(feed: PaddedFeed(width: width))
+        defer { try? FileManager.default.removeItem(at: url) }
+        let renderer = FilmStillRenderer(url: url)
+        let story = try decode(await renderer.jpeg(at: 0, format: .story))
+        #expect(story.width == 1080 && story.height == 1920)
+        // 좌우 원래 영상의 회색 여백과 상하의 추가 여백이 모두 없어야 한다.
+        for x in [20, 540, 1060] {
+            let top = try pixel(story, x: x, y: 30)
+            let middle = try pixel(story, x: x, y: 960)
+            #expect(top.r > 180 && top.g < 60 && top.b < 60)
+            #expect(middle.r < 60 && middle.g < 60 && middle.b > 180)
+        }
+        let bottom = try pixel(story, x: 540, y: 1890)
+        let date = try pixel(story, x: 1050, y: 1890)
+        #expect(bottom.r > 180 && bottom.g > 180 && bottom.b < 60)
+        #expect(min(date.r, date.g, date.b) > 200)
+
+        let feed = try decode(await renderer.jpeg(at: 0, format: .feed))
+        #expect(feed.width == 1080 && feed.height == 1350)
+        for x in [5, 145, 175, 905, 935, 1074] {
+            let side = try pixel(feed, x: x, y: 675)
+            #expect(side.b > 180 && max(side.r, side.g) < 60)
+        }
+        let label = try pixel(feed, x: 900, y: 1320)
+        #expect(min(label.r, label.g, label.b) > 200)
+    }
+
+    @Test func feedUnwrapsBeforeTimelineSwatchesSeriesAndStripComposition() async throws {
+        let url = try await movie(feed: PaddedFeed(width: 1080))
+        defer { try? FileManager.default.removeItem(at: url) }
+        let renderer = FilmStillRenderer(url: url)
+        let cancelled = Task { try await renderer.thumbnails(count: 128) }
+        cancelled.cancel()
+        await #expect(throws: CancellationError.self) { try await cancelled.value }
+        let thumbnails = try await renderer.thumbnails(count: 4)
+        try #require(thumbnails.count == 4)
+        for (index, data) in thumbnails.enumerated() {
+            let image = try decode(data)
+            #expect(image.width <= 144 && image.height <= 256)
+            #expect(abs(Double(image.width) - Double(image.height) * 9 / 16) <= 2)
+            try checkFrame(image, index: index)
+            #expect(try chroma(image, x: 6, y: image.height / 2) > 150)
+        }
+        let swatches = try await renderer.swatches(at: 0)
+        let original = try decode(#require(swatches.first))
+        #expect(try chroma(original, x: 6, y: 55) > 150)
+
+        let strip = FilmStripSelection(frames: [
+            .init(seconds: 0, position: 0), .init(seconds: 0.05), .init(seconds: 1, position: 1),
+        ], paper: .light)
+        let stripImage = try decode(await renderer.stripJPEG(strip, format: .story))
+        let top = try pixel(stripImage, x: 65, y: 65)
+        let center = try pixel(stripImage, x: 1015, y: 960)
+        let date = try pixel(stripImage, x: 1015, y: 1855)
+        #expect(top.r > 180 && max(top.g, top.b) < 60)
+        #expect(center.g > 180 && max(center.r, center.b) < 60)
+        #expect(min(date.r, date.g, date.b) > 200)
+        let photos = try await renderer.seriesJPEGs(strip, format: .story)
+        try #require(photos.count == 3)
+        for (data, expected) in zip(photos, [0, 1, 3]) {
+            let frame = try decode(data)
+            try checkFrame(frame, index: expected)
+            #expect(try chroma(frame, x: 20, y: 960) > 150)
+        }
+        let cached = try await renderer.swatches(at: 0)
+        let cachedOriginal = try decode(#require(cached.first))
+        #expect(try chroma(cachedOriginal, x: 6, y: 55) > 150)
+    }
+
+    @Test func otherPortraitVideosKeepTheirActualEdges() async throws {
+        for source in [PaddedFeed(width: 800), PaddedFeed(width: 720, fps: 24),
+                       PaddedFeed(width: 720, rotated: true)] {
+            let url = try await movie(feed: source)
+            defer { try? FileManager.default.removeItem(at: url) }
+            let renderer = FilmStillRenderer(url: url)
+            let image = try decode(await renderer.jpeg(at: 0, format: .feed))
+            #expect(try chroma(image, x: 45, y: 675) < 22)
+            #expect(try chroma(image, x: 540, y: 675) > 150)
+        }
+    }
+
     @Test func damagedOrMissingMovieNeverProducesAPhoto() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mp4")
         defer { try? FileManager.default.removeItem(at: url) }
@@ -489,18 +572,27 @@ struct FilmStillRendererTests {
         return (rgb[0], rgb[1], rgb[2])
     }
 
+    private struct PaddedFeed {
+        let width: Int
+        var fps: Int32 = 30
+        var rotated = false
+    }
+
     /// 기본 영상은 회전 메타데이터 적용 후 180×320이 된다. 색감 검증용은 1080×1920 원본이다.
-    private func movie(nativePatches: Bool = false) async throws -> URL {
+    private func movie(nativePatches: Bool = false, feed: PaddedFeed? = nil) async throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mp4")
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         defer { if writer.status != .completed { try? FileManager.default.removeItem(at: url) } }
-        let width = nativePatches ? 1080 : 320
-        let height = nativePatches ? 1920 : 180
+        let width = feed?.width ?? (nativePatches ? 1080 : 320)
+        let height = feed.map { $0.width * 5 / 4 } ?? (nativePatches ? 1920 : 180)
+        let fps = feed?.fps ?? 4
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
             AVVideoCompressionPropertiesKey: [AVVideoAllowFrameReorderingKey: false],
         ])
-        if !nativePatches {
+        if feed?.rotated == true {
+            input.transform = CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: CGFloat(width), ty: CGFloat(height))
+        } else if feed == nil && !nativePatches {
             input.transform = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 180, ty: 0)
         }
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
@@ -520,15 +612,37 @@ struct FilmStillRendererTests {
             var buffer: CVPixelBuffer?
             CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer)
             let frame = try #require(buffer)
-            try paint(frame, color: color)
-            let time = CMTime(value: Int64(index), timescale: 4)
+            if feed != nil { try paintFeed(frame, color: color) }
+            else { try paint(frame, color: color) }
+            let time = CMTime(value: Int64(index), timescale: fps)
             try #require(adaptor.append(frame, withPresentationTime: time))
         }
-        writer.endSession(atSourceTime: CMTime(value: 1, timescale: 1))
+        writer.endSession(atSourceTime: CMTime(value: Int64(colors.count), timescale: fps))
         input.markAsFinished()
         await writer.finishWriting()
         try #require(writer.status == .completed)
         return url
+    }
+
+    /// 피드 영상의 회색 여백 안쪽에 9:16 장면을 놓고, 상하와 날짜 위치에 표식을 넣는다.
+    private func paintFeed(_ frame: CVPixelBuffer, color: UInt32) throws {
+        CVPixelBufferLockBaseAddress(frame, [])
+        defer { CVPixelBufferUnlockBaseAddress(frame, []) }
+        let base = try #require(CVPixelBufferGetBaseAddress(frame))
+        let width = CVPixelBufferGetWidth(frame)
+        let height = CVPixelBufferGetHeight(frame)
+        let left = (width - height * 9 / 16) / 2
+        let dateWidth = width / 12
+        for y in 0..<height {
+            let row = base.advanced(by: y * CVPixelBufferGetBytesPerRow(frame)).assumingMemoryBound(to: UInt32.self)
+            let gray = UInt32(72 + 112 * y / height)
+            row.update(repeating: 0xff000000 | (gray * 0x010101), count: width)
+            let ink: UInt32 = y < height / 10 ? 0xffff0000 : (y >= height * 9 / 10 ? 0xffffff00 : color)
+            row.advanced(by: left).update(repeating: ink, count: width - 2 * left)
+            if y >= height * 9 / 10 {
+                row.advanced(by: width - left - dateWidth).update(repeating: 0xffffffff, count: dateWidth)
+            }
+        }
     }
 
     private func paint(_ frame: CVPixelBuffer, color: UInt32) throws {

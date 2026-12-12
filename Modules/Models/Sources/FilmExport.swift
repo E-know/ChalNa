@@ -13,11 +13,27 @@ public protocol FilmComposing: Sendable {
         transforms: [Clip.ID: ClipTransform],
         clipLabels: [Clip.ID: ClipLabel],
         lyrics: FilmLyrics?,
-        resolution: FilmOutputResolution
+        resolution: FilmOutputResolution,
+        aspect: FilmOutputAspect
     ) -> AsyncStream<FilmExportEvent>
+
+    func firstFrame(clip: Clip, rotations: [Clip.ID: ClipRotation],
+                    transforms: [Clip.ID: ClipTransform], clipLabels: [Clip.ID: ClipLabel],
+                    lyrics: FilmLyrics?, aspect: FilmOutputAspect) async -> Data?
 }
 
 public extension FilmComposing {
+    func firstFrame(clip: Clip, rotations: [Clip.ID: ClipRotation],
+                    transforms: [Clip.ID: ClipTransform], clipLabels: [Clip.ID: ClipLabel],
+                    lyrics: FilmLyrics?, aspect: FilmOutputAspect) async -> Data? { nil }
+
+    func export(clips: [Clip], rotations: [Clip.ID: ClipRotation],
+                transforms: [Clip.ID: ClipTransform], clipLabels: [Clip.ID: ClipLabel],
+                lyrics: FilmLyrics?, resolution: FilmOutputResolution) -> AsyncStream<FilmExportEvent> {
+        export(clips: clips, rotations: rotations, transforms: transforms, clipLabels: clipLabels,
+               lyrics: lyrics, resolution: resolution, aspect: .story)
+    }
+
     func export(
         clips: [Clip],
         rotations: [Clip.ID: ClipRotation],
@@ -26,7 +42,7 @@ public extension FilmComposing {
         resolution: FilmOutputResolution = .fullHD
     ) -> AsyncStream<FilmExportEvent> {
         export(clips: clips, rotations: rotations, transforms: transforms, clipLabels: clipLabels,
-               lyrics: nil, resolution: resolution)
+               lyrics: nil, resolution: resolution, aspect: .story)
     }
 }
 

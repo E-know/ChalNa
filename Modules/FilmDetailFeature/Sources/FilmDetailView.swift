@@ -104,10 +104,11 @@ public struct FilmDetailView: View {
         GeometryReader { proxy in
             let split = ChalNaLayout.isSplit(proxy.size)
             let playable = store.isPlayable
+            let ratio = FilmCover.aspect(for: film.thumbnailData).ratio
             ScrollView {
                 if split {
                     HStack(spacing: 30) {
-                        poster(film, width: min(proxy.size.width * 0.42, max(80, proxy.size.height - 24) * 9 / 16), playable: playable)
+                        poster(film, width: min(proxy.size.width * 0.42, max(80, proxy.size.height - 24) * ratio), ratio: ratio, playable: playable)
                             .frame(maxWidth: .infinity)
                         information(film, playable: playable)
                             .frame(width: proxy.size.width * 0.42)
@@ -115,7 +116,7 @@ public struct FilmDetailView: View {
                 } else {
                     let posterHeight = playable ? proxy.size.height - 238 : proxy.size.height * 0.55
                     VStack(alignment: .leading, spacing: 24) {
-                        poster(film, width: min(max(1, proxy.size.width - 48), max(100, posterHeight) * 9 / 16), playable: playable)
+                        poster(film, width: min(max(1, proxy.size.width - 48), max(100, posterHeight) * ratio), ratio: ratio, playable: playable)
                             .frame(maxWidth: .infinity)
                         information(film, playable: playable)
                     }
@@ -127,13 +128,13 @@ public struct FilmDetailView: View {
     }
 
     @ViewBuilder
-    private func poster(_ film: ArchivedFilm, width: CGFloat, playable: Bool) -> some View {
+    private func poster(_ film: ArchivedFilm, width: CGFloat, ratio: CGFloat, playable: Bool) -> some View {
         let cover = ZStack {
             if let data = film.thumbnailData, let image = UIImage(data: data) {
                 Image(uiImage: image).resizable().scaledToFill()
             } else { ThumbnailPreset.jejuOrange.view() }
         }
-        .frame(width: width, height: width * 16 / 9)
+        .frame(width: width, height: width / ratio)
         .clipped()
         .clipShape(RoundedRectangle(cornerRadius: ChalNaRadius.sm))
 

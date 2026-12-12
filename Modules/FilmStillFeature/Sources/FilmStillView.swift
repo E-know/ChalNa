@@ -1,6 +1,7 @@
 import ComposableArchitecture
 import CoreTransferable
 import DesignSystem
+import Models
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -128,27 +129,9 @@ public struct FilmStillView: View {
     }
 
     private var formats: some View {
-        HStack(spacing: 2) {
-            ForEach(FilmStillFormat.allCases, id: \.self) { format in
-                let selected = store.format == format
-                Button { store.send(.formatSelected(format)) } label: {
-                    Text(format == .story ? LocalizedStringKey("스토리 9:16") : "피드 4:5")
-                        .font(ChalNaTypography.headline)
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(selected ? ChalNaColor.onAccent : ChalNaColor.textSecondary)
-                        .padding(.horizontal, 4)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(selected ? ChalNaColor.accentFill : .clear,
-                                    in: RoundedRectangle(cornerRadius: ChalNaRadius.xs))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .accessibilityIdentifier("filmStill.\(format.rawValue)")
-            }
+        FilmAspectSelector(selection: store.format == .story ? .story : .feed, idPrefix: "filmStill") {
+            store.send(.formatSelected($0 == .story ? .story : .feed))
         }
-        .padding(3)
-        .background(ChalNaColor.surface, in: RoundedRectangle(cornerRadius: ChalNaRadius.sm))
         .disabled(isSaving)
     }
 

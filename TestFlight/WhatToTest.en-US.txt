@@ -1,5 +1,5 @@
-Use your photo style on another film
+Choose Story or Feed for your video
 
-In Make photos, choose your color, strength, format and paper. Tap the bookmark at the top right and save your current style.
+On the final export screen, switch from the default Story 9:16 to Feed 4:5. Preview the first frame with soft side fills from the same scene. The full vertical edit stays visible in the center.
 
-Relaunch the app, open a different film and apply your saved style. Check that your newly selected moments, framing and title stay in place. Try replacing or removing the style. Photos you’ve already saved won’t change.
+Check the dates, captions, lyrics and audio timing. Play the result from your library, then try making photos from the film in both formats.

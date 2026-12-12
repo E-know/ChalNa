@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import ImageIO
 import AVFoundation
 import Testing
 import Models
@@ -49,8 +50,9 @@ struct CompositorRenderTests {
         await expectFailure([clip], error: .unavailableClip(number: 1))
     }
 
-    private func expectFailure(_ clips: [Clip], error: ExportError) async {
-        let stream = AVFoundationCompositionService().export(clips: clips)
+    private func expectFailure(_ clips: [Clip], error: ExportError, aspect: FilmOutputAspect = .story) async {
+        let stream = AVFoundationCompositionService().export(clips: clips, rotations: [:], transforms: [:],
+                                                              clipLabels: [:], resolution: .fullHD, aspect: aspect)
         var failures: [String] = []
         for await event in stream {
             switch event {
@@ -64,7 +66,45 @@ struct CompositorRenderTests {
         #expect(failures == [error.localizedDescription])
     }
 
-    @Test func trimmedSilentClipsPreserveBothScenesAndDuration() async throws {
+    @Test func firstFrameUsesTrimmedAndRotatedSceneAtBothAspects() async throws {
+        let url = try await makeQuadrantVideo(width: 320, height: 180, seconds: 1, fps: 30, markEdgesFrom: 0.5)
+        defer { try? FileManager.default.removeItem(at: url) }
+        var clip = Clip(kind: .video, capturedAt: .now, duration: 1, preset: .jejuSea, videoURL: url)
+        clip.setTrimRange(0.5...1)
+        let service: any FilmComposing = AVFoundationCompositionService()
+        for aspect in FilmOutputAspect.allCases {
+            let preview = await service.firstFrame(clip: clip, rotations: [clip.id: .r180], transforms: [:],
+                                                   clipLabels: [:], lyrics: nil, aspect: aspect)
+            let data = try #require(preview)
+            let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+            let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+            #expect(image.width == 720)
+            #expect(image.height == (aspect == .feed ? 900 : 1280))
+            let sampler = try PixelSampler(cgImage: image, width: image.width, height: image.height)
+            // 영상 후반부의 아래쪽에만 있던 청록색 띠가 180° 회전으로 위에 놓인다.
+            let top = sampler.rgb(x: image.width / 4, y: image.height / 24)
+            #expect(top.g > 170 && top.b > 170 && top.r < 80)
+            if aspect == .feed {
+                let left = sampler.rgb(x: 10, y: image.height / 24)
+                #expect(left.r > 170 && left.g > 170 && left.b < 80)
+            }
+        }
+        let validClip = clip
+        let cancelled = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await service.firstFrame(clip: validClip, rotations: [:], transforms: [:],
+                                            clipLabels: [:], lyrics: nil, aspect: .feed)
+        }
+        #expect(await cancelled.value == nil)
+        let missing = Clip(kind: .video, capturedAt: .now, duration: 1, preset: .jejuSea)
+        let invalid = await service.firstFrame(clip: missing, rotations: [:], transforms: [:],
+                                               clipLabels: [:], lyrics: nil, aspect: .feed)
+        #expect(invalid == nil)
+        await expectFailure([clip, missing], error: .unavailableClip(number: 2), aspect: .feed)
+    }
+
+    @Test(.serialized, arguments: FilmOutputAspect.allCases)
+    func trimmedSilentClipsPreserveBothScenesAndDuration(aspect: FilmOutputAspect) async throws {
         let source = try await makeQuadrantVideo(width: 320, height: 180, seconds: 1, fps: 30)
         defer { try? FileManager.default.removeItem(at: source) }
         var first = Clip(kind: .video, capturedAt: Date(), duration: 1, preset: .jejuSea, videoURL: source)
@@ -73,7 +113,8 @@ struct CompositorRenderTests {
         second.setTrimRange(0.4...1)
         // 서비스 인스턴스는 작업이 끝날 때까지 스트림 쪽에서 보관해야 한다.
         let stream = AVFoundationCompositionService().export(
-            clips: [first, second], rotations: [second.id: .r180], transforms: [:], clipLabels: [:], resolution: .hd
+            clips: [first, second], rotations: [second.id: .r180], transforms: [:], clipLabels: [:],
+            resolution: .hd, aspect: aspect
         )
         var outputs: [URL] = []
         defer { for url in outputs { try? FileManager.default.removeItem(at: url) } }
@@ -89,29 +130,126 @@ struct CompositorRenderTests {
         let asset = AVURLAsset(url: url)
         let duration = try await asset.load(.duration)
         #expect(abs(duration.seconds - (first.duration + second.duration)) <= 1.0 / 30)
+        let audio = try await asset.loadTracks(withMediaType: .audio)
+        #expect(audio.isEmpty)
         let generator = AVAssetImageGenerator(asset: asset)
         generator.requestedTimeToleranceBefore = .zero
         generator.requestedTimeToleranceAfter = .zero
         for (time, clip) in [(0.2, first), (0.8, second)] {
             let image = try await generator.image(at: CMTime(seconds: time, preferredTimescale: 600)).image
             let sampler = try PixelSampler(cgImage: image, width: image.width, height: image.height)
-            expectClearOfAutoLabelStamp([(image.width / 4, image.height / 4)],
-                                        renderSize: FilmOutputResolution.hd.renderSize, capturedAt: clip.capturedAt)
-            let pixel = sampler.rgb(x: image.width / 4, y: image.height / 4)
+            let canvas = FilmOutputResolution.hd.renderSize
+            expectClearOfAutoLabelStamp([(Int(canvas.width / 4), Int(canvas.height / 4))],
+                                        renderSize: canvas, capturedAt: clip.capturedAt)
+            let x = image.width / 2 - Int(CGFloat(image.height) * 9 / 16 / 4)
+            let pixel = sampler.rgb(x: x, y: image.height / 4)
             // 같은 좌상단 지점이 첫 장면에서는 빨강, 반 바퀴 회전한 다음 장면에서는 노랑이다.
             #expect(pixel.r > 150 && pixel.b < 120)
             #expect(clip.id == first.id ? pixel.g < 120 : pixel.g > 150)
         }
     }
 
-    @Test(.serialized, arguments: FilmOutputResolution.allCases)
-    func testExportedMP4UsesSelectedPortraitResolutionAt30FPS(resolution: FilmOutputResolution) async throws {
-        let expectedSize = switch resolution {
-        case .fourK: CGSize(width: 2160, height: 3840)
-        case .fullHD: CGSize(width: 1080, height: 1920)
-        case .hd: CGSize(width: 720, height: 1280)
+    @Test func feedKeepsTheTrimmedAudioAndVideoOnTheSameClock() async throws {
+        let video = try await makeQuadrantVideo(width: 320, height: 180, seconds: 1, fps: 30)
+        let audio = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).m4a")
+        let source = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mov")
+        defer { for file in [video, audio, source] { try? FileManager.default.removeItem(at: file) } }
+
+        // 1초 중 0.25~0.55초만 들리는 테스트 신호를 붙인다.
+        do {
+            let file = try AVAudioFile(forWriting: audio, settings: [
+                AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100,
+                AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 96_000
+            ])
+            let buffer = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 44_100))
+            buffer.frameLength = 44_100
+            let channel = try #require(buffer.floatChannelData?[0])
+            for i in 0..<44_100 {
+                let t = Double(i) / 44_100
+                channel[i] = (0.25..<0.55).contains(t) ? Float(0.5 * sin(2 * .pi * 440 * t)) : 0
+            }
+            try file.write(from: buffer)
         }
-        let srcURL = try await makeQuadrantVideo(width: 640, height: 360, seconds: 0.5, fps: 24)
+        let fixture = AVMutableComposition()
+        for (url, type) in [(video, AVMediaType.video), (audio, AVMediaType.audio)] {
+            let asset = AVURLAsset(url: url)
+            let tracks = try await asset.loadTracks(withMediaType: type)
+            let track = try #require(tracks.first)
+            let target = try #require(fixture.addMutableTrack(withMediaType: type,
+                                                              preferredTrackID: kCMPersistentTrackID_Invalid))
+            let range = CMTimeRange(start: .zero, duration: CMTime(value: 1, timescale: 1))
+            try target.insertTimeRange(range, of: track, at: .zero)
+        }
+        let muxer = try #require(AVAssetExportSession(asset: fixture, presetName: AVAssetExportPresetPassthrough))
+        try await muxer.export(to: source, as: .mov)
+
+        var clip = Clip(kind: .video, capturedAt: .now, duration: 1, preset: .jejuSea, videoURL: source)
+        clip.setTrimRange(0.3...0.8)
+        let stream = AVFoundationCompositionService().export(clips: [clip], rotations: [:], transforms: [:],
+                                                             clipLabels: [:], resolution: .hd, aspect: .feed)
+        var outputs: [URL] = []
+        defer { for file in outputs { try? FileManager.default.removeItem(at: file) } }
+        for await event in stream {
+            switch event {
+            case .completed(let url): outputs.append(url)
+            case .failed(let message): Issue.record("Feed export failed: \(message)")
+            case .progress: break
+            }
+        }
+        #expect(outputs.count == 1)
+        let movie = AVURLAsset(url: try #require(outputs.first))
+        let duration = try await movie.load(.duration)
+        #expect(abs(duration.seconds - 0.5) <= 1.0 / 30)
+        let tracks = try await movie.loadTracks(withMediaType: .audio)
+        #expect(tracks.count == 1)
+        let track = try #require(tracks.first)
+        // 트림하지 않은 원본에서는 두 구간의 소리와 무음이 정반대다.
+        #expect(try audioPeak(movie, track: track, at: 0.05) > 0.1)
+        #expect(try audioPeak(movie, track: track, at: 0.35) < 0.01)
+    }
+
+    private func audioPeak(_ movie: AVURLAsset, track: AVAssetTrack, at start: Double) throws -> Float {
+        let reader = try AVAssetReader(asset: movie)
+        reader.timeRange = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 600),
+                                       duration: CMTime(value: 1, timescale: 10))
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 32,
+            AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: false
+        ])
+        reader.add(output)
+        try #require(reader.startReading())
+        var peak: Float = 0
+        var count = 0
+        while let sample = output.copyNextSampleBuffer(), let data = sample.dataBuffer {
+            let length = data.dataLength
+            guard length > 0 else { continue }
+            var samples = [Float](repeating: 0, count: length / MemoryLayout<Float>.stride)
+            let status = samples.withUnsafeMutableBytes {
+                CMBlockBufferCopyDataBytes(data, atOffset: 0, dataLength: length, destination: $0.baseAddress!)
+            }
+            try #require(status == noErr)
+            count += samples.count
+            peak = samples.reduce(peak) { max($0, abs($1)) }
+        }
+        if let error = reader.error { throw error }
+        try #require(count > 0)
+        return peak
+    }
+
+    @Test(.serialized, arguments: FilmOutputResolution.allCases, FilmOutputAspect.allCases)
+    func testExportedMP4UsesSelectedPortraitResolutionAt30FPS(
+        resolution: FilmOutputResolution, aspect: FilmOutputAspect
+    ) async throws {
+        let expectedSize = switch (resolution, aspect) {
+        case (.fourK, .story): CGSize(width: 2160, height: 3840)
+        case (.fullHD, .story): CGSize(width: 1080, height: 1920)
+        case (.hd, .story): CGSize(width: 720, height: 1280)
+        case (.fourK, .feed): CGSize(width: 2160, height: 2700)
+        case (.fullHD, .feed): CGSize(width: 1080, height: 1350)
+        case (.hd, .feed): CGSize(width: 720, height: 900)
+        }
+        let srcURL = try await makeQuadrantVideo(width: 640, height: 360, seconds: 0.5, fps: 24,
+                                                 markEdgesFrom: aspect == .feed ? 0 : nil)
         defer { try? FileManager.default.removeItem(at: srcURL) }
         let clip = Clip(kind: .video, capturedAt: Date(), duration: 0.5, preset: .jejuSea, videoURL: srcURL)
         let service = AVFoundationCompositionService()
@@ -119,7 +257,7 @@ struct CompositorRenderTests {
 
         var outURL: URL?
         for await event in service.export(clips: [clip], rotations: [:], transforms: [:], clipLabels: [:],
-                                          resolution: resolution) {
+                                          resolution: resolution, aspect: aspect) {
             switch event {
             case .completed(let url): outURL = url
             case .failed(let message):
@@ -139,6 +277,31 @@ struct CompositorRenderTests {
         let frameRate = try await videoTrack.load(.nominalFrameRate)
         #expect(size == expectedSize)
         #expect(abs(frameRate - 30) < 0.01)
+        guard aspect == .feed else { return }
+
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        let first = try await generator.image(at: .zero).image
+        let w = first.width, h = first.height
+        let sampler = try PixelSampler(cgImage: first, width: w, height: h)
+        // 위아래 1/12에만 있는 띠가 원래 9:16 화면의 끝까지 살아 있어야 한다.
+        let top = sampler.rgb(x: w / 4, y: h / 24)
+        let bottom = sampler.rgb(x: w / 4, y: h - h / 24)
+        #expect(top.r > 170 && top.b > 170 && top.g < 80)
+        #expect(bottom.g > 170 && bottom.b > 170 && bottom.r < 80)
+        // 여백은 확대된 장면이므로 띠가 안 보이며, 모서리까지 좌상 빨강·우상 초록이다.
+        let left = sampler.rgb(x: 3, y: 3)
+        let right = sampler.rgb(x: w - 4, y: 3)
+        #expect(left.r > 170 && left.g < 80 && left.b < 80)
+        #expect(right.g > 170 && right.r < 80 && right.b < 80)
+
+        // 중앙선 바로 위에서 빨강과 파랑은 양옆 블러에서만 섞인다.
+        let y = h / 2 - h / 80
+        let side = sampler.rgb(x: w / 16, y: y)
+        let sharp = sampler.rgb(x: w / 4, y: y)
+        #expect(sharp.r > 170 && sharp.b < 50)
+        #expect(side.r > 100 && side.b > sharp.b + 35)
     }
 
     /// 4분면(좌상 RED·우상 GREEN·좌하 BLUE·우하 YELLOW) 가로 영상을 만들어 export 한 뒤,
@@ -294,7 +457,8 @@ struct CompositorRenderTests {
 
     /// 4분면 색상으로 채워진 클린 H.264 가로 영상을 만들어 temp URL 반환.
     /// 좌상 RED·우상 GREEN·좌하 BLUE·우하 YELLOW (상하/좌우 뒤집힘을 픽셀로 검출 가능하게).
-    private func makeQuadrantVideo(width: Int, height: Int, seconds: Double, fps: Int) async throws -> URL {
+    private func makeQuadrantVideo(width: Int, height: Int, seconds: Double, fps: Int,
+                                   markEdgesFrom: Double? = nil) async throws -> URL {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("compositor-test-\(UUID().uuidString).mp4")
         try? FileManager.default.removeItem(at: url)
@@ -326,8 +490,9 @@ struct CompositorRenderTests {
             while !input.isReadyForMoreMediaData {
                 try await Task.sleep(nanoseconds: 1_000_000)
             }
-            let buffer = try makeQuadrantBuffer(pool: adaptor.pixelBufferPool, width: width, height: height)
             let pts = CMTime(value: CMTimeValue(frameIndex), timescale: CMTimeScale(fps))
+            let buffer = try makeQuadrantBuffer(pool: adaptor.pixelBufferPool, width: width, height: height,
+                                                markEdges: pts.seconds >= (markEdgesFrom ?? .infinity))
             if !adaptor.append(buffer, withPresentationTime: pts) {
                 throw NSError(domain: "CompositorRenderTests", code: 2, userInfo: [NSLocalizedDescriptionKey: "append failed: \(String(describing: writer.error))"])
             }
@@ -343,7 +508,8 @@ struct CompositorRenderTests {
 
     /// 4분면 BGRA 픽셀 버퍼 생성. 좌표는 top-down (row 0 = 영상 위쪽).
     /// 좌상 RED·우상 GREEN·좌하 BLUE·우하 YELLOW.
-    private func makeQuadrantBuffer(pool: CVPixelBufferPool?, width: Int, height: Int) throws -> CVPixelBuffer {
+    private func makeQuadrantBuffer(pool: CVPixelBufferPool?, width: Int, height: Int,
+                                    markEdges: Bool) throws -> CVPixelBuffer {
         var buffer: CVPixelBuffer?
         if let pool {
             CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &buffer)
@@ -370,7 +536,11 @@ struct CompositorRenderTests {
                 let top = y < halfH
                 let left = x < halfW
                 let (r, g, b): (UInt8, UInt8, UInt8)
-                if top && left {        // RED
+                if markEdges && y < height / 12 {
+                    (r, g, b) = (255, 0, 255)
+                } else if markEdges && y >= height - height / 12 {
+                    (r, g, b) = (0, 255, 255)
+                } else if top && left {        // RED
                     (r, g, b) = (255, 0, 0)
                 } else if top && !left { // GREEN
                     (r, g, b) = (0, 255, 0)

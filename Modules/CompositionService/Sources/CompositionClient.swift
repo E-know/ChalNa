@@ -11,8 +11,9 @@ public struct CompositionClient: Sendable {
         _ transforms: [Clip.ID: ClipTransform],
         _ clipLabels: [Clip.ID: ClipLabel],
         _ lyrics: FilmLyrics?,
-        _ resolution: FilmOutputResolution
-    ) -> AsyncStream<ExportEvent> = { _, _, _, _, _, _ in
+        _ resolution: FilmOutputResolution,
+        _ aspect: FilmOutputAspect
+    ) -> AsyncStream<ExportEvent> = { _, _, _, _, _, _, _ in
         AsyncStream { $0.finish() }
     }
 }
@@ -21,9 +22,9 @@ extension CompositionClient: DependencyKey {
     public static let liveValue: CompositionClient = {
         let service = AVFoundationCompositionService()
         return CompositionClient(
-            export: { clips, rotations, transforms, clipLabels, lyrics, resolution in
+            export: { clips, rotations, transforms, clipLabels, lyrics, resolution, aspect in
                 service.export(clips: clips, rotations: rotations, transforms: transforms, clipLabels: clipLabels,
-                               lyrics: lyrics, resolution: resolution)
+                               lyrics: lyrics, resolution: resolution, aspect: aspect)
             }
         )
     }()
