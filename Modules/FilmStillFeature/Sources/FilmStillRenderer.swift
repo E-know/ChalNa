@@ -33,6 +33,32 @@ public actor FilmStillRenderer {
 
     func jpeg(at seconds: Double, format: FilmStillFormat, grade: FilmGrade) async throws -> Data {
         guard let frame = try await frames(at: [seconds])[seconds] else { throw CocoaError(.fileReadCorruptFile) }
+        return try fullFrameJPEG(frame, format: format, grade: grade)
+    }
+
+    /// 칸의 순서를 지키고 인화지·상하 구도는 적용하지 않는다. 같은 시각도 별도의 사진으로 내보낸다.
+    func seriesJPEGs(_ strip: FilmStripSelection, format: FilmStillFormat, grade: FilmGrade = .init()) async throws -> [Data] {
+        try Task.checkCancellation()
+        guard strip.frames.count == 3 else { throw CocoaError(.coderInvalidValue) }
+        let times = strip.frames.map(\.seconds)
+        let sources = try await frames(at: times)
+        var photos: [Data] = []
+        for (index, time) in times.enumerated() {
+            try Task.checkCancellation()
+            if let previous = times[..<index].firstIndex(of: time) {
+                photos.append(photos[previous])
+                continue
+            }
+            guard let frame = sources[time] else { throw CocoaError(.fileReadCorruptFile) }
+            photos.append(try fullFrameJPEG(frame, format: format, grade: grade))
+        }
+        try Task.checkCancellation()
+        return photos
+    }
+
+    /// 한 장씩 압축하고 다음 장을 시작하기 전에 중간 렌더링 자원을 해제한다.
+    private func fullFrameJPEG(_ frame: CGImage, format: FilmStillFormat, grade: FilmGrade) throws -> Data {
+        try Task.checkCancellation()
         let data = try autoreleasepool {
             // 같은 원본에 먼저 색감을 적용해야 피드의 흐린 여백도 같은 톤이 된다.
             let image = compose(grade.apply(to: CIImage(cgImage: frame)), format: format)

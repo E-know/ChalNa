@@ -12,13 +12,16 @@ struct FilmStillFeatureTests {
     private func loadedState(
         jpeg: @escaping @Sendable (Double, FilmStillFormat, FilmGrade) async throws -> Data = { _, _, _ in Data([2]) },
         stripJPEG: @escaping @Sendable (FilmStripSelection, FilmStillFormat, FilmGrade) async throws -> Data = { _, _, _ in Data([3]) },
+        seriesJPEGs: @escaping @Sendable (FilmStripSelection, FilmStillFormat, FilmGrade) async throws -> [Data] = { _, _, _ in
+            [Data([1]), Data([2]), Data([3])]
+        },
         swatches: @escaping @Sendable (Double) async throws -> [Data] = { _ in [] }
     ) -> FilmStillFeature.State {
         var state = FilmStillFeature.State(url: url)
         state.duration = 3
-        state.jpeg = Data([1])
+        state.renderedJPEGs = [Data([1])]
         state.source = FilmStillSource(url: url, duration: { 3 }, jpeg: jpeg, stripJPEG: stripJPEG,
-                                       swatches: swatches, thumbnails: { _ in [] })
+                                       seriesJPEGs: seriesJPEGs, swatches: swatches, thumbnails: { _ in [] })
         return state
     }
 
@@ -28,7 +31,8 @@ struct FilmStillFeatureTests {
         let source = FilmStillSource(url: url, duration: { 3 }, jpeg: { time, format, _ in
             #expect(time == 0 && format == .story)
             return Data([1])
-        }, stripJPEG: { _, _, _ in throw CocoaError(.featureUnsupported) }, swatches: { _ in [] }, thumbnails: { count in
+        }, stripJPEG: { _, _, _ in throw CocoaError(.featureUnsupported) }, seriesJPEGs: { _, _, _ in [] },
+           swatches: { _ in [] }, thumbnails: { count in
             #expect(count == 8)
             var iterator = gate.makeAsyncIterator()
             _ = await iterator.next()
@@ -65,7 +69,7 @@ struct FilmStillFeatureTests {
                         return count == 1 ? duration : 3
                     }
                 }, jpeg: { _, _, _ in Data([1]) }, stripJPEG: { _, _, _ in throw CocoaError(.featureUnsupported) },
-                   swatches: { _ in [] }, thumbnails: { _ in throw CocoaError(.fileReadCorruptFile) })
+                   seriesJPEGs: { _, _, _ in [] }, swatches: { _ in [] }, thumbnails: { _ in throw CocoaError(.fileReadCorruptFile) })
             }
         }
         store.exhaustivity = .off
@@ -191,7 +195,7 @@ struct FilmStillFeatureTests {
         var state = loadedState(stripJPEG: { selection, format, _ in
             Data([selection.frames[1].seconds == 2 && format == .feed && selection.paper == .ink ? 7 : 3])
         })
-        state.isStrip = true
+        state.mode = .strip
         state.strip = FilmStripSelection(duration: state.duration)
         // 실제 사용 중에는 테스트 스토어처럼 액션 사이에 다음 런 루프를 기다리지 않는다.
         for _ in 0..<5 {
@@ -268,7 +272,7 @@ struct FilmStillFeatureTests {
             Issue.record("Superseded changes should not render")
             return Data([3])
         })
-        state.isStrip = true
+        state.mode = .strip
         state.strip = FilmStripSelection(duration: state.duration)
         let store = TestStore(initialState: state) { FilmStillFeature() } withDependencies: {
             $0.continuousClock = clock
@@ -487,6 +491,167 @@ struct FilmStillFeatureTests {
         await store.finish()
     }
 
+    @Test func seriesPreservesSlotOrderDuplicateTimesAndStripFraming() async throws {
+        let count = LockIsolated(0)
+        let clock = TestClock()
+        var state = loadedState(seriesJPEGs: { selection, format, grade in
+            count.withValue { $0 += 1 }
+            #expect(format == .feed && grade.style == .tide && grade.intensity == 55)
+            return selection.frames.map { Data([UInt8($0.seconds * 10)]) }
+        })
+        state.seconds = 1.25
+        state.grade = FilmGrade(style: .tide, intensity: 55)
+        state.format = .feed
+        state.mode = .strip
+        state.strip = FilmStripSelection(frames: [
+            FilmStripFrame(seconds: 3, position: 1), FilmStripFrame(seconds: 0), FilmStripFrame(seconds: 3, position: 0)
+        ], paper: .ink)
+        let store = TestStore(initialState: state) { FilmStillFeature() } withDependencies: {
+            $0.continuousClock = clock
+        }
+        store.exhaustivity = .off
+        await store.send(.seriesModeChanged(true))
+        await store.receive(\.seriesRendered)
+        #expect(store.state.isSeries && !store.state.isStrip)
+        #expect(store.state.seriesJPEGs == [Data([30]), Data([0]), Data([30])])
+        await store.send(.selectFrame(1))
+        #expect(store.state.jpeg == Data([0]) && store.state.activeSeconds == 0)
+        await store.send(.selectFrame(-1))
+        await store.send(.selectFrame(3))
+        await store.send(.paperChanged(.light))
+        await store.send(.positionChanged(index: 0, position: 0))
+        #expect(store.state.selectedIndex == 1 && count.value == 1)
+        await store.send(.seek(2))
+        #expect(store.state.seriesJPEGs.isEmpty && store.state.jpeg == nil)
+        await store.send(.selectFrame(2))
+        await clock.advance(by: .milliseconds(80))
+        await store.receive(\.seriesRendered)
+        #expect(store.state.seriesJPEGs == [Data([30]), Data([20]), Data([30])])
+        #expect(store.state.jpeg == Data([30]) && count.value == 2)
+        await store.send(.seriesModeChanged(false))
+        await store.receive(\.frameRendered)
+        #expect(store.state.isStrip && !store.state.isSeries && store.state.seriesJPEGs.isEmpty)
+        let restored = try #require(store.state.strip)
+        #expect(restored.frames.map(\.position) == [1, 0.5, 0] && restored.paper == .ink)
+        #expect(restored.frames.map(\.seconds) == [3, 2, 3])
+        await store.send(.seriesModeChanged(true))
+        await store.receive(\.seriesRendered)
+        await store.send(.stripModeChanged(false))
+        await store.receive(\.frameRendered)
+        #expect(!store.state.isStrip && !store.state.isSeries && store.state.activeSeconds == 1.25)
+        await store.finish()
+    }
+
+    @Test func incompleteSeriesCannotBeSavedOrSharedAndRetryUsesAllThree() async {
+        let attempts = LockIsolated(0)
+        let state = loadedState(seriesJPEGs: { _, _, _ in
+            let index = attempts.withValue { $0 += 1; return $0 }
+            switch index {
+            case 1: throw CocoaError(.fileReadCorruptFile)
+            case 2: return [Data([1]), Data([2])]
+            case 3: return [Data([1]), Data(), Data([3])]
+            default: return [Data([3]), Data([2]), Data([1])]
+            }
+        })
+        let store = TestStore(initialState: state) { FilmStillFeature() } withDependencies: {
+            $0.seriesWriter = { _ in
+                Issue.record("Partial batch was saved")
+                return .failed
+            }
+        }
+        store.exhaustivity = .off
+        await store.send(.seriesModeChanged(true))
+        for _ in 0..<3 {
+            await store.receive(\.seriesRendered)
+            #expect(store.state.loadFailed && store.state.seriesJPEGs.isEmpty && store.state.jpeg == nil)
+            await store.send(.saveTapped)
+            #expect(store.state.saveStatus == .idle)
+            await store.send(.retryTapped)
+        }
+        await store.receive(\.seriesRendered)
+        #expect(!store.state.loadFailed && store.state.jpeg == Data([3]))
+        #expect(store.state.seriesJPEGs.count == 3)
+        await store.finish()
+    }
+
+    @Test func batchSaveKeepsAllItemsLocksEditingAndIgnoresLateResults() async {
+        let (results, completion) = AsyncStream<FilmPhotoBatchResult>.makeStream()
+        defer { completion.finish() }
+        let writes = LockIsolated<[[Data]]>([])
+        let batch = [Data([4]), Data([2]), Data([4])]
+        let state = loadedState(seriesJPEGs: { _, _, _ in batch })
+        let store = TestStore(initialState: state) { FilmStillFeature() } withDependencies: {
+            $0.stillWriter = { _ in
+                Issue.record("Series must use the batch writer")
+                return .denied
+            }
+            $0.seriesWriter = { images in
+                writes.withValue { $0.append(images) }
+                var iterator = results.makeAsyncIterator()
+                return await iterator.next() ?? .failed
+            }
+        }
+        store.exhaustivity = .off
+        await store.send(.seriesModeChanged(true))
+        await store.receive(\.seriesRendered)
+        await store.send(.selectFrame(1))
+        await store.send(.saveTapped)
+        let first = store.state.requestID
+        store.exhaustivity = .on
+        await store.send(.seriesModeChanged(false))
+        await store.send(.stripModeChanged(true))
+        await store.send(.stripModeChanged(false))
+        await store.send(.selectFrame(2))
+        await store.send(.seek(3))
+        await store.send(.formatSelected(.feed))
+        await store.send(.gradingChanged(true))
+        await store.send(.saveTapped)
+        await store.send(.saveFinished(first, .ok(localIdentifier: "wrong")))
+        completion.yield(.denied)
+        await store.receive(\.seriesSaveFinished) { $0.saveStatus = .denied }
+        #expect(store.state.seriesJPEGs == batch && store.state.jpeg == batch[1])
+        store.exhaustivity = .off
+        await store.send(.retryTapped)
+        await store.send(.seriesSaveFinished(first, .saved))
+        #expect(store.state.saveStatus == .saving)
+        completion.yield(.failed)
+        await store.receive(\.seriesSaveFinished)
+        #expect(store.state.saveStatus == .failed)
+        await store.send(.saveTapped)
+        completion.yield(.saved)
+        await store.receive(\.seriesSaveFinished)
+        await store.send(.selectFrame(2))
+        await store.send(.saveTapped)
+        #expect(store.state.saveStatus == .saved && store.state.jpeg == batch[2])
+        #expect(writes.value == [batch, batch, batch])
+        await store.finish()
+    }
+
+    @Test func seriesSelectionRefreshesOnlySwatchesAndLateBatchesCannotReplaceLatestEdit() async {
+        let renders = LockIsolated(0)
+        let state = loadedState(seriesJPEGs: { _, format, grade in
+            renders.withValue { $0 += 1 }
+            let tag: UInt8 = format == .feed && grade.style == .silver ? 9 : 0
+            return [Data([1]), Data([2]), Data([tag])]
+        }, swatches: { seconds in FilmPrint.allCases.map { _ in Data([UInt8(seconds * 10)]) } })
+        let store = Store(initialState: state) { FilmStillFeature() }
+        await store.send(.seriesModeChanged(true)).finish()
+        let oldID = store.requestID
+        let oldBatch = store.seriesJPEGs
+        await store.send(.gradingChanged(true)).finish()
+        await store.send(.selectFrame(2)).finish()
+        #expect(store.swatches.first == Data([25]) && renders.value == 1)
+        store.send(.stripModeChanged(true))
+        store.send(.seriesModeChanged(true))
+        store.send(.formatSelected(.feed))
+        await store.send(.printSelected(.silver)).finish()
+        store.send(.seriesRendered(oldID, oldBatch))
+        #expect(store.jpeg == Data([9]) && store.seriesJPEGs.count == 3)
+        await store.send(.stripModeChanged(true)).finish()
+        store.send(.seriesRendered(oldID, oldBatch))
+        #expect(store.isStrip && !store.isSeries && store.jpeg == Data([3]) && store.seriesJPEGs.isEmpty)
+    }
+
     @Test func closingClearsTheRendererAndCancelsPendingFrameWork() async {
         let clock = TestClock()
         let state = loadedState(jpeg: { _, _, _ in
@@ -505,5 +670,12 @@ struct FilmStillFeatureTests {
         #expect(store.state.source == nil && store.state.jpeg == nil)
         #expect(!store.state.isRendering && store.state.thumbnails.isEmpty)
         await store.finish()
+    }
+
+    @Test func shareItemsKeepTheExactBytesAndNumbersEvenWhenTwoMomentsMatch() {
+        let images = [Data([9]), Data([1]), Data([9])]
+        let items = SharedStill.numbered(images)
+        #expect(items.map(\.data) == images)
+        #expect(items.map(\.filename) == ["ChalNa-01.jpg", "ChalNa-02.jpg", "ChalNa-03.jpg"])
     }
 }

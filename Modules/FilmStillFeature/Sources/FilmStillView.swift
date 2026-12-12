@@ -44,7 +44,7 @@ public struct FilmStillView: View {
                     ScrollView {
                         VStack(spacing: 16) {
                             formats
-                            preview(height: min((size.width - 48) * 1.25, max(220, size.height - (store.isStrip ? 410 : 378))))
+                            preview(height: min((size.width - 48) * 1.25, max(220, size.height - (store.mode != .single ? 410 : 378))))
                             controls
                         }
                         .padding(.horizontal, 24)
@@ -55,7 +55,7 @@ public struct FilmStillView: View {
             }
             .foregroundStyle(ChalNaColor.textPrimary)
             .chalNaScreen()
-            .navigationTitle("한 장 만들기")
+            .navigationTitle("사진 만들기")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if store.duration > 0 {
@@ -73,8 +73,8 @@ public struct FilmStillView: View {
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .interactiveDismissDisabled(isSaving)
-        .onChange(of: store.isStrip) { _, _ in previewImage = nil }
-        .onChange(of: store.format) { _, _ in previewImage = nil }
+        .onChange(of: store.mode) { _, _ in previewImage = store.jpeg.flatMap { UIImage(data: $0) } }
+        .onChange(of: store.format) { _, _ in previewImage = store.jpeg.flatMap { UIImage(data: $0) } }
         .onChange(of: store.jpeg, initial: true) { _, data in
             if let data { previewImage = UIImage(data: data) }
         }
@@ -85,28 +85,34 @@ public struct FilmStillView: View {
 
     private var modeSelector: some View {
         HStack(spacing: 2) {
-            ForEach([false, true], id: \.self) { strip in
-                let selected = store.isStrip == strip
-                Button { store.send(.stripModeChanged(strip)) } label: {
-                    Text(strip ? LocalizedStringKey("세 컷") : "한 컷")
-                        .font(ChalNaTypography.headline)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                        .foregroundStyle(selected ? ChalNaColor.textPrimary : ChalNaColor.textSecondary)
-                        .frame(minWidth: 74, maxWidth: .infinity, minHeight: 38)
-                        .background(selected ? ChalNaColor.surfaceRaised : .clear,
-                                    in: RoundedRectangle(cornerRadius: ChalNaRadius.xs))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .accessibilityIdentifier(strip ? "filmStill.strip" : "filmStill.single")
-            }
+            modeButton(.single, title: "한 컷", id: "single", action: .stripModeChanged(false))
+            modeButton(.strip, title: "세 컷", id: "strip", action: .stripModeChanged(true))
+            modeButton(.series, title: "세 장 따로", id: "series", action: .seriesModeChanged(true))
         }
         .padding(3)
-        .frame(maxWidth: 210)
+        .frame(minWidth: 218, idealWidth: 258, maxWidth: 258)
         .background(ChalNaColor.surface, in: RoundedRectangle(cornerRadius: ChalNaRadius.sm))
         .disabled(isSaving)
+    }
+
+    private func modeButton(_ mode: FilmStillFeature.Mode, title: LocalizedStringKey,
+                            id: String, action: FilmStillFeature.Action) -> some View {
+        let selected = store.mode == mode
+        return Button { store.send(action) } label: {
+            Text(title)
+                .font(ChalNaTypography.headline)
+                .lineLimit(1)
+                .minimumScaleFactor(0.68)
+                .foregroundStyle(selected ? ChalNaColor.textPrimary : ChalNaColor.textSecondary)
+                .padding(.horizontal, 6)
+                .frame(minWidth: 60, idealWidth: 82, maxWidth: .infinity, minHeight: 38)
+                .background(selected ? ChalNaColor.surfaceRaised : .clear,
+                            in: RoundedRectangle(cornerRadius: ChalNaRadius.xs))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("filmStill.\(id)")
     }
 
     private var formats: some View {
@@ -144,6 +150,8 @@ public struct FilmStillView: View {
                     Button("다시 시도") { store.send(.retryTapped) }
                         .buttonStyle(.chalNa(.secondary, size: .md))
                 }
+            } else if store.isSeries {
+                FilmSeriesPreview(store: store, image: previewImage)
             } else if store.isStrip {
                 ZStack {
                     if let image = previewImage {
@@ -184,7 +192,7 @@ public struct FilmStillView: View {
                     .disabled(isSaving)
                 if store.saveStatus != .idle {
                     status.font(ChalNaTypography.label)
-                } else if store.isStrip {
+                } else if store.mode != .single {
                     Text("세 컷에 같은 색감을 적용해요")
                         .font(ChalNaTypography.label)
                         .foregroundStyle(ChalNaColor.textSecondary)
@@ -200,7 +208,12 @@ public struct FilmStillView: View {
     }
 
     @ViewBuilder private var sceneControls: some View {
-        if store.isStrip {
+        if store.isSeries {
+            Text("순서대로 한 장씩 따로 저장해요")
+                .font(ChalNaTypography.label)
+                .foregroundStyle(ChalNaColor.textSecondary)
+                .multilineTextAlignment(.center)
+        } else if store.isStrip {
             Text("위아래로 밀어 구도를 바꿔 보세요")
                 .font(ChalNaTypography.label)
                 .foregroundStyle(ChalNaColor.textSecondary)
@@ -208,7 +221,7 @@ public struct FilmStillView: View {
                 .accessibilityHidden(true)
         }
         StillScrubber(seconds: store.activeSeconds, duration: store.duration, thumbnails: store.thumbnails,
-                      stripIndex: store.isStrip ? store.selectedIndex : nil) {
+                      stripIndex: store.mode == .single ? nil : store.selectedIndex) {
             store.send(.seek($0))
         }
         .disabled(isSaving)
@@ -257,13 +270,19 @@ public struct FilmStillView: View {
 
     @ViewBuilder private var actionButtons: some View {
         Group {
-            if let jpeg = store.jpeg, let image = previewImage, !store.isRendering {
+            if store.isSeries, store.seriesJPEGs.count == 3, !store.isRendering {
+                ShareLink(items: SharedStill.numbered(store.seriesJPEGs)) { item in
+                    SharePreview(item.filename, image: Image(uiImage: UIImage(data: item.data) ?? UIImage()))
+                } label: {
+                    Text("세 장 공유").frame(maxWidth: .infinity)
+                }
+            } else if !store.isSeries, let jpeg = store.jpeg, let image = previewImage, !store.isRendering {
                 ShareLink(item: SharedStill(data: jpeg),
                           preview: SharePreview("찰나", image: Image(uiImage: image))) {
                     Text("사진 공유").frame(maxWidth: .infinity)
                 }
             } else {
-                Button("사진 공유") {}.disabled(true)
+                Button(store.isSeries ? LocalizedStringKey("세 장 공유") : "사진 공유") {}.disabled(true)
             }
         }
         .buttonStyle(.chalNa(.primary, size: .lg, fillWidth: true))
@@ -277,7 +296,7 @@ public struct FilmStillView: View {
             case .saving: ProgressView().accessibilityLabel("저장 중…")
             case .saved: Label("저장 완료", systemImage: "checkmark")
             case .failed: Text("다시 저장")
-            default: Text("사진 저장")
+            default: Text(store.isSeries ? LocalizedStringKey("세 장 저장") : "사진 저장")
             }
         }
         .buttonStyle(.chalNa(.secondary, size: .lg, fillWidth: true))
@@ -288,10 +307,13 @@ public struct FilmStillView: View {
     @ViewBuilder private var status: some View {
         switch store.saveStatus {
         case .idle, .saving:
-            Text(verbatim: "\(store.format.width) × \(store.format.height)")
-                .monospacedDigit()
+            HStack(spacing: 4) {
+                Text(verbatim: "\(store.format.width) × \(store.format.height)")
+                    .monospacedDigit()
+                if store.isSeries { Text("· 3장") }
+            }
         case .saved:
-            Text("사진 앱에 저장했어요")
+            Text(store.isSeries ? LocalizedStringKey("사진 앱에 세 장을 저장했어요") : "사진 앱에 저장했어요")
                 .foregroundStyle(ChalNaColor.accent)
                 .accessibilityIdentifier("filmStill.saved")
         case .denied:
@@ -322,11 +344,18 @@ public struct FilmStillView: View {
 }
 
 /// 미리 본 JPEG와 같은 바이트를 공유한다. 전체 동영상과 임시 파일을 공유하지 않는다.
-private struct SharedStill: Transferable {
+struct SharedStill: Transferable {
     let data: Data
+    var filename: String = "ChalNa.jpg"
+
+    static func numbered(_ images: [Data]) -> [Self] {
+        images.enumerated().map { index, data in
+            SharedStill(data: data, filename: "ChalNa-0\(index + 1).jpg")
+        }
+    }
 
     static var transferRepresentation: some TransferRepresentation {
         DataRepresentation(exportedContentType: .jpeg) { value in value.data }
-            .suggestedFileName("ChalNa.jpg")
+            .suggestedFileName { $0.filename }
     }
 }

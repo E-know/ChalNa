@@ -92,6 +92,90 @@ final class HomeLibraryCoverUITests: XCTestCase {
         XCTAssertTrue(entry.waitForExistence(timeout: 5))
     }
 
+    func testThreeSeparatePhotosKeepOrderAndAreSavedTogether() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["CHALNA_APP_MODE"] = "devMock"
+        app.launchEnvironment["CHALNA_UI_TEST_ISOLATE_EXPORT_QUOTA"] = "1"
+        app.launchArguments += ["-AppleLanguages", "(ko)", "-filmStorageMode", "appAndPhotos"]
+        app.launch()
+        _ = createFilm(in: app, title: "세 장의 여행", keepAppCopy: true)
+        let entry = app.buttons["filmStill.open"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 8))
+        entry.tap()
+
+        let series = app.buttons["filmStill.series"].firstMatch
+        XCTAssertTrue(series.waitForExistence(timeout: 10))
+        series.tap()
+        let feed = app.buttons["filmStill.feed"].firstMatch
+        feed.tap()
+        let middle = app.buttons["filmStill.slot.1"].firstMatch
+        XCTAssertTrue(middle.wait(for: \.isEnabled, toEqual: true, timeout: 12))
+        middle.tap()
+        XCTAssertTrue(middle.isSelected)
+        let timeline = app.descendants(matching: .any)["filmStill.timeline"].firstMatch
+        let oldTime = timeline.value as? String
+        timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.76)).tap()
+        let newTime = timeline.value as? String
+        XCTAssertNotEqual(oldTime, newTime)
+        app.buttons["filmStill.strip"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["filmStill.cell.1"].firstMatch.isSelected)
+        XCTAssertEqual(timeline.value as? String, newTime)
+        series.tap()
+        XCTAssertTrue(middle.wait(for: \.isEnabled, toEqual: true, timeout: 12))
+        XCTAssertTrue(middle.isSelected)
+        XCTAssertFalse(app.buttons["filmStill.paper.white"].exists)
+
+        let save = app.buttons["filmStill.save"].firstMatch
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        if !save.isHittable { app.swipeUp() }
+        #if targetEnvironment(simulator)
+        let before = numberedAssets()
+        #endif
+        save.tap()
+        XCTAssertTrue(app.staticTexts["filmStill.saved"].waitForExistence(timeout: 15))
+        let third = app.buttons["filmStill.slot.2"].firstMatch
+        third.tap()
+        XCTAssertTrue(third.isSelected)
+        XCTAssertFalse(save.isEnabled)
+        #if targetEnvironment(simulator)
+        if let before, let after = numberedAssets() {
+            let additions = after.filter { before[$0.key] == nil }
+            XCTAssertEqual(additions.values.sorted(), ["ChalNa-01.jpg", "ChalNa-02.jpg", "ChalNa-03.jpg"])
+        }
+        #endif
+
+        let share = app.buttons["filmStill.share"].firstMatch
+        if !share.isHittable { app.swipeUp() }
+        share.tap()
+        let sheet = app.otherElements["ActivityListView"].firstMatch
+        XCTAssertTrue(sheet.waitForExistence(timeout: 10), app.debugDescription)
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = "three-photo-share-sheet"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        // 실제 외부 앱으로 전송하지 않는다.
+        app.terminate()
+    }
+
+    #if targetEnvironment(simulator)
+    /// 시뮬레이터 테스트 러너에 이미 읽기 권한이 있는 경우만 결과를 대조한다.
+    private func numberedAssets() -> [String: String]? {
+        guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { return nil }
+        let options = PHFetchOptions()
+        options.predicate = NSPredicate(format: "pixelWidth == 1080 AND pixelHeight == 1350")
+        let assets = PHAsset.fetchAssets(with: .image, options: options)
+        var result: [String: String] = [:]
+        for index in 0..<assets.count {
+            let asset = assets.object(at: index)
+            if let filename = PHAssetResource.assetResources(for: asset).first?.originalFilename,
+               filename.hasPrefix("ChalNa-0") {
+                result[asset.localIdentifier] = filename
+            }
+        }
+        return result
+    }
+    #endif
+
     func testPrintStrengthStaysWithThePhotoAcrossFormatsAndLayouts() {
         let app = XCUIApplication()
         app.launchEnvironment["CHALNA_APP_MODE"] = "devMock"

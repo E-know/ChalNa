@@ -10,16 +10,20 @@ public struct FilmStillFeature {
         case idle, saving, saved, denied, failed
     }
 
+    enum Mode: Equatable, Sendable { case single, strip, series }
+
     @ObservableState
     public struct State: Equatable {
         public let url: URL
         public var duration: Double = 0
         public var seconds: Double = 0
-        public var isStrip = false
+        var mode: Mode = .single
+        public var isStrip: Bool { mode == .strip }
+        public var isSeries: Bool { mode == .series }
         public var strip: FilmStripSelection?
         public var selectedIndex = 0
         public var activeSeconds: Double {
-            guard isStrip, let strip, strip.frames.indices.contains(selectedIndex) else { return seconds }
+            guard mode != .single, let strip, strip.frames.indices.contains(selectedIndex) else { return seconds }
             return strip.frames[selectedIndex].seconds
         }
         public var format: FilmStillFormat = .story
@@ -27,7 +31,13 @@ public struct FilmStillFeature {
         public var isGrading = false
         public var swatches: [Data] = []
         public var thumbnails: [Data] = []
-        public var jpeg: Data?
+        // 한 장과 세 장 모두 렌더링에 성공한 전체 결과만 게시한다.
+        var renderedJPEGs: [Data] = []
+        public var seriesJPEGs: [Data] { isSeries ? renderedJPEGs : [] }
+        public var jpeg: Data? {
+            let index = isSeries ? selectedIndex : 0
+            return renderedJPEGs.indices.contains(index) ? renderedJPEGs[index] : nil
+        }
         public var isRendering = false
         public var loadFailed = false
         public var saveStatus: SaveStatus = .idle
@@ -46,6 +56,7 @@ public struct FilmStillFeature {
         case task
         case formatSelected(FilmStillFormat)
         case stripModeChanged(Bool)
+        case seriesModeChanged(Bool)
         case gradingChanged(Bool)
         case printSelected(FilmPrint)
         case intensityChanged(Int)
@@ -60,11 +71,14 @@ public struct FilmStillFeature {
         case thumbnailsLoaded([Data])
         case swatchesLoaded(Int, [Data])
         case frameRendered(Int, Data?)
+        case seriesRendered(Int, [Data]?)
         case saveFinished(Int, FilmPhotoSaveResult)
+        case seriesSaveFinished(Int, FilmPhotoBatchResult)
     }
 
     @Dependency(\.stillSource) private var makeSource
     @Dependency(\.stillWriter) private var writer
+    @Dependency(\.seriesWriter) private var seriesWriter
     @Dependency(\.continuousClock) private var clock
     private enum CancelID: Hashable { case load, frame(Int), swatches(Int) }
 
@@ -98,13 +112,11 @@ public struct FilmStillFeature {
                 return render(&state)
 
             case let .stripModeChanged(enabled):
-                guard state.canEdit, state.isStrip != enabled else { return .none }
-                if enabled && state.strip == nil {
-                    state.strip = FilmStripSelection(duration: state.duration)
-                }
-                state.isStrip = enabled
-                let frame = render(&state)
-                return state.isGrading ? .merge(frame, refreshSwatches(&state)) : frame
+                return changeMode(enabled ? .strip : .single, state: &state)
+
+            case let .seriesModeChanged(enabled):
+                guard enabled || state.isSeries else { return .none }
+                return changeMode(enabled ? .series : .strip, state: &state)
 
             case let .gradingChanged(enabled):
                 guard state.canEdit, state.isGrading != enabled else { return .none }
@@ -130,11 +142,11 @@ public struct FilmStillFeature {
                 return render(&state, delay: .milliseconds(32))
 
             case let .selectFrame(index):
-                guard state.canEdit, !state.isGrading, state.isStrip,
+                guard state.canEdit, state.isSeries || (state.isStrip && !state.isGrading), index != state.selectedIndex,
                       state.strip?.frames.indices.contains(index) == true else { return .none }
-                // 선택 표시는 편집 화면에만 있으므로 JPEG를 바꾸지 않는다.
+                // 이미 만든 세 장에서 미리보기만 바꾼다. 저장 완료 상태도 유지한다.
                 state.selectedIndex = index
-                return .none
+                return state.isGrading ? refreshSwatches(&state) : .none
 
             case let .positionChanged(index, position):
                 guard state.canEdit, !state.isGrading, state.isStrip, position.isFinite,
@@ -156,7 +168,7 @@ public struct FilmStillFeature {
                 guard state.canEdit, !state.isGrading, seconds.isFinite else { return .none }
                 let position = min(max(seconds, 0), state.duration)
                 guard position != state.activeSeconds else { return .none }
-                if state.isStrip {
+                if state.mode != .single {
                     guard var strip = state.strip, strip.frames.indices.contains(state.selectedIndex) else { return .none }
                     strip.frames[state.selectedIndex].seconds = position
                     state.strip = strip
@@ -166,13 +178,23 @@ public struct FilmStillFeature {
                 return render(&state, delay: .milliseconds(80))
 
             case let .frameRendered(id, data):
-                guard state.requestID == id, state.isRendering else { return .none }
+                guard !state.isSeries, state.requestID == id, state.isRendering else { return .none }
                 state.isRendering = false
                 guard let data, !data.isEmpty else {
                     state.loadFailed = true
                     return .none
                 }
-                state.jpeg = data
+                state.renderedJPEGs = [data]
+                return .none
+
+            case let .seriesRendered(id, images):
+                guard state.isSeries, state.requestID == id, state.isRendering else { return .none }
+                state.isRendering = false
+                guard let images, images.count == 3, images.allSatisfy({ !$0.isEmpty }) else {
+                    state.loadFailed = true
+                    return .none
+                }
+                state.renderedJPEGs = images
                 return .none
 
             case .retryTapped:
@@ -185,9 +207,18 @@ public struct FilmStillFeature {
                 return save(&state)
 
             case let .saveFinished(id, result):
-                guard state.requestID == id, state.saveStatus == .saving else { return .none }
+                guard !state.isSeries, state.requestID == id, state.saveStatus == .saving else { return .none }
                 switch result {
                 case .ok: state.saveStatus = .saved
+                case .denied: state.saveStatus = .denied
+                case .failed: state.saveStatus = .failed
+                }
+                return .none
+
+            case let .seriesSaveFinished(id, result):
+                guard state.isSeries, state.requestID == id, state.saveStatus == .saving else { return .none }
+                switch result {
+                case .saved: state.saveStatus = .saved
                 case .denied: state.saveStatus = .denied
                 case .failed: state.saveStatus = .failed
                 }
@@ -204,6 +235,16 @@ public struct FilmStillFeature {
                               .cancel(id: CancelID.swatches(previousSwatchID)))
             }
         }
+    }
+
+    private func changeMode(_ mode: Mode, state: inout State) -> Effect<Action> {
+        guard state.canEdit, state.mode != mode else { return .none }
+        if mode != .single && state.strip == nil {
+            state.strip = FilmStripSelection(duration: state.duration)
+        }
+        state.mode = mode
+        let frame = render(&state)
+        return state.isGrading ? .merge(frame, refreshSwatches(&state)) : frame
     }
 
     /// 견본은 선택 시각만 사용한다. 색감, 강도, 비율을 바꿔도 다시 만들지 않는다.
@@ -248,19 +289,24 @@ public struct FilmStillFeature {
         state.loadFailed = false
         state.saveStatus = .idle
         // 새 장면을 고른 즉시 이전 JPEG의 공유·저장을 차단한다.
-        state.jpeg = nil
-        let strip = state.isStrip ? state.strip : nil
-        let effect = Effect<Action>.run { [id = state.requestID, seconds = state.seconds,
+        state.renderedJPEGs = []
+        let effect = Effect<Action>.run { [id = state.requestID, seconds = state.seconds, mode = state.mode, strip = state.strip,
                                            format = state.format, grade = state.grade] send in
             if let delay { try await clock.sleep(for: delay) }
             try Task.checkCancellation()
-            let data: Data?
-            if let strip {
-                data = try? await source.stripJPEG(strip, format, grade)
-            } else {
-                data = try? await source.jpeg(seconds, format, grade)
+            switch mode {
+            case .single:
+                let data = try? await source.jpeg(seconds, format, grade)
+                await send(.frameRendered(id, data))
+            case .strip:
+                guard let strip else { await send(.frameRendered(id, nil)); return }
+                let data = try? await source.stripJPEG(strip, format, grade)
+                await send(.frameRendered(id, data))
+            case .series:
+                guard let strip else { await send(.seriesRendered(id, nil)); return }
+                let images = try? await source.seriesJPEGs(strip, format, grade)
+                await send(.seriesRendered(id, images))
             }
-            await send(.frameRendered(id, data))
         }
         .cancellable(id: CancelID.frame(state.requestID))
         return .merge(.cancel(id: CancelID.frame(previousID)), effect)
@@ -269,8 +315,14 @@ public struct FilmStillFeature {
     private func save(_ state: inout State) -> Effect<Action> {
         guard let data = state.jpeg, !state.isRendering, !state.loadFailed,
               state.saveStatus != .saving, state.saveStatus != .saved else { return .none }
+        guard !state.isSeries || state.seriesJPEGs.count == 3 else { return .none }
         state.saveStatus = .saving
         state.requestID &+= 1
+        if state.isSeries {
+            return .run { [id = state.requestID, images = state.seriesJPEGs] send in
+                await send(.seriesSaveFinished(id, seriesWriter(images)))
+            }
+        }
         return .run { [id = state.requestID] send in
             await send(.saveFinished(id, writer(data)))
         }
@@ -283,6 +335,7 @@ struct FilmStillSource: Equatable, Sendable {
     let duration: @Sendable () async throws -> Double
     let jpeg: @Sendable (Double, FilmStillFormat, FilmGrade) async throws -> Data
     let stripJPEG: @Sendable (FilmStripSelection, FilmStillFormat, FilmGrade) async throws -> Data
+    let seriesJPEGs: @Sendable (FilmStripSelection, FilmStillFormat, FilmGrade) async throws -> [Data]
     let swatches: @Sendable (Double) async throws -> [Data]
     let thumbnails: @Sendable (Int) async throws -> [Data]
 
@@ -297,6 +350,7 @@ private enum FilmStillSourceKey: DependencyKey {
             duration: { try await renderer.duration() },
             jpeg: { try await renderer.jpeg(at: $0, format: $1, grade: $2) },
             stripJPEG: { try await renderer.stripJPEG($0, format: $1, grade: $2) },
+            seriesJPEGs: { try await renderer.seriesJPEGs($0, format: $1, grade: $2) },
             swatches: { try await renderer.swatches(at: $0) },
             thumbnails: { try await renderer.thumbnails(count: $0) }
         )

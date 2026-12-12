@@ -6,6 +6,73 @@ import UniformTypeIdentifiers
 @testable import FilmStillFeature
 
 struct FilmStillRendererTests {
+    @Test(arguments: FilmStillFormat.allCases)
+    func seriesKeepsReverseOrderAndEveryFullFrameEdge(_ format: FilmStillFormat) async throws {
+        let url = try await movie()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let renderer = FilmStillRenderer(url: url)
+        let selection = FilmStripSelection(frames: [
+            FilmStripFrame(seconds: 1, position: 0),
+            FilmStripFrame(seconds: 0.5, position: 1),
+            FilmStripFrame(seconds: 0, position: 0.25),
+        ], paper: .ink)
+        let photos = try await renderer.seriesJPEGs(selection, format: format)
+        try #require(photos.count == 3)
+        for (data, moment) in zip(photos, [3, 2, 0]) {
+            let image = try decode(data)
+            #expect(image.width == 1080 && image.height == format.height)
+            try checkFrame(image, index: moment)
+            // 단일 인화의 상하 크롭이나 검정 인화지 없이 영상 전체와 날짜 자리가 남아야 한다.
+            let top = try pixel(image, x: 540, y: 20)
+            let bottom = try pixel(image, x: 540, y: image.height - 20)
+            let date = try pixel(image, x: format == .story ? 1050 : 900, y: image.height - 20)
+            #expect(top.r > 180 && top.g < 60 && top.b < 60)
+            #expect(bottom.r > 180 && bottom.g > 180 && bottom.b < 60)
+            #expect(min(date.r, date.g, date.b) > 200)
+        }
+    }
+
+    @Test func seriesRepeatsIdenticalTimesAndMatchesSinglePhotoGrade() async throws {
+        let url = try await movie(nativePatches: true)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let renderer = FilmStillRenderer(url: url)
+        let selection = FilmStripSelection(frames: [
+            FilmStripFrame(seconds: 0.5, position: 1),
+            FilmStripFrame(seconds: 0, position: 0.5),
+            FilmStripFrame(seconds: 0.5, position: 0),
+        ], paper: .light)
+        let grade = FilmGrade(style: .sunset, intensity: 75)
+        let photos = try await renderer.seriesJPEGs(selection, format: .feed, grade: grade)
+        try #require(photos.count == 3)
+        #expect(photos[0] == photos[2] && photos[0] != photos[1])
+        for index in 0..<2 {
+            let expected = try await renderer.jpeg(at: selection.frames[index].seconds, format: .feed, grade: grade)
+            #expect(photos[index] == expected)
+            #expect(try warmth(decode(photos[index])) > 10)
+        }
+    }
+
+    @Test func seriesNeverReturnsPartialResultsForMissingInvalidOrCancelledInput() async throws {
+        let url = try await movie()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let renderer = FilmStillRenderer(url: url)
+        let valid = FilmStripSelection(duration: 1)
+        var missing = valid
+        missing.frames.remove(at: 1)
+        var invalid = valid
+        invalid.frames[1].seconds = .nan
+        for selection in [missing, invalid] {
+            await #expect(throws: (any Error).self) {
+                try await renderer.seriesJPEGs(selection, format: .story)
+            }
+        }
+        let previous = Task { try await renderer.seriesJPEGs(valid, format: .story) }
+        previous.cancel()
+        await #expect(throws: CancellationError.self) { try await previous.value }
+        let recovered = try await renderer.seriesJPEGs(valid, format: .story)
+        #expect(recovered.count == 3)
+    }
+
     @Test func nativeStoryPreservesOriginalAndBlendsWarmAndCoolMidtones() async throws {
         let url = try await movie(nativePatches: true)
         defer { try? FileManager.default.removeItem(at: url) }
@@ -260,6 +327,9 @@ struct FilmStillRendererTests {
             await #expect(throws: (any Error).self) { try await renderer.thumbnails(count: 3) }
             await #expect(throws: (any Error).self) {
                 try await renderer.stripJPEG(FilmStripSelection(duration: 1), format: .story)
+            }
+            await #expect(throws: (any Error).self) {
+                try await renderer.seriesJPEGs(FilmStripSelection(duration: 1), format: .story)
             }
         }
     }

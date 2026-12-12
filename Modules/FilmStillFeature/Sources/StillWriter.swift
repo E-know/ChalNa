@@ -12,3 +12,14 @@ public extension DependencyValues {
         set { self[StillWriterKey.self] = newValue }
     }
 }
+
+private enum SeriesWriterKey: TestDependencyKey {
+    static let testValue: @Sendable ([Data]) async -> FilmPhotoBatchResult = { _ in .denied }
+}
+
+public extension DependencyValues {
+    var seriesWriter: @Sendable ([Data]) async -> FilmPhotoBatchResult {
+        get { self[SeriesWriterKey.self] }
+        set { self[SeriesWriterKey.self] = newValue }
+    }
+}

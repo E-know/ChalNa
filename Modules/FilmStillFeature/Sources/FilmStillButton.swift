@@ -14,7 +14,7 @@ public struct FilmStillButton: View {
             HStack(spacing: 12) {
                 Image(systemName: "photo")
                     .accessibilityHidden(true)
-                Text("한 장 만들기").font(ChalNaTypography.headline)
+                Text("사진 만들기").font(ChalNaTypography.headline)
                 Spacer(minLength: 0)
                 ChalNaIcon(.chevronRight, size: 15)
                     .foregroundStyle(ChalNaColor.textSecondary)

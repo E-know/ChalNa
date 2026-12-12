@@ -34,6 +34,7 @@ struct ChalNaApp: App {
             $0.filmComposer = AVFoundationCompositionService()
             $0.photoWriter = photos
             $0.stillWriter = photos.saveJPEGToPhotoLibrary
+            $0.seriesWriter = photos.saveJPEGsToPhotoLibrary
             $0.filmVideo = FilmVideoClient(
                 availability: photos.videoAvailability,
                 loadPlayerItem: photos.loadPlayerItem,

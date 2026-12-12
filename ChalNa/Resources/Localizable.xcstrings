@@ -5447,13 +5447,13 @@
         }
       }
     },
-    "한 장 만들기" : {
+    "사진 만들기" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Make a still"
+            "value" : "Make photos"
           }
         },
         "ja" : {
@@ -5742,13 +5742,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Triptych"
+            "value" : "Strip"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "3枚"
+            "value" : "3コマ"
           }
         }
       }
@@ -6123,6 +6123,108 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "3コマに同じ色合いが適用されます"
+          }
+        }
+      }
+    },
+    "세 장 따로" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3 photos"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3枚別々"
+          }
+        }
+      }
+    },
+    "순서대로 한 장씩 따로 저장해요" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save three separate photos in this order."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この順番で1枚ずつ保存します"
+          }
+        }
+      }
+    },
+    "세 장 공유" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share all 3"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3枚を共有"
+          }
+        }
+      }
+    },
+    "세 장 저장" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save all 3"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3枚を保存"
+          }
+        }
+      }
+    },
+    "· 3장" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "· 3 photos"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "· 3枚"
+          }
+        }
+      }
+    },
+    "사진 앱에 세 장을 저장했어요" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved 3 photos to Photos"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写真アプリに3枚保存しました"
           }
         }
       }

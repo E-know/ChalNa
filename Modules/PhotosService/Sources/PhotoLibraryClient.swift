@@ -3,7 +3,9 @@ import ComposableArchitecture
 import Photos
 import UIKit
 import AVFoundation
+import ImageIO
 import Models
+import UniformTypeIdentifiers
 import os
 
 public enum PhotoLibraryAccess: Sendable, Equatable {
@@ -57,6 +59,7 @@ public struct PhotoLibraryClient: Sendable {
     public var saveVideoToPhotoLibrary: @Sendable (_ url: URL) async -> PhotoSaveResult = { _ in .denied }
 
     public var saveJPEGToPhotoLibrary: @Sendable (_ data: Data) async -> PhotoSaveResult = { _ in .denied }
+    public var saveJPEGsToPhotoLibrary: @Sendable (_ data: [Data]) async -> FilmPhotoBatchResult = { _ in .denied }
 
     public var videoAvailability: @Sendable (_ assetID: String) -> PhotoVideoAvailability = { _ in .accessRequired }
     public var loadPlayerItem: @Sendable (_ assetID: String) async -> AVPlayerItem? = { _ in nil }
@@ -167,6 +170,18 @@ extension PhotoLibraryClient: DependencyKey {
                 let options = PHAssetResourceCreationOptions()
                 options.originalFilename = "ChalNa.jpg"
                 request.addResource(with: .photo, data: data, options: options)
+            }
+        },
+        saveJPEGsToPhotoLibrary: { images in
+            await PhotoBatchWriter.save(images, hasAccess: { await hasPhotoAddAccess() }) { batch in
+                try await PHPhotoLibrary.shared().performChanges {
+                    for photo in batch {
+                        let request = PHAssetCreationRequest.forAsset()
+                        let options = PHAssetResourceCreationOptions()
+                        options.originalFilename = photo.filename
+                        request.addResource(with: .photo, data: photo.data, options: options)
+                    }
+                }
             }
         },
         videoAvailability: { assetID in
@@ -362,12 +377,16 @@ private func writePHAssetResource(_ resource: PHAssetResource, to url: URL) asyn
     }
 }
 
-private func saveToPhotos(_ addResource: @escaping @Sendable (PHAssetCreationRequest) -> Void) async -> PhotoSaveResult {
+private func hasPhotoAddAccess() async -> Bool {
     var status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
     if status == .notDetermined {
         status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
     }
-    guard status == .authorized || status == .limited else { return .denied }
+    return status == .authorized || status == .limited
+}
+
+private func saveToPhotos(_ addResource: @escaping @Sendable (PHAssetCreationRequest) -> Void) async -> PhotoSaveResult {
+    guard await hasPhotoAddAccess() else { return .denied }
     let identifier = OSAllocatedUnfairLock<String?>(initialState: nil)
     do {
         try await PHPhotoLibrary.shared().performChanges {
@@ -382,5 +401,59 @@ private func saveToPhotos(_ addResource: @escaping @Sendable (PHAssetCreationReq
         return .ok(localIdentifier: localIdentifier)
     } catch {
         return .failed(error.localizedDescription)
+    }
+}
+
+enum PhotoBatchWriter {
+    struct Photo: Sendable, Equatable {
+        let filename: String
+        let data: Data
+    }
+
+    /// 권한을 요청하기 전에 세 장 모두 검사한다. 같은 사진을 여러 칸에 고른 경우도 순번을 유지한다.
+    static func save(
+        _ images: [Data],
+        hasAccess: @Sendable () async -> Bool,
+        commit: @Sendable ([Photo]) async throws -> Void
+    ) async -> FilmPhotoBatchResult {
+        guard images.count == 3 else { return .failed }
+        var batch: [Photo] = []
+        var height: Int?
+        for (index, data) in images.enumerated() {
+            guard !Task.isCancelled, let pixels = jpegHeight(data),
+                  height == nil || height == pixels else { return .failed }
+            height = pixels
+            batch.append(Photo(filename: "ChalNa-0\(index + 1).jpg", data: data))
+        }
+        guard !Task.isCancelled else { return .failed }
+        guard await hasAccess() else { return .denied }
+        guard !Task.isCancelled else { return .failed }
+        do {
+            try await commit(batch)
+            // 변경이 완료됐으면 사진 식별자 조회나 취소 때문에 재저장을 유도하지 않는다.
+            return .saved
+        } catch {
+            return .failed
+        }
+    }
+
+    private static func jpegHeight(_ data: Data) -> Int? {
+        autoreleasepool {
+            // 헤더만 남은 이미지도 크기가 읽히므로 종료 마커와 실제 디코딩 결과를 함께 확인한다.
+            guard data.suffix(2).elementsEqual([0xff, 0xd9]),
+                  let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  CGImageSourceGetType(source) as String? == UTType.jpeg.identifier,
+                  CGImageSourceGetCount(source) == 1,
+                  let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+                  properties[kCGImagePropertyPixelWidth] as? Int == 1080,
+                  let height = properties[kCGImagePropertyPixelHeight] as? Int,
+                  height == 1920 || height == 1350,
+                  (properties[kCGImagePropertyOrientation] as? Int ?? 1) == 1 else { return nil }
+            let options = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
+            guard let image = CGImageSourceCreateImageAtIndex(source, 0, options),
+                  image.width == 1080, image.height == height,
+                  CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else { return nil }
+            return height
+        }
     }
 }
