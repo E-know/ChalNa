@@ -9,6 +9,7 @@ public struct FilmStillView: View {
     @Environment(\.openURL) private var openURL
     // 탐색 중에는 마지막 사진을 남기되 새 장면을 렌더링할 때까지 공유와 저장은 잠근다.
     @State private var previewImage: UIImage?
+    @State private var showsStyles = false
     @State private var store: StoreOf<FilmStillFeature>
 
     public init(url: URL, title: String = "") {
@@ -60,6 +61,15 @@ public struct FilmStillView: View {
             .toolbar {
                 if store.duration > 0 {
                     ToolbarItem(placement: .principal) { modeSelector }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("내 사진 스타일", systemImage: store.savedStyle == nil ? "bookmark" : "bookmark.fill") {
+                            store.send(.refreshStyle)
+                            showsStyles = true
+                        }
+                        .tint(ChalNaColor.textPrimary)
+                        .disabled(isSaving)
+                        .accessibilityIdentifier("filmStill.style")
+                    }
                 }
                 ToolbarItem(placement: .cancellationAction) {
                     Button("닫기", systemImage: "xmark") {
@@ -72,6 +82,7 @@ public struct FilmStillView: View {
             }
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .sheet(isPresented: $showsStyles) { PrintStyleSheet(store: store) }
         .interactiveDismissDisabled(isSaving)
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: store.mode) { _, _ in previewImage = store.jpeg.flatMap { UIImage(data: $0) } }

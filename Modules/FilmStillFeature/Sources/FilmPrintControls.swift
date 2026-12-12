@@ -2,7 +2,7 @@ import ComposableArchitecture
 import DesignSystem
 import SwiftUI
 
-private extension FilmPrint {
+extension FilmPrint {
     var title: LocalizedStringKey {
         switch self {
         case .original: "원본"

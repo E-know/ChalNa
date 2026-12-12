@@ -30,6 +30,12 @@ public struct FilmStillFeature {
         public var format: FilmStillFormat = .story
         public var grade = FilmGrade()
         public var cover: PrintCover
+        var currentStyle: SavedPrintStyle {
+            SavedPrintStyle(format: format, grade: grade, coverPaper: cover.paper,
+                            stripPaper: strip?.paper ?? .light)
+        }
+        var savedStyle: SavedPrintStyle?
+        var styleWriteFailed = false
         var editor: Editor = .scene
         public var isGrading: Bool { editor == .grading }
         public var isDesigningCover: Bool { editor == .cover }
@@ -61,6 +67,10 @@ public struct FilmStillFeature {
 
     public enum Action {
         case task
+        case refreshStyle
+        case bookmarkStyle
+        case removeStyle
+        case applyStyle
         case formatSelected(FilmStillFormat)
         case stripModeChanged(Bool)
         case seriesModeChanged(Bool)
@@ -89,15 +99,44 @@ public struct FilmStillFeature {
     @Dependency(\.stillSource) private var makeSource
     @Dependency(\.stillWriter) private var writer
     @Dependency(\.seriesWriter) private var seriesWriter
+    @Dependency(\.savedPrintStyle) private var styles
     @Dependency(\.continuousClock) private var clock
     private enum CancelID: Hashable { case load, frame(Int), swatches(Int) }
 
     public var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
-            case .task:
-                guard state.duration == 0, !state.isRendering, !state.loadFailed else { return .none }
+            case .task, .refreshStyle:
+                guard state.saveStatus != .saving else { return .none }
+                state.savedStyle = styles.read()
+                state.styleWriteFailed = false
+                guard case .task = action, state.duration == 0, !state.isRendering, !state.loadFailed else { return .none }
                 return load(&state)
+
+            case .bookmarkStyle:
+                return writeStyle(state.currentStyle, state: &state)
+
+            case .removeStyle:
+                return writeStyle(nil, state: &state)
+
+            case .applyStyle:
+                guard state.canEdit, let style = state.savedStyle else { return .none }
+                let previous = state.currentStyle
+                guard style != previous else { return .none }
+                state.format = style.format
+                if previous.grade != style.grade { state.grade = style.grade }
+                state.cover.paper = style.coverPaper
+                if style.stripPaper != previous.stripPaper {
+                    if state.strip == nil { state.strip = FilmStripSelection(duration: state.duration) }
+                    state.strip?.paper = style.stripPaper
+                }
+                // 강도 0은 원본과 같고, 세 컷 인화지는 표지가 없을 때만 보인다.
+                let oldGrade = previous.grade.intensity == 0 ? FilmGrade() : previous.grade
+                let newGrade = style.grade.intensity == 0 ? FilmGrade() : style.grade
+                let paperChanged = state.isStrip && style.coverPaper == .none && style.stripPaper != previous.stripPaper
+                guard previous.format != style.format || previous.coverPaper != style.coverPaper ||
+                      oldGrade != newGrade || paperChanged else { return .none }
+                return render(&state)
 
             case let .durationLoaded(id, duration):
                 guard state.requestID == id, state.isRendering else { return .none }
@@ -260,6 +299,18 @@ public struct FilmStillFeature {
                               .cancel(id: CancelID.swatches(previousSwatchID)))
             }
         }
+    }
+
+    private func writeStyle(_ style: SavedPrintStyle?, state: inout State) -> Effect<Action> {
+        guard state.canEdit else { return .none }
+        state.styleWriteFailed = false
+        guard style != state.savedStyle else { return .none }
+        guard styles.write(style) else {
+            state.styleWriteFailed = true
+            return .none
+        }
+        state.savedStyle = style
+        return .none
     }
 
     private func changeEditor(_ editor: Editor, state: inout State) -> Effect<Action> {

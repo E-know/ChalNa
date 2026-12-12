@@ -92,6 +92,71 @@ final class HomeLibraryCoverUITests: XCTestCase {
         XCTAssertTrue(entry.waitForExistence(timeout: 5))
     }
 
+    func testBookmarkReopensWithoutApplyingAndNeverRestoresAPrivateTitle() {
+        let app = XCUIApplication()
+        app.launchEnvironment["CHALNA_APP_MODE"] = "devMock"
+        app.launchEnvironment["CHALNA_UI_TEST_ISOLATE_EXPORT_QUOTA"] = "1"
+        app.launchEnvironment["CHALNA_UI_TEST_STYLE_ID"] = UUID().uuidString
+        app.launchArguments += ["-AppleLanguages", "(ko)", "-filmStorageMode", "appAndPhotos"]
+        app.launch()
+        let original = "Summer-42"
+        _ = createFilm(in: app, title: original, keepAppCopy: true)
+        let entry = app.buttons["filmStill.open"].firstMatch
+        let styles = app.buttons["filmStill.style"].firstMatch
+        let story = app.buttons["filmStill.story"].firstMatch
+        let feed = app.buttons["filmStill.feed"].firstMatch
+        let cover = app.buttons["filmStill.cover"].firstMatch
+        let ink = app.buttons["filmStill.cover.ink"].firstMatch
+        let title = app.textFields["filmStill.coverTitle"].firstMatch
+        let sheetAction = app.buttons["style.apply"].firstMatch
+        let addStyle = app.buttons["style.save"].firstMatch
+
+        func tap(_ button: XCUIElement, line: UInt = #line) {
+            XCTAssertTrue(button.waitForExistence(timeout: 10), line: line)
+            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 6), line: line)
+            button.tap()
+        }
+
+        tap(entry)
+        tap(feed)
+        tap(cover)
+        tap(ink)
+        tap(app.buttons["filmStill.clearTitle"].firstMatch)
+        title.typeText("private\n")
+        tap(styles)
+        tap(addStyle)
+        XCTAssertTrue(addStyle.waitForNonExistence(timeout: 6))
+        app.terminate()
+        app.launch()
+        tap(app.buttons["home.latestFilm"].firstMatch)
+        if entry.waitForExistence(timeout: 8) && !entry.isHittable { app.swipeUp() }
+        tap(entry)
+        XCTAssertTrue(story.waitForExistence(timeout: 8))
+        XCTAssertTrue(story.isSelected)
+        tap(styles)
+        tap(sheetAction)
+        XCTAssertTrue(sheetAction.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(feed.isSelected)
+        tap(cover)
+        XCTAssertTrue(ink.isSelected)
+        XCTAssertEqual(title.value as? String, original)
+        tap(story)
+        tap(styles)
+        tap(app.buttons["style.replace"].firstMatch)
+        tap(app.alerts.buttons.matching(NSPredicate(format: "label == %@", "교체")).firstMatch)
+        XCTAssertTrue(sheetAction.waitForNonExistence(timeout: 6))
+        tap(styles)
+        XCTAssertTrue(sheetAction.waitForExistence(timeout: 6))
+        XCTAssertFalse(sheetAction.isEnabled)
+        tap(app.buttons["style.remove"].firstMatch)
+        tap(app.alerts.buttons.matching(NSPredicate(format: "label == %@", "삭제")).firstMatch)
+        XCTAssertTrue(sheetAction.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(story.isSelected)
+        XCTAssertEqual(title.value as? String, original)
+        tap(styles)
+        XCTAssertTrue(addStyle.waitForExistence(timeout: 6))
+    }
+
     func testCoverUsesTheFilmTitleButEditsDoNotRenameTheFilm() {
         let app = XCUIApplication()
         app.launchEnvironment["CHALNA_APP_MODE"] = "devMock"

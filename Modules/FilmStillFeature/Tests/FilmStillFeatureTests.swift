@@ -810,6 +810,159 @@ struct FilmStillFeatureTests {
         await store.send(.coverTitleChanged("변경"))
     }
 
+    @Test func openingAnotherFilmReadsStyleWithoutApplyingIt() async {
+        let saved = SavedPrintStyle(format: .feed, grade: .init(style: .sunset, intensity: 57),
+                                    coverPaper: .ink, stripPaper: .ink)
+        let initial = FilmStillFeature.State(url: url, title: "새 필름")
+        let store = TestStore(initialState: initial) { FilmStillFeature() } withDependencies: {
+            $0.savedPrintStyle.read = { saved }
+            $0.stillSource = { url in
+                FilmStillSource(url: url, duration: { 3 }, jpeg: { seconds, format, grade, cover in
+                    #expect(seconds == 0 && format == .story && grade == FilmGrade())
+                    #expect(cover == PrintCover(paper: .none, title: "새 필름"))
+                    return Data([1])
+                }, stripJPEG: { _, _, _, _ in throw CocoaError(.featureUnsupported) },
+                   seriesJPEGs: { _, _, _, _ in [] }, swatches: { _ in [] },
+                   thumbnails: { _ in throw CocoaError(.fileReadCorruptFile) })
+            }
+        }
+        store.exhaustivity = .off
+        await store.send(.task)
+        await store.receive(\.durationLoaded)
+        await store.receive(\.frameRendered)
+        #expect(store.state.savedStyle == saved && store.state.currentStyle == initial.currentStyle)
+        #expect(store.state.strip == nil && store.state.cover.title == "새 필름")
+        await store.finish()
+    }
+
+    @Test func bookmarkNormalizesOriginalAndOnlyChangesOnSuccessfulWrites() async {
+        let previous = SavedPrintStyle(format: .feed, grade: .init(style: .tide), coverPaper: .white, stripPaper: .ink)
+        let stored = LockIsolated<SavedPrintStyle?>(previous)
+        let writes = LockIsolated<[SavedPrintStyle?]>([])
+        let allow = LockIsolated(false)
+        var state = loadedState()
+        state.grade = FilmGrade(style: .original, intensity: 34)
+        state.cover.title = "다른 필름으로 넘기지 않는 제목"
+        state.saveStatus = .saved
+        let style = state.currentStyle
+        #expect(style.grade == FilmGrade())
+        let store = TestStore(initialState: state) { FilmStillFeature() } withDependencies: {
+            $0.savedPrintStyle.read = { stored.value }
+            $0.savedPrintStyle.write = { style in
+                writes.withValue { $0.append(style) }
+                guard allow.value else { return false }
+                stored.withValue { $0 = style }
+                return true
+            }
+        }
+        await store.send(.refreshStyle) { $0.savedStyle = previous }
+        await store.send(.bookmarkStyle) { $0.styleWriteFailed = true }
+        #expect(stored.value == previous)
+        allow.withValue { $0 = true }
+        await store.send(.bookmarkStyle) {
+            $0.styleWriteFailed = false
+            $0.savedStyle = style
+        }
+        await store.send(.bookmarkStyle)
+        await store.send(.applyStyle)
+        #expect(store.state.grade.intensity == 34 && stored.value == style)
+        allow.withValue { $0 = false }
+        await store.send(.removeStyle) { $0.styleWriteFailed = true }
+        #expect(stored.value == style)
+        allow.withValue { $0 = true }
+        await store.send(.removeStyle) {
+            $0.styleWriteFailed = false
+            $0.savedStyle = nil
+        }
+        await store.send(.removeStyle)
+        await store.send(.applyStyle)
+        #expect(stored.value == nil && writes.value == [style, style, nil, nil])
+        #expect(store.state.jpeg == state.jpeg && store.state.saveStatus == .saved)
+    }
+
+    @Test func applyingStyleRendersOnceAndKeepsSeriesSelectionTitleAndPosition() async {
+        let style = SavedPrintStyle(format: .feed, grade: .init(style: .silver, intensity: 55),
+                                    coverPaper: .ink, stripPaper: .ink)
+        let expected = FilmStripSelection(frames: [
+            FilmStripFrame(seconds: 2, position: 1), FilmStripFrame(seconds: 0), FilmStripFrame(seconds: 2, position: 0)
+        ], paper: .ink)
+        let requests = LockIsolated(0)
+        var state = loadedState(seriesJPEGs: { strip, format, grade, cover in
+            requests.withValue { $0 += 1 }
+            #expect(strip == expected && format == style.format && grade == style.grade)
+            #expect(cover == PrintCover(paper: .ink, title: "현재 필름"))
+            return [Data([1]), Data([2]), Data([3])]
+        })
+        state.cover.title = "현재 필름"
+        state.seconds = 1.25
+        state.mode = .series
+        state.selectedIndex = 2
+        state.strip = FilmStripSelection(frames: expected.frames, paper: .light)
+        state.savedStyle = style
+        state.saveStatus = .saved
+        state.renderedJPEGs = Array(repeating: Data([9]), count: 3)
+        let store = TestStore(initialState: state) { FilmStillFeature() }
+        store.exhaustivity = .off
+        await store.send(.applyStyle)
+        #expect(store.state.seriesJPEGs.isEmpty && store.state.isRendering && store.state.saveStatus == .idle)
+        await store.receive(\.seriesRendered)
+        #expect(store.state.activeSeconds == 2 && store.state.seconds == 1.25 && store.state.jpeg == Data([3]))
+        #expect(store.state.currentStyle == style && store.state.strip == expected)
+        await store.send(.applyStyle)
+        await store.finish()
+        #expect(requests.value == 1 && store.state.requestID == state.requestID + 1)
+    }
+
+    @Test func hiddenPaperAndZeroStrengthDoNotInvalidateSavedPhoto() async {
+        var state = loadedState(stripJPEG: { selection, _, _, _ in
+            #expect(selection.paper == .ink)
+            return Data([3])
+        })
+        state.saveStatus = .saved
+        state.savedStyle = SavedPrintStyle(format: .story, grade: .init(style: .sunset, intensity: 0),
+                                           coverPaper: .none, stripPaper: .ink)
+        let store = TestStore(initialState: state) { FilmStillFeature() }
+        store.exhaustivity = .off
+        await store.send(.applyStyle)
+        #expect(store.state.currentStyle == store.state.savedStyle)
+        #expect(store.state.jpeg == state.jpeg && store.state.requestID == state.requestID)
+        #expect(store.state.saveStatus == .saved && store.state.mode == .single)
+        await store.send(.stripModeChanged(true))
+        await store.receive(\.frameRendered)
+        #expect(store.state.strip?.paper == .ink && store.state.jpeg == Data([3]))
+        await store.finish()
+    }
+
+    @Test(arguments: [PrintPaper.none, .white])
+    func stripPaperOnlyRendersIfVisible(cover: PrintPaper) async {
+        var state = loadedState()
+        state.mode = .strip
+        state.cover.paper = cover
+        state.strip = FilmStripSelection(duration: state.duration)
+        state.savedStyle = SavedPrintStyle(format: state.format, grade: state.grade, coverPaper: cover, stripPaper: .ink)
+        let store = Store(initialState: state) { FilmStillFeature() }
+        await store.send(.applyStyle).finish()
+        #expect(store.strip?.paper == .ink)
+        #expect(store.requestID == (cover == .none ? 1 : 0))
+        #expect(store.jpeg == (cover == .none ? Data([3]) : state.jpeg))
+    }
+
+    @Test func photoWriteLocksStyleCommands() async {
+        var state = loadedState()
+        state.saveStatus = .saving
+        state.savedStyle = SavedPrintStyle(format: .feed, grade: .init(), coverPaper: .ink, stripPaper: .ink)
+        let store = TestStore(initialState: state) { FilmStillFeature() } withDependencies: {
+            $0.savedPrintStyle.write = { _ in
+                Issue.record("Photo save must lock style changes")
+                return true
+            }
+        }
+        await store.send(.refreshStyle)
+        await store.send(.bookmarkStyle)
+        await store.send(.applyStyle)
+        await store.send(.removeStyle)
+    }
+
     @Test func closingClearsTheRendererAndCancelsPendingFrameWork() async {
         let clock = TestClock()
         let state = loadedState(jpeg: { _, _, _, _ in
