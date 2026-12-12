@@ -1,4 +1,5 @@
 import Foundation
+import CoreMedia
 import Testing
 import ComposableArchitecture
 import PhotosService
@@ -377,6 +378,49 @@ extension MediaPickerPreviewTests {
 }
 
 extension MediaPickerPreviewTests {
+    @Test func delayedVideoKeepsItsSourcePositionAfterTrimmingAndReselection() throws {
+        let item = PickedMedia(id: "video", kind: .video, thumbnailData: Data([1]),
+                               videoURL: URL(fileURLWithPath: "/arbitrary.mov"), capturedAt: nil,
+                               duration: 1.25, displaySize: nil, sourceStart: 0.02)
+        var state = MediaPickerFeature.State()
+        Self.finishImport([item], in: &state)
+        let loaded = try #require(state.media[item.id])
+        #expect(loaded.sourceStart == item.sourceStart && loaded.duration == 1.25)
+        var clip = try #require(state.timelineClips().first)
+        #expect(clip.sourceStart == 0.02 && clip.trimRange == 0...1.25)
+        clip.setTrimRange(0.25...0.75)
+        let duplicate = Self.copyScene(clip)
+        state.resumeEditing([clip, duplicate])
+        Self.finishImport([item], in: &state)
+        #expect(state.timelineClips() == [clip, duplicate])
+        #expect(abs(clip.fileTrimRange.lowerBound - 0.27) < 0.000001)
+        #expect(duplicate.sourceStart == 0.02 && duplicate.fileTrimRange.lowerBound == 0.02)
+    }
+
+    @MainActor
+    @Test func librarySourceUsesTheSameRelativeTimingWithoutReadingAnInjectedURL() async throws {
+        let asset = makeAsset()
+        var state = MediaPickerFeature.State()
+        state.photoAssets = [asset]
+        state.selectedAssetIDs = [asset.id]
+        let store = Store(initialState: state) { MediaPickerFeature() } withDependencies: {
+            $0.photoLibraryClient.loadThumbnail = { _ in Data([1]) }
+            $0.photoLibraryClient.loadVideoURL = { _, _ in URL(fileURLWithPath: "/arbitrary.mov") }
+            $0.photoLibraryClient.loadVideoRange = { _ in
+                CMTimeRange(start: CMTime(value: 1, timescale: 50), duration: CMTime(value: 1, timescale: 1))
+            }
+            $0.photoLibraryClient.loadVideoDuration = { _ in
+                Issue.record("영상 구간이 있으면 전체 파일 길이를 다시 읽지 않는다.")
+                return 3
+            }
+            $0.photoLibraryClient.loadCapturedAt = { _ in nil }
+            $0.photoLibraryClient.loadDisplaySize = { _ in nil }
+        }
+        await store.send(.startSyncingMedia(ids: [asset.id])).finish()
+        let clip = try #require(store.state.timelineClips().first)
+        #expect(clip.trimRange == 0...1 && clip.fileTrimRange == 0.02...1.02)
+    }
+
     @Test func resumeKeepsInterleavedEditsAndSortsOnlyTheNewSources() throws {
         let day = Date(timeIntervalSince1970: 1_700_000_000)
         var state = MediaPickerFeature.State()
@@ -569,7 +613,7 @@ extension MediaPickerPreviewTests {
         Clip(kind: clip.kind, capturedAt: clip.capturedAt, duration: clip.sourceDuration,
              preset: clip.preset, thumbnailData: clip.thumbnailData, videoURL: clip.videoURL,
              displaySize: clip.displaySize, hasCaptureDate: clip.hasCaptureDate,
-             lease: clip.lease, selectionID: clip.selectionID)
+             lease: clip.lease, selectionID: clip.selectionID, sourceStart: clip.sourceStart)
     }
 
     private static func failure(_ id: String) -> PickedMedia {

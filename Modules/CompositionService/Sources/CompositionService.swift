@@ -254,23 +254,26 @@ public actor AVFoundationCompositionService: CompositionServicing {
         var cursor = CMTime.zero
         var layerInstructions: [(timeRange: CMTimeRange, transform: CGAffineTransform, capturedAt: Date, stamp: FilmStamp, clipID: Clip.ID)] = []
 
-        let frameDuration = CMTime(value: 1, timescale: 30)
+        let frameDuration = CMTime(value: 1, timescale: FilmVideoOutput.framesPerSecond)
         for (index, clip) in clips.enumerated() {
             try Task.checkCancellation()
             // 한 장면이라도 빠지면 이후 가사 시점과 보관할 필름 길이가 모두 어긋난다.
             let unavailable = ExportError.unavailableClip(number: index + 1)
             guard let videoURL = clip.videoURL, videoURL.isFileURL else { throw unavailable }
-            let asset = AVURLAsset(url: videoURL)
+            let asset = AVURLAsset(url: videoURL, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
             guard let assetVideoTrack = (try? await asset.loadTracks(withMediaType: .video))?.first,
                   let assetDuration = try? await asset.load(.duration),
-                  assetDuration.isNumeric, assetDuration > .zero,
-                  let videoRange = try? await assetVideoTrack.load(.timeRange),
-                  videoRange.start.isNumeric, videoRange.duration.isNumeric, videoRange.duration > .zero
+                  let trackRange = try? await assetVideoTrack.load(.timeRange),
+                  let videoRange = Clip.playableVideoRange(fileDuration: assetDuration, trackRange: trackRange)
             else { throw unavailable }
 
-            let scale = max(600, assetDuration.timescale)
-            let start = CMTime(seconds: clip.trimRange.lowerBound, preferredTimescale: scale)
-            let end = CMTime(seconds: clip.trimRange.upperBound, preferredTimescale: scale)
+            // 편집 구간에 소스 시작점을 한 번만 적용한다. 트랙과 일치하는 양 끝은 원래 유리수를 보존한다.
+            let fileRange = clip.fileTrimRange
+            let scale = max(60_000, assetDuration.timescale, trackRange.duration.timescale)
+            let start = fileRange.lowerBound == videoRange.start.seconds ? videoRange.start
+                : CMTime(seconds: fileRange.lowerBound, preferredTimescale: scale)
+            let end = fileRange.upperBound == videoRange.end.seconds ? videoRange.end
+                : CMTime(seconds: fileRange.upperBound, preferredTimescale: scale)
             guard start.isNumeric, end.isNumeric, start < min(end, assetDuration) else { throw unavailable }
             let requested = CMTimeRange(start: start, end: min(end, assetDuration))
             let timeRange = CMTimeRangeGetIntersection(requested, otherRange: videoRange)

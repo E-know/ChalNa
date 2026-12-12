@@ -1,5 +1,5 @@
-Make a Palette cover from the colors in your photos
+Keep lyrics in sync across short cuts
 
-Pick three photos with different colors. Under Cover, choose Palette. Look for tinted paper and a thin color strip beneath the image. A three-frame print shows one color from each frame, starting with the top photo. Reframe one photo and check how its color changes.
+Repeat a video where the audio starts earlier or ends later than the picture. Timing now follows the visible video. Trim and duplicate a middle section and add a photo at the end. Compare the first and last scenes, sound, titles and total length with the preview.
 
-For a 4:5 feed post, enter a title and switch to three separate prints. Each page has its own three shades and a page number. Compare the saved photos with the previews. Apply the saved style to a different photo and check that its colors come from the new image.
+Set a photo to 0.5 seconds, then choose lyrics. The first line shown in the preview should appear in at least one frame of the finished film. Try a line that changes just before the film ends.

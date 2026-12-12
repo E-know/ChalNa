@@ -27,6 +27,9 @@ public enum FilmAudioLevel: String, CaseIterable, Sendable {
 
 /// 영상 제작 시작 시 선택한 출력을 하나의 값으로 고정한다.
 public struct FilmVideoOutput: Equatable, Sendable {
+    /// 원본의 프레임률과 별개로 합성과 가사 미리보기가 함께 쓰는 출력 기준.
+    public static let framesPerSecond: Int32 = 30
+
     public let resolution: FilmOutputResolution
     public let aspect: FilmOutputAspect
     public let grade: FilmGrade

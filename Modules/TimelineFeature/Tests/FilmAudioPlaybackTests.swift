@@ -14,6 +14,40 @@ struct FilmAudioPlaybackTests {
         return Clip(kind: kind, capturedAt: Date(), duration: 1, preset: .cafe, videoURL: url)
     }
 
+    @Test func sourceStartIsUsedForPlaybackBoundariesButExcludedFromElapsedTime() async throws {
+        let source = try clip()
+        var selected = Clip(kind: .video, capturedAt: .now, duration: 0.875, preset: .cafe,
+                            videoURL: source.videoURL, sourceStart: 0.125)
+        selected.setTrimRange(0.125...0.625)
+        let playback = ClipPlaybackController()
+        var positions: [Double] = []
+        playback.onElapsed = { positions.append($0) }
+        playback.load(clip: selected)
+        defer { playback.load(clip: nil) }
+        let item = try #require(playback.player.currentItem)
+        #expect(item.forwardPlaybackEndTime.seconds == 0.75)
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(6)
+        while (item.status == .unknown || abs(item.currentTime().seconds - 0.25) > 0.01), clock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(abs(item.currentTime().seconds - 0.25) < 0.01)
+        let reached = await playback.player.seek(to: CMTime(value: 1, timescale: 2),
+                                                 toleranceBefore: .zero, toleranceAfter: .zero)
+        try #require(reached)
+        let updated = clock.now + .seconds(2)
+        while !positions.contains(where: { abs($0 - 0.25) < 0.01 }), clock.now < updated {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(positions.contains { abs($0 - 0.25) < 0.01 })
+        playback.seekToStart()
+        let reset = clock.now + .seconds(2)
+        while abs(item.currentTime().seconds - 0.25) > 0.01, clock.now < reset {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(abs(item.currentTime().seconds - 0.25) < 0.01)
+    }
+
     @Test func editingPlaybackUsesMovieAudioEvenIfPreviouslyAmbient() throws {
         let session = AVAudioSession.sharedInstance()
         let original = (session.category, session.mode, session.categoryOptions)

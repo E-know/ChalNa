@@ -155,7 +155,7 @@ struct MediaPreviewSheet: View {
             controller.stop()
             return
         }
-        controller.start(url: url, duration: duration)
+        controller.start(url: url, duration: duration, sourceStart: media.sourceStart)
     }
 }
 
@@ -169,27 +169,33 @@ final class PreviewPlaybackController {
 
     private var endObserver: NSObjectProtocol?
     private var currentURL: URL?
+    private var currentRange: CMTimeRange?
 
-    func start(url: URL, duration: TimeInterval) {
-        if currentURL == url, player.currentItem != nil {
+    func start(url: URL, duration: TimeInterval, sourceStart: TimeInterval = 0) {
+        let start = CMTime(seconds: sourceStart, preferredTimescale: 60_000)
+        let end = CMTime(seconds: sourceStart + duration, preferredTimescale: 60_000)
+        let range = CMTimeRange(start: start, end: end)
+        if currentURL == url, currentRange == range, player.currentItem != nil {
             player.playWithFilmAudio()
             isPlaying = true
             return
         }
         stop()
         currentURL = url
+        currentRange = range
 
-        let item = AVPlayerItem(url: url)
-        item.forwardPlaybackEndTime = CMTime(seconds: duration, preferredTimescale: 60_000)
+        let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        let item = AVPlayerItem(asset: asset)
+        item.forwardPlaybackEndTime = range.end
         player.replaceCurrentItem(with: item)
-        player.seek(to: .zero)
+        player.seek(to: start, toleranceBefore: .zero, toleranceAfter: .zero)
         endObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime,
             object: item,
             queue: .main
         ) { [weak self] _ in
             guard let self, isPlaying, player.currentItem === item else { return }
-            player.seek(to: .zero)
+            player.seek(to: start, toleranceBefore: .zero, toleranceAfter: .zero)
             player.playWithFilmAudio()
         }
         player.playWithFilmAudio()
@@ -215,6 +221,7 @@ final class PreviewPlaybackController {
         endObserver = nil
         player.replaceCurrentItem(with: nil)
         currentURL = nil
+        currentRange = nil
     }
 
     deinit {

@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreMedia
 import Foundation
 
 public enum ClipKind: String, Hashable, Sendable {
@@ -28,6 +29,8 @@ public struct Clip: Identifiable, Hashable, Sendable {
     public let lease: ClipSourceLease?
     /// 편집 중 같은 원본에서 나온 장면을 묶는다. 보관함이나 출력 파일에 저장하지 않는다.
     public let selectionID: UUID?
+    /// 파일 안에서 실제 영상이 시작하는 시각. 편집·가사·재생 길이는 이 값을 제외한 상대 초다.
+    public let sourceStart: TimeInterval
     public let sourceDuration: TimeInterval
     public private(set) var trimRange: ClosedRange<TimeInterval>
     public var duration: TimeInterval { trimRange.upperBound - trimRange.lowerBound }
@@ -54,7 +57,8 @@ public struct Clip: Identifiable, Hashable, Sendable {
         displaySize: CGSize? = nil,
         hasCaptureDate: Bool = true,
         lease: ClipSourceLease? = nil,
-        selectionID: UUID? = nil
+        selectionID: UUID? = nil,
+        sourceStart: TimeInterval = 0
     ) {
         self.id = id
         self.kind = kind
@@ -64,8 +68,11 @@ public struct Clip: Identifiable, Hashable, Sendable {
         self.selectionID = selectionID
         // 길이 미상 클립의 기존 타임라인 재생값은 실제 편집 가능한 원본 길이와 구분한다.
         let seconds = duration ?? 0
-        self.sourceDuration = seconds.isFinite ? max(0, seconds) : 0
-        self.trimRange = 0...(duration == nil ? 3 : sourceDuration)
+        let valid = sourceStart.isFinite && sourceStart >= 0 && seconds.isFinite
+            && seconds >= 0 && (sourceStart + seconds).isFinite
+        self.sourceStart = valid ? sourceStart : 0
+        self.sourceDuration = valid ? seconds : 0
+        self.trimRange = 0...(duration == nil && valid ? 3 : sourceDuration)
         self.preset = preset
         self.thumbnailData = thumbnailData
         self.videoURL = videoURL
@@ -75,6 +82,27 @@ public struct Clip: Identifiable, Hashable, Sendable {
 }
 
 public extension Clip {
+    /// AVFoundation에 파일 시각을 건넬 때만 사용한다. 길이·탐색 허용 오차에 시작점을 더하지 않는다.
+    func fileTime(for relativeSeconds: TimeInterval) -> TimeInterval {
+        sourceStart + relativeSeconds
+    }
+
+    var fileTrimRange: ClosedRange<TimeInterval> {
+        fileTime(for: trimRange.lowerBound)...fileTime(for: trimRange.upperBound)
+    }
+
+    /// 파일 범위 밖으로 나간 편집 정보와 소리만 남은 구간을 제외한다.
+    static func playableVideoRange(fileDuration: CMTime, trackRange: CMTimeRange) -> CMTimeRange? {
+        guard fileDuration.isNumeric, fileDuration > .zero,
+              trackRange.start.isNumeric, trackRange.duration.isNumeric, trackRange.duration > .zero,
+              trackRange.end.isNumeric else { return nil }
+        let file = CMTimeRange(start: .zero, duration: fileDuration)
+        let playable = CMTimeRangeGetIntersection(file, otherRange: trackRange)
+        guard playable.start.isNumeric, playable.start >= .zero,
+              playable.duration.isNumeric, playable.duration > .zero else { return nil }
+        return playable
+    }
+
     mutating func setTrimRange(_ range: ClosedRange<TimeInterval>) {
         guard canTrim, range.lowerBound.isFinite, range.upperBound.isFinite else { return }
         let start = min(max(0, range.lowerBound), sourceDuration - minimumTrimDuration)

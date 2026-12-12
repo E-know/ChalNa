@@ -43,12 +43,14 @@ public final class ClipPlaybackController {
         }
 
         if let url = clip.videoURL {
-            let item = AVPlayerItem(url: url)
-            item.forwardPlaybackEndTime = CMTime(seconds: clip.trimRange.upperBound, preferredTimescale: 600)
+            let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+            let item = AVPlayerItem(asset: asset)
+            let range = clip.fileTrimRange
+            item.forwardPlaybackEndTime = CMTime(seconds: range.upperBound, preferredTimescale: 60_000)
             player.replaceCurrentItem(with: item)
             hasVideo = true
             seekToStart()
-            attachObservers(for: item, range: clip.trimRange)
+            attachObservers(for: item, range: range)
         } else {
             player.replaceCurrentItem(with: nil)
             hasVideo = false
@@ -69,15 +71,15 @@ public final class ClipPlaybackController {
     }
 
     public func seekToStart() {
-        guard hasVideo, let start = loadedClip?.trimRange.lowerBound else { return }
-        player.seek(to: CMTime(seconds: start, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        guard hasVideo, let start = loadedClip?.fileTrimRange.lowerBound else { return }
+        player.seek(to: CMTime(seconds: start, preferredTimescale: 60_000), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
     // MARK: - Observers
 
     private func attachObservers(for item: AVPlayerItem, range: ClosedRange<TimeInterval>) {
         // 짧은 가사도 내보내기 프레임(30fps)에 맞춰 전환한다.
-        let interval = CMTime(value: 1, timescale: 30)
+        let interval = CMTime(value: 1, timescale: FilmVideoOutput.framesPerSecond)
         timeObserverToken = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
             guard let self, self.player.currentItem === item, time.isNumeric else { return }
             self.onElapsed?(max(0, min(time.seconds, range.upperBound) - range.lowerBound))

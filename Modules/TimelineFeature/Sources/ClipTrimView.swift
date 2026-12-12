@@ -167,7 +167,7 @@ struct ClipTrimView: View {
     private func prepare() async {
         guard let url = clip.videoURL, clip.sourceDuration.isFinite, clip.sourceDuration > 0 else { failed = true; return }
         do {
-            let asset = AVURLAsset(url: url)
+            let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
             guard try await asset.load(.isPlayable), let track = try await asset.loadTracks(withMediaType: .video).first else {
                 throw CocoaError(.fileReadCorruptFile)
             }
@@ -179,7 +179,8 @@ struct ClipTrimView: View {
             item = newItem
             player.replaceCurrentItem(with: newItem)
             seekPreview(to: draft.trimRange.lowerBound)
-            timeObserver = player.addPeriodicTimeObserver(forInterval: cmTime(1.0 / 30), queue: .main) { _ in
+            let interval = CMTime(value: 1, timescale: FilmVideoOutput.framesPerSecond)
+            timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { _ in
                 MainActor.assumeIsolated {
                     if playing { updatePlaybackPosition() }
                 }
@@ -194,7 +195,7 @@ struct ClipTrimView: View {
             generator.requestedTimeToleranceAfter = tolerance
             for index in 0..<count {
                 let time = clip.sourceDuration * (Double(index) + 0.5) / Double(count)
-                let result = try? await generator.image(at: cmTime(time))
+                let result = try? await generator.image(at: fileTime(time))
                 try Task.checkCancellation()
                 thumbnails[index] = result?.image
             }
@@ -214,16 +215,16 @@ struct ClipTrimView: View {
 
     private func play(from time: TimeInterval) {
         guard let item else { return }
-        item.forwardPlaybackEndTime = cmTime(draft.trimRange.upperBound)
+        item.forwardPlaybackEndTime = fileTime(draft.trimRange.upperBound)
         playhead = time
         playing = true
-        requestSeek(to: cmTime(time))
+        requestSeek(to: fileTime(time))
     }
 
     private func updatePlaybackPosition() {
         let time = player.currentTime()
         guard player.rate > 0, time.isNumeric else { return }
-        playhead = min(max(time.seconds, draft.trimRange.lowerBound), draft.trimRange.upperBound)
+        playhead = min(max(time.seconds - clip.sourceStart, draft.trimRange.lowerBound), draft.trimRange.upperBound)
     }
 
     private func stop() {
@@ -254,7 +255,7 @@ struct ClipTrimView: View {
         item?.forwardPlaybackEndTime = .invalid
         // The end marker represents the exclusive boundary. Show the last kept frame there.
         let frameTime = min(playhead, max(range.lowerBound, range.upperBound - 1.0 / 600))
-        requestSeek(to: cmTime(frameTime))
+        requestSeek(to: fileTime(frameTime))
     }
 
     private func requestSeek(to time: CMTime) {
@@ -290,7 +291,7 @@ struct ClipTrimView: View {
         generator.maximumSize = CGSize(width: 480, height: 620)
         generator.requestedTimeToleranceBefore = .zero
         generator.requestedTimeToleranceAfter = .zero
-        let start = cmTime(range.lowerBound)
+        let start = fileTime(range.lowerBound)
         var image = try? await generator.image(at: start).image
         guard pendingSave == action, !Task.isCancelled else { return }
         if image == nil {
@@ -303,7 +304,12 @@ struct ClipTrimView: View {
         onCommit(action, range, jpeg)
     }
 
+    /// 편집기의 상대 시각만 원본 시각으로 변환한다. 탐색 허용 오차는 길이이므로 변환하지 않는다.
+    private func fileTime(_ seconds: TimeInterval) -> CMTime {
+        cmTime(clip.fileTime(for: seconds))
+    }
+
     private func cmTime(_ seconds: TimeInterval) -> CMTime {
-        CMTime(seconds: seconds, preferredTimescale: 600)
+        CMTime(seconds: seconds, preferredTimescale: 60_000)
     }
 }

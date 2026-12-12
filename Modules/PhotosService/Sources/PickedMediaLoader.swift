@@ -20,6 +20,7 @@ public struct PickedMedia: Sendable, Identifiable, Hashable {
     public let videoURL: URL?
     public let capturedAt: Date?
     public let duration: TimeInterval?
+    public let sourceStart: TimeInterval
     public let displaySize: CGSize?
     public var lease: ClipSourceLease? = nil
 
@@ -31,7 +32,8 @@ public struct PickedMedia: Sendable, Identifiable, Hashable {
         capturedAt: Date?,
         duration: TimeInterval?,
         displaySize: CGSize?,
-        lease: ClipSourceLease? = nil
+        lease: ClipSourceLease? = nil,
+        sourceStart: TimeInterval = 0
     ) {
         self.id = id
         self.kind = kind
@@ -39,6 +41,7 @@ public struct PickedMedia: Sendable, Identifiable, Hashable {
         self.videoURL = videoURL
         self.capturedAt = capturedAt
         self.duration = duration
+        self.sourceStart = sourceStart
         self.displaySize = displaySize
         self.lease = lease
     }
@@ -96,14 +99,26 @@ struct MotionResourceSelection: Sendable {
     }
 }
 
-/// 오디오만 남은 꼬리를 타임라인에서 제외한다. 0초 이외의 시작점은 트림 좌표를 바꾸지 않는다.
-func playableVideoDuration(_ asset: AVURLAsset) async -> TimeInterval? {
-    guard let duration = try? await asset.load(.duration), duration.isNumeric, duration > .zero else { return nil }
-    guard let video = try? await asset.loadTracks(withMediaType: .video).first,
-          let range = try? await video.load(.timeRange),
-          range.start == .zero, range.duration.isNumeric, range.duration > .zero
-    else { return duration.seconds }
-    return min(duration, range.duration).seconds
+/// 파일 시간축의 영상 구간을 그대로 읽는다. 트랙을 못 읽었을 때 전체 파일 길이로 추정하지 않는다.
+func playableVideoRange(_ asset: AVURLAsset) async -> CMTimeRange? {
+    guard !Task.isCancelled,
+          let duration = try? await asset.load(.duration),
+          let track = try? await asset.loadTracks(withMediaType: .video).first,
+          let range = try? await track.load(.timeRange), !Task.isCancelled else { return nil }
+    guard let playable = Clip.playableVideoRange(fileDuration: duration, trackRange: range) else { return nil }
+    // 일부 파일의 편집 목록에는 트랙 구간 안쪽에도 빈 머리·꼬리가 있다.
+    // 가운데 공백은 그대로 두어 원래 시간축과 오디오 지연을 보존한다.
+    let edits = try? await track.load(.segments)
+    guard !Task.isCancelled else { return nil }
+    guard let segments = edits,
+          segments.first?.isEmpty == true || segments.last?.isEmpty == true else { return playable }
+    guard let first = segments.first(where: { !$0.isEmpty })?.timeMapping.target,
+          let last = segments.last(where: { !$0.isEmpty })?.timeMapping.target,
+          first.start.isNumeric, last.end.isNumeric, first.start < last.end else { return nil }
+    let bounds = CMTimeRange(start: first.start, end: last.end)
+    let overlap = CMTimeRangeGetIntersection(playable, otherRange: bounds)
+    guard overlap.start.isNumeric, overlap.duration.isNumeric, overlap.duration > .zero else { return nil }
+    return overlap
 }
 
 public actor PickedMediaLoader: PickedMediaLoading {
@@ -297,15 +312,16 @@ public actor PickedMediaLoader: PickedMediaLoading {
     private func makeMedia(url: URL, kind: PhotoLibraryAssetKind, capturedAt: Date?, still: PHAssetResource?,
                            transfer: PickedMediaTransfer) async -> PickedMedia? {
         guard !Task.isCancelled else { return nil }
-        let meta = await Self.loadVideoMetadata(url: url)
+        guard let meta = await Self.loadVideoMetadata(url: url) else { return nil }
         var thumbnail = meta.thumbnail
-        if thumbnail == nil, meta.displaySize != nil, meta.duration != nil,
+        if thumbnail == nil, meta.displaySize != nil,
            let still, kind == .livePhoto, !Task.isCancelled {
             thumbnail = await Self.stillImageJPEG(from: still, in: url.deletingLastPathComponent(), transfer: transfer)
         }
         guard let thumbnail, !Task.isCancelled else { return nil }
         return PickedMedia(id: id, kind: kind, thumbnailData: thumbnail, videoURL: url,
-                           capturedAt: meta.capturedAt ?? capturedAt, duration: meta.duration, displaySize: meta.displaySize)
+                           capturedAt: meta.capturedAt ?? capturedAt, duration: meta.range.duration.seconds,
+                           displaySize: meta.displaySize, sourceStart: meta.range.start.seconds)
     }
 
     private func loadFromProvider<Value: Sendable>(progress: @escaping @Sendable (Double) -> Void,
@@ -371,29 +387,34 @@ public actor PickedMediaLoader: PickedMediaLoading {
     private struct VideoMetadata {
         var thumbnail: Data?
         var capturedAt: Date?
-        var duration: TimeInterval?
+        var range: CMTimeRange
         var displaySize: CGSize?
     }
 
-    private static func loadVideoMetadata(url: URL) async -> VideoMetadata {
-        let asset = AVURLAsset(url: url)
-        async let thumb = firstFrameJPEG(asset: asset)
+    private static func loadVideoMetadata(url: URL) async -> VideoMetadata? {
+        let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        guard let range = await playableVideoRange(asset) else { return nil }
+        async let thumb = firstFrameJPEG(asset: asset, range: range)
         async let date  = creationDate(asset: asset)
-        async let dur   = playableVideoDuration(asset)
         async let size  = loadDisplaySize(asset: asset)
-        return await VideoMetadata(thumbnail: thumb, capturedAt: date, duration: dur, displaySize: size)
+        return await VideoMetadata(thumbnail: thumb, capturedAt: date, range: range, displaySize: size)
     }
 
-    private static func firstFrameJPEG(asset: AVURLAsset) async -> Data? {
+    private static func firstFrameJPEG(asset: AVURLAsset, range: CMTimeRange) async -> Data? {
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 480, height: 620)
-        do {
-            let result = try await generator.image(at: .zero)
-            return UIImage(cgImage: result.image).jpegData(compressionQuality: 0.75)
-        } catch {
-            return nil
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        var image = try? await generator.image(at: range.start).image
+        if image == nil, !Task.isCancelled {
+            // 가변 프레임 영상은 정확한 첫 시각에 표본이 없을 수 있다. 실제 영상 구간에서만 찾는다.
+            let tick = CMTime(value: 1, timescale: max(60_000, range.duration.timescale))
+            generator.requestedTimeToleranceAfter = max(.zero, range.duration - tick)
+            image = try? await generator.image(at: range.start).image
         }
+        guard let image, !Task.isCancelled else { return nil }
+        return UIImage(cgImage: image).jpegData(compressionQuality: 0.75)
     }
 
     private static func stillImageJPEG(from photoResource: PHAssetResource, in folder: URL,

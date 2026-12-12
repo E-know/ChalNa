@@ -268,7 +268,8 @@ public struct TimelineFeature {
                     id: uuid(), kind: source.kind, capturedAt: source.capturedAt,
                     duration: source.sourceDuration, preset: source.preset,
                     videoURL: source.videoURL, locationNote: source.locationNote, displaySize: source.displaySize,
-                    hasCaptureDate: source.hasCaptureDate, lease: source.lease, selectionID: source.selectionID
+                    hasCaptureDate: source.hasCaptureDate, lease: source.lease, selectionID: source.selectionID,
+                    sourceStart: source.sourceStart
                 )
                 added.setTrimRange(range)
                 added.thumbnailData = added.trimRange.lowerBound == source.trimRange.lowerBound

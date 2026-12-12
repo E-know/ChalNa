@@ -69,6 +69,77 @@ struct PickedMediaLoaderTests {
         }
     }
 
+    @Test func delayedMovieUsesTheFirstVideoFrameAndExcludesBothAudioOnlyEnds() async throws {
+        let source = try await fixtureURL()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = try await movieWithAudioTail(source, in: folder, delayedVideo: true)
+        let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        let duration = try await asset.load(.duration)
+        try #require(duration.seconds > 1.15)
+        let tracks = try await asset.loadTracks(withMediaType: .audio)
+        let audio = try #require(tracks.first)
+        let audioRange = try await audio.load(.timeRange)
+        #expect(audioRange.start == .zero && audioRange.end.seconds > 1.15)
+
+        let provider = NSItemProvider()
+        registerMovie(at: url, on: provider)
+        let item = try #require(await PickedMediaLoader(assetID: nil, provider: provider).load())
+        defer { withExtendedLifetime(item) {} }
+        let length = try #require(item.duration)
+        let timing = try #require(await PhotoLibraryClient.liveValue.videoTiming(for: url))
+        let oldDuration = try #require(await PhotoLibraryClient.liveValue.loadVideoDuration(url))
+        #expect(abs(item.sourceStart - 0.02) < 0.001)
+        #expect(abs(length - 1) < 0.001)
+        #expect(abs(timing.sourceStart - item.sourceStart) < 0.000001)
+        #expect(abs(timing.duration - length) < 0.000001 && oldDuration == timing.duration)
+        #expect(item.thumbnailData?.isEmpty == false)
+        let copied = try #require(item.videoURL)
+        #expect(try Data(contentsOf: copied) == Data(contentsOf: url))
+
+        var clip = Clip(kind: .video, capturedAt: .now, duration: length, preset: .jejuSea,
+                        videoURL: copied, lease: item.lease, sourceStart: item.sourceStart)
+        let service = AVFoundationCompositionService()
+        for start in [0.0, 0.25] {
+            clip.setTrimRange(start...length)
+            let preview = await service.firstFrame(clip: clip, rotations: [:], transforms: [:],
+                                                   clipLabels: [:], lyrics: nil, aspect: .story)
+            #expect(preview?.isEmpty == false)
+            #expect(abs(clip.fileTrimRange.lowerBound - start - 0.02) < 0.001)
+        }
+    }
+
+    @Test func absentVideoMetadataFailsWithoutUsingTheAudioTrackOrAnEstimatedDuration() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).caf")
+        defer { try? FileManager.default.removeItem(at: file) }
+        do {
+            let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1))
+            let audio = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 16_000))
+            audio.frameLength = audio.frameCapacity
+            audio.floatChannelData?[0].initialize(repeating: 0, count: Int(audio.frameLength))
+            try AVAudioFile(forWriting: file, settings: format.settings).write(from: audio)
+        }
+        let asset = AVURLAsset(url: file)
+        let length = try await asset.load(.duration)
+        #expect(length.seconds > 0)
+        #expect(await playableVideoRange(asset) == nil)
+        #expect(await PhotoLibraryClient.liveValue.loadVideoDuration(file) == nil)
+        let timing = await PhotoLibraryClient.liveValue.videoTiming(for: file)
+        #expect(timing == nil)
+    }
+
+    @Test func onlyTheLegacyClientWithoutARangeEndpointUsesTheDurationFallback() async throws {
+        var client = PhotoLibraryClient.testValue
+        let fake = URL(fileURLWithPath: "/arbitrary.mov")
+        client.loadVideoDuration = { _ in 1.5 }
+        let legacy = try #require(await client.videoTiming(for: fake))
+        #expect(legacy.sourceStart == 0 && legacy.duration == 1.5)
+        client.loadVideoRange = { _ in nil }
+        let unavailable = await client.videoTiming(for: fake)
+        #expect(unavailable == nil)
+    }
+
     @Test func pickerAndLibraryUseTheEndOfTheVideoInAMovieWithAnAudioTail() async throws {
         let source = try await fixtureURL()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -88,6 +159,7 @@ struct PickedMediaLoaderTests {
         defer { withExtendedLifetime(item) {} }
         let picked = try #require(item.duration)
         let library = try #require(await PhotoLibraryClient.liveValue.loadVideoDuration(url))
+        #expect(item.sourceStart == 0)
         #expect(abs(picked - range.end.seconds) < 0.001)
         #expect(abs(library - picked) < 0.001)
         #expect(item.thumbnailData != nil)
@@ -116,18 +188,19 @@ struct PickedMediaLoaderTests {
         #expect(audio.count == 1)
     }
 
-    /// 영상은 0~1초, 소리는 0.25~1.25초다. 파일과 영상 트랙의 길이가 다르다.
-    private func movieWithAudioTail(_ source: URL, in folder: URL) async throws -> URL {
+    /// 기본은 영상 0~1초와 음원 0.25~1.25초. 지연된 영상은 0.02~1.02초이고 음원은 0~1.25초다.
+    private func movieWithAudioTail(_ source: URL, in folder: URL, delayedVideo: Bool = false) async throws -> URL {
         let audio = folder.appendingPathComponent("shifted.m4a")
         do {
             let file = try AVAudioFile(forWriting: audio, settings: [
                 AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100,
                 AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 96_000
             ])
-            let buffer = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 44_100))
+            let frames: AVAudioFrameCount = delayedVideo ? 55_125 : 44_100
+            let buffer = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: frames))
             buffer.frameLength = buffer.frameCapacity
             let samples = try #require(buffer.floatChannelData)
-            for i in 0..<44_100 {
+            for i in 0..<Int(frames) {
                 let t = Double(i) / 44_100
                 samples[0][i] = Float(0.5 * sin(2 * .pi * 440 * t))
             }
@@ -140,9 +213,11 @@ struct PickedMediaLoaderTests {
             let track = try #require(tracks.first)
             let target = try #require(fixture.addMutableTrack(withMediaType: type,
                                                               preferredTrackID: kCMPersistentTrackID_Invalid))
-            let start = type == .video ? CMTime.zero : CMTime(value: 1, timescale: 4)
-            try target.insertTimeRange(CMTimeRange(start: .zero, duration: CMTime(value: 1, timescale: 1)),
-                                       of: track, at: start)
+            let videoStart = delayedVideo ? CMTime(value: 1, timescale: 50) : CMTime.zero
+            let audioStart = delayedVideo ? CMTime.zero : CMTime(value: 1, timescale: 4)
+            let start = type == .video ? videoStart : audioStart
+            let length = CMTime(value: type == .audio && delayedVideo ? 5 : 4, timescale: 4)
+            try target.insertTimeRange(CMTimeRange(start: .zero, duration: length), of: track, at: start)
         }
         let destination = folder.appendingPathComponent("tail.mp4")
         let muxer = try #require(AVAssetExportSession(asset: fixture, presetName: AVAssetExportPresetPassthrough))

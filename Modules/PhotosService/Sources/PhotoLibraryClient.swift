@@ -49,6 +49,19 @@ public struct PhotoLibraryClient: Sendable {
     /// 영상 재생 길이(초). 실패 시 nil.
     public var loadVideoDuration: @Sendable (_ url: URL) async -> TimeInterval?
 
+    /// 구간을 제공하지 않는 기존 클라이언트는 0초부터 시작하는 파일 길이만 전달한다.
+    public var loadVideoRange: (@Sendable (URL) async -> CMTimeRange?)? = nil
+
+    public func videoTiming(for url: URL) async -> (sourceStart: TimeInterval, duration: TimeInterval)? {
+        if let loadVideoRange {
+            guard let range = await loadVideoRange(url), range.start.isNumeric, range.start >= .zero,
+                  range.duration.isNumeric, range.duration > .zero else { return nil }
+            return (range.start.seconds, range.duration.seconds)
+        }
+        guard let duration = await loadVideoDuration(url), duration.isFinite, duration > 0 else { return nil }
+        return (0, duration)
+    }
+
     /// 영상 표시 크기 (preferredTransform 적용 후).
     public var loadDisplaySize: @Sendable (_ url: URL) async -> CGSize?
 
@@ -137,7 +150,11 @@ extension PhotoLibraryClient: DependencyKey {
             return await loadVideoURLImpl(forAssetID: assetID, kind: kind)
         },
         loadVideoDuration: { url in
-            await playableVideoDuration(AVURLAsset(url: url))
+            let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+            return await playableVideoRange(asset)?.duration.seconds
+        },
+        loadVideoRange: { url in
+            await playableVideoRange(AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]))
         },
         loadDisplaySize: { url in
             let asset = AVURLAsset(url: url)

@@ -7,6 +7,35 @@ import Testing
 
 @MainActor
 struct TimelineTrimTests {
+    @Test func repeatedTrimAndDuplicationKeepOneSourceOffsetAndOneLease() async throws {
+        let lease = ClipSourceLease(cleanup: {})
+        let clip = Clip(kind: .live, capturedAt: .now, duration: 2, preset: .field,
+                        videoURL: URL(fileURLWithPath: "/source.mov"), lease: lease,
+                        selectionID: UUID(), sourceStart: 0.02)
+        let session = EditSession(clips: [clip])
+        let store = TestStore(initialState: TimelineFeature.State(clips: [clip])) {
+            TimelineFeature()
+        } withDependencies: {
+            $0.editSession = session
+            $0.uuid = .incrementing
+        }
+        store.exhaustivity = .off
+        await store.send(.trimTapped)
+        await store.send(.trimCommitted(0.25...1, thumbnail: Data([1])))
+        await store.send(.trimTapped)
+        await store.send(.trimAdded(0.5...1, thumbnail: Data([2])))
+        await store.send(.trimTapped)
+        await store.send(.trimAdded(1...1.5, thumbnail: Data([3])))
+        try #require(session.clips.count == 3)
+        #expect(store.state.totalDuration == 1.75 && store.state.playheadSeconds == 1.25)
+        for (index, position) in [0.27, 0.52, 1.02].enumerated() {
+            let retained = session.clips[index]
+            #expect(retained.sourceStart == 0.02 && retained.sourceDuration == 2)
+            #expect(retained.selectionID == clip.selectionID && retained.lease === lease)
+            #expect(abs(retained.fileTrimRange.lowerBound - position) < 0.000001)
+        }
+    }
+
     @Test func trimFollowsClipAndPreservesOtherEdits() async {
         let prior = Clip(kind: .live, capturedAt: Date(), duration: 2, preset: .field)
         let selected = Clip(kind: .video, capturedAt: Date(), duration: 10, preset: .cafe,

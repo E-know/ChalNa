@@ -96,13 +96,16 @@ public struct MediaPickerFeature {
         public let thumbnail: Data?
         public let videoURL: URL?
         public let duration: TimeInterval?
+        public let sourceStart: TimeInterval
         public let capturedAt: Date?
         public let displaySize: CGSize?
 
-        public init(thumbnail: Data?, videoURL: URL?, duration: TimeInterval?, capturedAt: Date?, displaySize: CGSize?) {
+        public init(thumbnail: Data?, videoURL: URL?, duration: TimeInterval?, capturedAt: Date?, displaySize: CGSize?,
+                    sourceStart: TimeInterval = 0) {
             self.thumbnail = thumbnail
             self.videoURL = videoURL
             self.duration = duration
+            self.sourceStart = sourceStart
             self.capturedAt = capturedAt
             self.displaySize = displaySize
         }
@@ -269,15 +272,18 @@ public struct MediaPickerFeature {
                                 async let videoURLTask: URL? = photoLibraryClient.loadVideoURL(entry.id, entry.kind)
                                 async let capturedAtTask: Date? = photoLibraryClient.loadCapturedAt(entry.id)
                                 let url = await videoURLTask
-                                let duration: TimeInterval? = if let url { await photoLibraryClient.loadVideoDuration(url) } else { nil }
+                                let timing: (sourceStart: TimeInterval, duration: TimeInterval)? = if let url {
+                                    await photoLibraryClient.videoTiming(for: url)
+                                } else { nil }
                                 let size: CGSize? = if let url { await photoLibraryClient.loadDisplaySize(url) } else { nil }
                                 let (thumbnail, capturedAt) = await (thumbnailTask, capturedAtTask)
                                 let payload = MediaLoaded(
                                     thumbnail: thumbnail,
                                     videoURL: url,
-                                    duration: duration,
+                                    duration: timing?.duration,
                                     capturedAt: capturedAt,
-                                    displaySize: size
+                                    displaySize: size,
+                                    sourceStart: timing?.sourceStart ?? 0
                                 )
                                 await send(.mediaLoaded(id: entry.id, payload))
                             }
@@ -295,6 +301,7 @@ public struct MediaPickerFeature {
                 ms.videoURL = payload.videoURL
                 ms.videoFailed = (payload.videoURL == nil)
                 ms.duration = payload.duration
+                ms.sourceStart = payload.sourceStart
                 ms.capturedAt = payload.capturedAt
                 ms.displaySize = payload.displaySize
                 ms.isLoading = false
@@ -448,6 +455,7 @@ public struct MediaLoadState: Equatable {
     public var videoURL: URL? = nil
     public var lease: ClipSourceLease?
     public var duration: TimeInterval? = nil
+    public var sourceStart: TimeInterval = 0
     public var capturedAt: Date? = nil
     public var displaySize: CGSize? = nil
     public var isLoading: Bool = false
@@ -473,6 +481,7 @@ public struct MediaLoadState: Equatable {
         videoFailed = item.videoURL == nil
         lease = item.lease
         duration = item.duration
+        sourceStart = item.sourceStart
         capturedAt = item.capturedAt
         displaySize = item.displaySize
     }
@@ -483,7 +492,8 @@ public struct MediaLoadState: Equatable {
 
     public var isReadyForTimeline: Bool {
         // 길이를 알 수 없으면 임시 3초 구간을 실제 영상의 전체 길이로 잘못 저장할 수 있다.
-        guard let duration, duration.isFinite, duration > 0 else { return false }
+        guard let duration, duration.isFinite, duration > 0,
+              sourceStart.isFinite, sourceStart >= 0, (sourceStart + duration).isFinite else { return false }
         return !isLoading && kind.clipKind != nil && thumbnail != nil && videoURL != nil
     }
 
@@ -574,7 +584,8 @@ extension MediaPickerFeature.State {
                 displaySize: item.displaySize,
                 hasCaptureDate: item.capturedAt != nil,
                 lease: item.lease,
-                selectionID: item.selectionID
+                selectionID: item.selectionID,
+                sourceStart: item.sourceStart
             ))
         }
         // Swift의 안정 정렬로 시각이 같거나 없는 장면끼리는 선택 순서를 보존한다.

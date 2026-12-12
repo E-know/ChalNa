@@ -94,20 +94,21 @@ public actor BundledDevMediaSource: DevMediaSourcing {
             throw DevMediaError.missingResource(asset.id)
         }
 
-        let avAsset = AVURLAsset(url: url)
-        let duration = try await resolvedDuration(from: avAsset, fallback: asset.duration, id: asset.id)
+        let avAsset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        guard let range = await playableVideoRange(avAsset) else { throw DevMediaError.unreadableVideo(asset.id) }
         let displaySize = try await resolvedDisplaySize(from: avAsset, id: asset.id)
-        let thumbnail = await thumbnailData(from: avAsset)
+        let thumbnail = await thumbnailData(from: avAsset, at: range.start)
 
         return Clip(
             kind: asset.kind,
             capturedAt: asset.capturedAt,
-            duration: duration,
+            duration: range.duration.seconds,
             preset: asset.preset,
             thumbnailData: thumbnail,
             videoURL: url,
             locationNote: asset.locationNote,
-            displaySize: displaySize
+            displaySize: displaySize,
+            sourceStart: range.start.seconds
         )
     }
 
@@ -132,22 +133,6 @@ public actor BundledDevMediaSource: DevMediaSourcing {
         }
     }
 
-    private func resolvedDuration(
-        from asset: AVURLAsset,
-        fallback: TimeInterval,
-        id: DevMediaAsset.ID
-    ) async throws -> TimeInterval {
-        let duration = (try? await asset.load(.duration)) ?? .zero
-        let seconds = CMTimeGetSeconds(duration)
-        if seconds.isFinite, seconds > 0 {
-            return seconds
-        }
-        guard fallback > 0 else {
-            throw DevMediaError.unreadableVideo(id)
-        }
-        return fallback
-    }
-
     private func resolvedDisplaySize(from asset: AVURLAsset, id: DevMediaAsset.ID) async throws -> CGSize {
         guard let track = (try? await asset.loadTracks(withMediaType: .video))?.first else {
             throw DevMediaError.unreadableVideo(id)
@@ -162,11 +147,12 @@ public actor BundledDevMediaSource: DevMediaSourcing {
         return size
     }
 
-    private func thumbnailData(from asset: AVURLAsset) async -> Data? {
+    private func thumbnailData(from asset: AVURLAsset, at start: CMTime) async -> Data? {
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 480, height: 480)
-        guard let image = try? await generator.image(at: .zero).image else {
+        generator.requestedTimeToleranceBefore = .zero
+        guard let image = try? await generator.image(at: start).image else {
             return nil
         }
         return Self.jpegData(from: image)
