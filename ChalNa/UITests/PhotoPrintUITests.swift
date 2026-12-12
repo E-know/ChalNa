@@ -542,6 +542,69 @@ final class PhotoPrintUITests: XCTestCase {
         XCTAssertEqual(movie.duration, 12, accuracy: 0.1)
     }
 
+    func testMixedPhotoAndMovieExportKeepsMotionLengthAndFeedShape() throws {
+        let app = try launchPhotoFilm()
+        let grid = app.otherElements["PXGGridLayout-Group"].firstMatch
+        let images = grid.images
+        let videos = images.matching(NSPredicate(
+            format: "label BEGINSWITH %@ OR label BEGINSWITH %@ OR label BEGINSWITH %@", "비디오", "동영상", "Video"
+        ))
+        let photos = images.matching(NSPredicate(
+            format: "(label BEGINSWITH %@ OR label BEGINSWITH %@) AND NOT (label CONTAINS[c] %@)",
+            "사진", "Photo", "Live"
+        ))
+        XCTAssertTrue(images.firstMatch.waitForExistence(timeout: 50))
+        let movieReady = videos.firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 10)
+        let photosReady = photos.element(boundBy: 1).wait(for: \.isHittable, toEqual: true, timeout: 10)
+        try XCTSkipUnless(movieReady && photosReady,
+                          "상단에 사진 두 장과 짧은 테스트 영상 한 개를 넣어 주세요.")
+        for item in [photos.firstMatch, videos.firstMatch, photos.element(boundBy: 1)] { item.tap() }
+        tap(app.buttons.matching(NSPredicate(
+            format: "label IN %@", ["추가", "완료", "Add", "Done"]
+        )).firstMatch)
+        XCTAssertTrue(grid.waitForNonExistence(timeout: 20))
+        tap(app.buttons.matching(NSPredicate(
+            format: "identifier == %@ AND label CONTAINS %@", "picker.confirm", "3개"
+        )).firstMatch, timeout: 65)
+
+        let total = app.staticTexts.matching(NSPredicate(
+            format: "label MATCHES %@ AND identifier != %@", "[0-9]{2}:[0-9]{2}[.][0-9]", "timeline.playhead"
+        )).firstMatch
+        func duration() throws -> Double {
+            XCTAssertTrue(total.waitForExistence(timeout: 15))
+            let parts = total.label.split(separator: ":").compactMap { Double($0) }
+            return try XCTUnwrap(parts.first) * 60 + XCTUnwrap(parts.last)
+        }
+        let original = try duration()
+        XCTAssertGreaterThan(original, 6)
+        tap(app.buttons["timeline.photoPace"].firstMatch)
+        tap(app.buttons["pace.seconds.15"].firstMatch)
+        let apply = app.buttons["pace.apply"].firstMatch
+        tap(apply)
+        XCTAssertTrue(apply.waitForNonExistence(timeout: 12))
+        XCTAssertEqual(try duration(), original - 3, accuracy: 0.1)
+        saveScreenshot("mixed-film-timeline", in: app)
+        tap(app.buttons["timeline.export"].firstMatch)
+        tap(app.buttons["export.aspect.feed"].firstMatch)
+        for (id, title) in [("stamp", "표시 안 함"), ("audio", "무음")] {
+            let control = app.buttons["export.\(id)"].firstMatch
+            if !control.isHittable { app.scrollViews.firstMatch.swipeUp() }
+            tap(control)
+            tap(app.buttons[title].firstMatch)
+        }
+        XCTAssertTrue(app.staticTexts["export.audioHint"].firstMatch.waitForExistence(timeout: 7))
+        saveScreenshot("mixed-film-settings", in: app)
+        let before = videoIDs()
+        let export = app.buttons["필름 만들기"].firstMatch
+        if !export.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        tap(export)
+        XCTAssertTrue(app.staticTexts["사진 앱에 저장했어요"].firstMatch.waitForExistence(timeout: 120))
+        let result = try savedVideo(since: before)
+        XCTAssertEqual(result.duration, original - 3, accuracy: 0.1)
+        XCTAssertEqual(result.pixelWidth * 5, result.pixelHeight * 4)
+        saveScreenshot("mixed-film-result", in: app)
+    }
+
     func testThreeStillPhotosPreviewCancelApplyRestoreAndExportPace() throws {
         let app = try launchPhotoFilm()
         pickPhotos(at: [0, 1, 2], scenes: 3, in: app)
