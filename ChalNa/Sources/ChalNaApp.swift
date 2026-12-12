@@ -17,9 +17,10 @@ struct ChalNaApp: App {
     @Environment(\.scenePhase) private var scenePhase
     private let languageStore: AppLanguageStore
 
-    private static var observesStudio: Bool {
+    private static var usesLiveServices: Bool {
         #if DEBUG
-        // StoreKit 통합 테스트는 각 테스트에서 자체 리스너를 갖는다.
+        // 로컬 상점보다 결제·분석 리스너가 먼저 실행되면 상점 환경이 샌드박스로 고정될 수 있다.
+        // 호스트 테스트에서는 테스트 세션이 모든 거래 관찰을 직접 시작한다.
         let environment = ProcessInfo.processInfo.environment
         if environment["XCTestConfigurationFilePath"] != nil || environment["XCTestBundlePath"] != nil
             || NSClassFromString("XCTestCase") != nil { return false }
@@ -27,8 +28,15 @@ struct ChalNaApp: App {
         return AppMode.current == .real && !AppMode.isShowcase
     }
 
+    private static var usesAnalytics: Bool {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["CHALNA_STUDIO_LOCAL"] == "1" { return false }
+        #endif
+        return usesLiveServices
+    }
+
     init() {
-        if Self.observesStudio {
+        if Self.usesLiveServices {
             StudioStore.shared.start()
         }
         let languages = AppLanguageStore()
@@ -36,11 +44,12 @@ struct ChalNaApp: App {
         let library = Result { try ModelContainer(for: Film.self) }
         self.library = library
 
-        if AppMode.current == .real, !AppMode.isShowcase,
+        if Self.usesAnalytics,
            Bundle.main.url(forResource: "GoogleService-Info", withExtension: "plist") != nil {
             FirebaseApp.configure()
         }
-        let tracker: any AnalyticsTracker = FirebaseApp.app() == nil ? NoopAnalyticsTracker() : FirebaseAnalyticsTracker()
+        let tracker: any AnalyticsTracker = Self.usesAnalytics && FirebaseApp.app() != nil
+            ? FirebaseAnalyticsTracker() : NoopAnalyticsTracker()
         let photos = PhotoLibraryClient.liveValue
         prepareDependencies {
             $0.analyticsTracker = tracker
@@ -89,7 +98,7 @@ struct ChalNaApp: App {
                     .environment(languageStore)
                     .modelContainer(container)
                     .onChange(of: scenePhase) { _, phase in
-                        guard phase == .active, Self.observesStudio else { return }
+                        guard phase == .active, Self.usesLiveServices else { return }
                         Task { await StudioStore.shared.refresh() }
                     }
             case let .failure(error):

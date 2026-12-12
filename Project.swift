@@ -284,6 +284,21 @@ let project = Project(
         Module.unitTests(for: "DesignSystem"),
     ],
     schemes: [
+        // 일반 앱 실행과 분리한다. 로컬 상품은 구입 테스트와 이 스킴의 Debug 실행 전용이다.
+        .scheme(
+            name: "ChalNa Studio",
+            shared: true,
+            buildAction: .buildAction(targets: ["ChalNa"]),
+            testAction: .targets(["ChalNaStudioTests"], arguments: .arguments(environmentVariables: [
+                "CHALNA_STUDIO_LOCAL": "1",
+            ])),
+            runAction: .runAction(
+                configuration: .debug,
+                executable: "ChalNa",
+                arguments: .arguments(environmentVariables: ["CHALNA_STUDIO_LOCAL": "1"]),
+                options: .options(storeKitConfigurationPath: "ChalNa/StudioTests/StudioTest.storekit")
+            )
+        ),
         .scheme(
             name: "ChalNa Dev",
             shared: true,

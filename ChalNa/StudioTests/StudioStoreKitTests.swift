@@ -6,7 +6,10 @@ import StoreKitTest
 import Testing
 
 /// 테스트 번들의 로컬 상품과 격리된 시뮬레이터에서만 실행한다.
-@Suite(.serialized)
+@Suite(.serialized, .enabled(
+    if: ProcessInfo.processInfo.environment["CHALNA_STUDIO_LOCAL"] == "1",
+    "ChalNa Studio 스킴에서 로컬 상품을 연결해 실행합니다."
+))
 struct StudioStoreKitTests {
     private final class BundleMarker: NSObject {}
 
@@ -20,18 +23,36 @@ struct StudioStoreKitTests {
         }
     }
 
-    @Test(.timeLimit(.minutes(1)))
-    func localLifetimePurchaseSurvivesNewClientAndRefundRevokesAccess() async throws {
+    // 새 시뮬레이터에는 아직 로컬 영수증이 없을 수 있다. 테스트 전용 API로 로컬 상점을
+    // 먼저 확인한다. 일반 상품 조회나 클라이언트 구입은 이 검증을 통과한 다음에만 호출한다.
+    private func localSession() async throws -> SKTestSession {
         let bundle = Bundle(for: BundleMarker.self)
         let url = try #require(bundle.url(forResource: "StudioTest", withExtension: "storekit"))
         let session = try SKTestSession(contentsOf: url)
         session.resetToDefaultState()
         session.clearTransactions()
         session.disableDialogs = true
+        let fixture = try await session.buyProduct(identifier: StudioClient.productID)
+        try #require(fixture.environment == .xcode)
+        try #require(fixture.productID == StudioClient.productID)
+        await fixture.finish()
+        session.clearTransactions()
+        return session
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func localLifetimePurchaseSurvivesNewClientAndRefundRevokesAccess() async throws {
+        let session = try await localSession()
         defer {
             session.clearTransactions()
             session.resetToDefaultState()
         }
+
+        // 테스트 전용 상품명이 일치하는지 먼저 확인한다. 다른 상점 환경에서는 결제를 시도하지 않는다.
+        let products = try await Product.products(for: [StudioClient.productID])
+        let local = try #require(products.first)
+        try #require(local.id == StudioClient.productID && local.type == .nonConsumable)
+        try #require(local.displayName == "Studio Simulator Fixture 5C24F838")
 
         let client = StudioClient.live
         let stream = client.updates()
@@ -44,11 +65,6 @@ struct StudioStoreKitTests {
         await #expect(throws: StudioClientError.unavailable) { _ = try await client.purchase() }
         #expect(session.allTransactions().isEmpty)
 
-        // 테스트 전용 상품명이 일치하는지 먼저 확인한다. 다른 상점 환경에서는 결제를 시도하지 않는다.
-        let products = try await Product.products(for: [StudioClient.productID])
-        let local = try #require(products.first)
-        try #require(local.id == StudioClient.productID && local.type == .nonConsumable)
-        try #require(local.displayName == "Studio Simulator Fixture 5C24F838")
         let displayedPrice = try await client.loadPrice()
         try #require(!displayedPrice.isEmpty && displayedPrice == local.displayPrice)
 
@@ -80,12 +96,7 @@ struct StudioStoreKitTests {
 
     @Test(.timeLimit(.minutes(1))) @MainActor
     func approvalThenRefundRestoresTheExistingFreeLimit() async throws {
-        let bundle = Bundle(for: BundleMarker.self)
-        let url = try #require(bundle.url(forResource: "StudioTest", withExtension: "storekit"))
-        let session = try SKTestSession(contentsOf: url)
-        session.resetToDefaultState()
-        session.clearTransactions()
-        session.disableDialogs = true
+        let session = try await localSession()
         session.askToBuyEnabled = true
         defer {
             session.clearTransactions()
