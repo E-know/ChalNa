@@ -19,8 +19,10 @@ struct StillTools: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            tab("장면", selected: !store.isGrading && !store.isDesigningCover,
-                id: "scene", action: .gradingChanged(false))
+            if store.photoCount != 1 {
+                tab(store.photoCount == 0 ? "장면" : "사진", selected: !store.isGrading && !store.isDesigningCover,
+                    id: "scene", action: .gradingChanged(false))
+            }
             tab("색감", selected: store.isGrading, id: "color", action: .gradingChanged(true))
             tab("표지", selected: store.isDesigningCover, id: "cover", action: .coverEditorChanged(true))
         }

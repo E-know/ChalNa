@@ -392,7 +392,7 @@ enum PhotoBatchWriter {
         hasAccess: @Sendable () async -> Bool,
         commit: @Sendable ([Photo]) async throws -> Void
     ) async -> FilmPhotoBatchResult {
-        guard images.count == 3 else { return .failed }
+        guard (2...3).contains(images.count) else { return .failed }
         var batch: [Photo] = []
         var height: Int?
         for (index, data) in images.enumerated() {

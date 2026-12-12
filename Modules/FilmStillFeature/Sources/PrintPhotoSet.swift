@@ -1,0 +1,166 @@
+import CoreGraphics
+import CoreTransferable
+import Foundation
+import ImageIO
+import PhotosUI
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct PrintPhotoSet: Equatable, Sendable {
+    let id = UUID()
+    let images: [CGImage]
+    let thumbnails: [Data]
+    var aspects: [CGFloat] { images.map { CGFloat($0.width) / CGFloat($0.height) } }
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
+
+    init(images: [CGImage], thumbnails: [Data]) throws {
+        guard (1...3).contains(images.count), images.count == thumbnails.count,
+            images.allSatisfy({
+                min($0.width, $0.height) > 0 && max($0.width, $0.height) <= PrintPhotoInput.maxSide
+            }),
+            thumbnails.allSatisfy({ !$0.isEmpty })
+        else { throw CocoaError(.coderInvalidValue) }
+        self.images = images
+        self.thumbnails = thumbnails
+    }
+
+    static func load(
+        _ items: [PhotosPickerItem],
+        progress: @escaping @Sendable (_ loaded: Int, _ firstThumbnail: Data?) async -> Void
+    ) async throws -> Self {
+        try await load(count: items.count, photoAt: { index in
+            try await PrintPhotoInput.receive { completion in
+                items[index].loadTransferable(type: PrintPhotoInput.self, completionHandler: completion)
+            }
+        }, progress: progress)
+    }
+
+    static func load(
+        count: Int,
+        photoAt: @Sendable (Int) async throws -> PrintPhotoInput,
+        progress: @escaping @Sendable (Int, Data?) async -> Void
+    ) async throws -> Self {
+        guard (1...3).contains(count) else { throw CocoaError(.coderInvalidValue) }
+        var images: [CGImage] = []
+        var thumbnails: [Data] = []
+        for index in 0..<count {
+            try Task.checkCancellation()
+            let photo = try await photoAt(index)
+            try Task.checkCancellation()
+            images.append(photo.image)
+            thumbnails.append(photo.thumbnail)
+            await progress(images.count, thumbnails.first)
+        }
+        try Task.checkCancellation()
+        return try Self(images: images, thumbnails: thumbnails)
+    }
+}
+
+struct PrintPhotoInput: Transferable {
+    static let maxSide = 1920
+    let image: CGImage
+    let thumbnail: Data
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .image) { file in
+            // 선택기가 제공한 URL은 이 클로저 안에서만 유효하다.
+            try PrintPhotoInput(contentsOf: file.file)
+        }
+    }
+
+    static func receive(
+        _ begin: (@escaping @Sendable (Result<Self?, any Error>) -> Void) -> Progress
+    ) async throws -> Self {
+        try Task.checkCancellation()
+        // 취소 후 공급자가 완료 콜백을 보내지 않아도 이미 받은 사진을 즉시 해제한다.
+        let (results, continuation) = AsyncStream<Result<Self?, any Error>>.makeStream(
+            bufferingPolicy: .bufferingOldest(1)
+        )
+        let request = begin { result in
+            continuation.yield(result)
+            continuation.finish()
+        }
+        return try await withTaskCancellationHandler {
+            var iterator = results.makeAsyncIterator()
+            guard let result = await iterator.next() else { throw CancellationError() }
+            try Task.checkCancellation()
+            guard let photo = try result.get() else { throw CocoaError(.fileReadCorruptFile) }
+            return photo
+        } onCancel: {
+            continuation.finish()
+            request.cancel()
+        }
+    }
+
+    init(contentsOf url: URL) throws {
+        self.image = try autoreleasepool {
+            try Task.checkCancellation()
+            guard url.isFileURL,
+                let source = CGImageSourceCreateWithURL(
+                    url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary
+                ),
+                let identifier = CGImageSourceGetType(source) as String?,
+                UTType(identifier)?.conforms(to: .image) == true
+            else { throw CocoaError(.fileReadCorruptFile) }
+
+            let index = CGImageSourceGetPrimaryImageIndex(source)
+            guard index < CGImageSourceGetCount(source),
+                let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],
+                let width = properties[kCGImagePropertyPixelWidth] as? Int,
+                let height = properties[kCGImagePropertyPixelHeight] as? Int,
+                min(width, height) > 0
+            else { throw CocoaError(.fileReadCorruptFile) }
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: min(max(width, height), Self.maxSide),
+                kCGImageSourceDecodeRequest: kCGImageSourceDecodeToSDR,
+            ]
+            guard let decoded = CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary),
+                CGImageSourceGetStatusAtIndex(source, index) == .statusComplete,
+                max(decoded.width, decoded.height) <= Self.maxSide
+            else { throw CocoaError(.fileReadCorruptFile) }
+            try Task.checkCancellation()
+            // 원본 데이터 공급자나 메타데이터를 참조하지 않는 비트맵만 남긴다.
+            return try Self.bitmap(decoded, maxSide: Self.maxSide)
+        }
+        try Task.checkCancellation()
+        let preview = try Self.bitmap(image, maxSide: 240)
+        let bytes = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(
+            bytes, UTType.jpeg.identifier as CFString, 1, nil
+        ) else { throw CocoaError(.coderInvalidValue) }
+        let options: [CFString: Any] = [
+            kCGImageDestinationLossyCompressionQuality: 0.82,
+            kCGImageDestinationEmbedThumbnail: false,
+        ]
+        CGImageDestinationAddImage(destination, preview, options as CFDictionary)
+        guard CGImageDestinationFinalize(destination), bytes.length > 0 else {
+            throw CocoaError(.coderInvalidValue)
+        }
+        try Task.checkCancellation()
+        self.thumbnail = bytes as Data
+    }
+
+    private static func bitmap(_ image: CGImage, maxSide: Int) throws -> CGImage {
+        let scale = min(1, CGFloat(maxSide) / CGFloat(max(image.width, image.height)))
+        let width = max(1, Int((CGFloat(image.width) * scale).rounded()))
+        let height = max(1, Int((CGFloat(image.height) * scale).rounded()))
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+            let context = CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+            )
+        else { throw CocoaError(.coderInvalidValue) }
+        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+        // 투명한 PNG도 JPEG의 흰 바탕과 같은 모습으로 미리 보여준다.
+        context.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
+        context.fill(bounds)
+        context.interpolationQuality = .high
+        context.draw(image, in: bounds)
+        guard let result = context.makeImage() else { throw CocoaError(.coderInvalidValue) }
+        return result
+    }
+}

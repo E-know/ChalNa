@@ -19,13 +19,19 @@ public struct FilmStillView: View {
         })
     }
 
+    init(photos: PrintPhotoSet) {
+        _store = State(initialValue: Store(initialState: FilmStillFeature.State(photos: photos)) {
+            FilmStillFeature()
+        })
+    }
+
     public var body: some View {
         NavigationStack {
             GeometryReader { proxy in
                 let size = proxy.size
-                if store.loadFailed && store.duration <= 0 {
+                if store.loadFailed && !store.isReady {
                     failure
-                } else if store.duration <= 0 {
+                } else if !store.isReady {
                     ProgressView("장면을 불러오는 중이에요")
                         .font(ChalNaTypography.label)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -46,7 +52,7 @@ public struct FilmStillView: View {
                     ScrollView {
                         VStack(spacing: 16) {
                             formats
-                            preview(height: min((size.width - 48) * 1.25, max(220, size.height - (store.mode != .single ? 410 : 378))))
+                            preview(height: min((size.width - 48) * 1.25, max(220, size.height - controlsHeight)))
                             controls
                         }
                         .padding(.horizontal, 24)
@@ -57,11 +63,13 @@ public struct FilmStillView: View {
             }
             .foregroundStyle(ChalNaColor.textPrimary)
             .chalNaScreen()
-            .navigationTitle("사진 만들기")
+            .navigationTitle(store.photoCount > 0 ? LocalizedStringKey("사진 인화") : "사진 만들기")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if store.duration > 0 {
-                    ToolbarItem(placement: .principal) { modeSelector }
+                if store.isReady {
+                    if store.photoCount != 1 {
+                        ToolbarItem(placement: .principal) { modeSelector }
+                    }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("내 사진 스타일", systemImage: store.savedStyle == nil ? "bookmark" : "bookmark.fill") {
                             store.send(.refreshStyle)
@@ -99,8 +107,8 @@ public struct FilmStillView: View {
     private var modeSelector: some View {
         HStack(spacing: 2) {
             modeButton(.single, title: "한 컷", id: "single", action: .stripModeChanged(false))
-            modeButton(.strip, title: "세 컷", id: "strip", action: .stripModeChanged(true))
-            modeButton(.series, title: "세 장 따로", id: "series", action: .seriesModeChanged(true))
+            modeButton(.strip, title: store.frameCount == 2 ? "두 컷" : "세 컷", id: "strip", action: .stripModeChanged(true))
+            modeButton(.series, title: store.frameCount == 2 ? "두 장 따로" : "세 장 따로", id: "series", action: .seriesModeChanged(true))
         }
         .padding(3)
         .frame(minWidth: 218, idealWidth: 258, maxWidth: 258)
@@ -139,13 +147,15 @@ public struct FilmStillView: View {
         ZStack {
             if store.loadFailed {
                 VStack(spacing: 12) {
-                    Text("다른 장면을 선택하거나 다시 시도해 주세요.")
+                    Text(store.photoCount > 0
+                         ? LocalizedStringKey("다시 시도하거나 창을 닫고 사진을 다시 골라 주세요.")
+                         : "다른 장면을 선택하거나 다시 시도해 주세요.")
                         .font(ChalNaTypography.body)
                         .multilineTextAlignment(.center)
                     Button("다시 시도") { store.send(.retryTapped) }
                         .buttonStyle(.chalNa(.secondary, size: .md))
                 }
-            } else if store.isSeries {
+            } else if store.isSeries && store.photoCount == 0 {
                 FilmSeriesPreview(store: store, image: previewImage)
             } else if store.isStrip {
                 ZStack {
@@ -178,10 +188,20 @@ public struct FilmStillView: View {
         .frame(height: max(1, height))
     }
 
+    private var controlsHeight: CGFloat {
+        if store.photoCount > 0, !store.isGrading, !store.isDesigningCover {
+            return store.isSeries ? 356 : 312
+        }
+        return store.mode == .single ? 378 : 410
+    }
+
     private var controls: some View {
         VStack(spacing: 12) {
             StillTools(store: store)
                 .disabled(isSaving)
+            if store.photoCount > 1, !store.isStrip, store.isGrading || store.isDesigningCover {
+                PhotoStripSelector(store: store)
+            }
             if store.isDesigningCover {
                 PrintCoverControls(store: store)
                     .disabled(isSaving)
@@ -192,7 +212,7 @@ public struct FilmStillView: View {
                 if store.saveStatus != .idle {
                     status.font(ChalNaTypography.label)
                 } else if store.mode != .single {
-                    Text("세 컷에 같은 색감을 적용해요")
+                    Text(store.frameCount == 2 ? LocalizedStringKey("두 컷에 같은 색감을 적용해요") : "세 컷에 같은 색감을 적용해요")
                         .font(ChalNaTypography.label)
                         .foregroundStyle(ChalNaColor.textSecondary)
                 }
@@ -213,17 +233,21 @@ public struct FilmStillView: View {
                 .foregroundStyle(ChalNaColor.textSecondary)
                 .multilineTextAlignment(.center)
         } else if store.isStrip {
-            Text("위아래로 밀어 구도를 바꿔 보세요")
+            Text(store.photoCount > 0 ? LocalizedStringKey("사진을 밀어 구도를 바꿔 보세요") : "위아래로 밀어 구도를 바꿔 보세요")
                 .font(ChalNaTypography.label)
                 .foregroundStyle(ChalNaColor.textSecondary)
                 .multilineTextAlignment(.center)
                 .accessibilityHidden(true)
         }
-        StillScrubber(seconds: store.activeSeconds, duration: store.duration, thumbnails: store.thumbnails,
-                      stripIndex: store.mode == .single ? nil : store.selectedIndex) {
-            store.send(.seek($0))
+        if store.photoCount == 0 {
+            StillScrubber(seconds: store.activeSeconds, duration: store.duration, thumbnails: store.thumbnails,
+                          stripIndex: store.mode == .single ? nil : store.selectedIndex) {
+                store.send(.seek($0))
+            }
+            .disabled(isSaving)
+        } else if !store.isStrip && store.photoCount > 1 {
+            PhotoStripSelector(store: store)
         }
-        .disabled(isSaving)
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 6) {
                 status
@@ -267,13 +291,28 @@ public struct FilmStillView: View {
         .disabled(isSaving)
     }
 
+    private var shareTitle: LocalizedStringKey {
+        guard store.isSeries else { return "사진 공유" }
+        return store.frameCount == 2 ? "두 장 공유" : "세 장 공유"
+    }
+
+    private var saveTitle: LocalizedStringKey {
+        guard store.isSeries else { return "사진 저장" }
+        return store.frameCount == 2 ? "두 장 저장" : "세 장 저장"
+    }
+
+    private var savedMessage: LocalizedStringKey {
+        guard store.isSeries else { return "사진 앱에 저장했어요" }
+        return store.frameCount == 2 ? "사진 앱에 두 장을 저장했어요" : "사진 앱에 세 장을 저장했어요"
+    }
+
     @ViewBuilder private var actionButtons: some View {
         Group {
-            if store.isSeries, store.seriesJPEGs.count == 3, !store.isRendering {
+            if store.isSeries, store.seriesJPEGs.count == store.frameCount, !store.isRendering {
                 ShareLink(items: SharedStill.numbered(store.seriesJPEGs)) { item in
                     SharePreview(item.filename, image: Image(uiImage: UIImage(data: item.data) ?? UIImage()))
                 } label: {
-                    Text("세 장 공유").frame(maxWidth: .infinity)
+                    Text(shareTitle).frame(maxWidth: .infinity)
                 }
             } else if !store.isSeries, let jpeg = store.jpeg, let image = previewImage, !store.isRendering {
                 ShareLink(item: SharedStill(data: jpeg),
@@ -281,7 +320,7 @@ public struct FilmStillView: View {
                     Text("사진 공유").frame(maxWidth: .infinity)
                 }
             } else {
-                Button(store.isSeries ? LocalizedStringKey("세 장 공유") : "사진 공유") {}.disabled(true)
+                Button(shareTitle) {}.disabled(true)
             }
         }
         .buttonStyle(.chalNa(.primary, size: .lg, fillWidth: true))
@@ -295,7 +334,7 @@ public struct FilmStillView: View {
             case .saving: ProgressView().accessibilityLabel("저장 중…")
             case .saved: Label("저장 완료", systemImage: "checkmark")
             case .failed: Text("다시 저장")
-            default: Text(store.isSeries ? LocalizedStringKey("세 장 저장") : "사진 저장")
+            default: Text(saveTitle)
             }
         }
         .buttonStyle(.chalNa(.secondary, size: .lg, fillWidth: true))
@@ -309,10 +348,10 @@ public struct FilmStillView: View {
             HStack(spacing: 4) {
                 Text(verbatim: "\(store.format.width) × \(store.format.height)")
                     .monospacedDigit()
-                if store.isSeries { Text("· 3장") }
+                if store.isSeries { Text(store.frameCount == 2 ? LocalizedStringKey("· 2장") : "· 3장") }
             }
         case .saved:
-            Text(store.isSeries ? LocalizedStringKey("사진 앱에 세 장을 저장했어요") : "사진 앱에 저장했어요")
+            Text(savedMessage)
                 .foregroundStyle(ChalNaColor.accent)
                 .accessibilityIdentifier("filmStill.saved")
         case .denied:

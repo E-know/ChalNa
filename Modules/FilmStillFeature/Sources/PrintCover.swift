@@ -38,7 +38,7 @@ struct PrintCoverGeometry {
 
 extension PrintCover {
     /// 전체 캔버스 대신 아래쪽 182픽셀만 비트맵으로 만든 뒤 원래 사진과 한 번에 압축한다.
-    func background(format: FilmStillFormat, page: Int? = nil) throws -> CIImage? {
+    func background(format: FilmStillFormat, page: Int? = nil, pageCount: Int = 3) throws -> CIImage? {
         guard paper != .none else { return nil }
         let geometry = PrintCoverGeometry(format: format, paper: paper)
         let footer = PrintCoverGeometry.footer
@@ -66,8 +66,11 @@ extension PrintCover {
             line.draw(in: context, x: geometry.photo.minX, width: titleWidth, rightAligned: false)
         }
         if let page {
+            guard (2...3).contains(pageCount), (1...pageCount).contains(page) else {
+                throw CocoaError(.coderInvalidValue)
+            }
             let font = UIFont.monospacedSystemFont(ofSize: 36, weight: .medium)
-            let number = CoverLine(String(format: "%02d / 03", page), font: font, ink: ink)
+            let number = CoverLine(String(format: "%02d / %02d", page, pageCount), font: font, ink: ink)
             number.draw(in: context, x: geometry.photo.maxX - reserved, width: reserved, rightAligned: true)
         }
         guard let band = context.makeImage() else { throw CocoaError(.fileWriteUnknown) }

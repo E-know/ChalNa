@@ -52,6 +52,7 @@ let project = Project(
         Module.framework(
             name: "HomeFeature",
             dependencies: [
+                .target(name: "FilmStillFeature"),
                 .target(name: "AppCore"),
                 .target(name: "AnalyticsService"),
                 .target(name: "Models"),
@@ -140,7 +141,7 @@ let project = Project(
                         "UIImageName": "",
                     ],
                     "NSPhotoLibraryUsageDescription": "사진 보관함에서 편집할 Live Photo와 동영상을 불러오고, 완성한 필름을 재생합니다.",
-                    "NSPhotoLibraryAddUsageDescription": "완성한 필름과 필름에서 고른 사진을 사진 앱에 저장합니다.",
+                    "NSPhotoLibraryAddUsageDescription": "완성한 필름과 인화한 사진을 사진 앱에 저장합니다.",
                     "UIUserInterfaceStyle": "Light",
                     "UISupportedInterfaceOrientations": [
                         "UIInterfaceOrientationPortrait", "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight",
@@ -178,7 +179,7 @@ let project = Project(
             settings: .settings(base: [
                 "CODE_SIGN_STYLE": "Automatic",
                 "MARKETING_VERSION": "1.4.1",
-                "CURRENT_PROJECT_VERSION": "38",
+                "CURRENT_PROJECT_VERSION": "39",
                 "DEVELOPMENT_TEAM": "P2UJWPTGRX",
                 "OTHER_LDFLAGS": "$(inherited) -ObjC",
             ], configurations: [

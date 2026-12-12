@@ -1,5 +1,5 @@
-Cancel a film download and try again
+Make prints from photos on your phone
 
-Open a film stored only in Photos. Try making a photo, playing the film or sharing it. While the original loads, tap Cancel on the cover. The original should stay in Photos.
+Tap Photo prints on the home screen and pick one to three photos. Try a color and a cover with one photo, or drag each photo in a strip to adjust its crop.
 
-With a long video stored in iCloud, cancel and immediately choose a different action. Check that only the latest action opens and no error appears. If the video is already on your device, it may open before the button is visible.
+Choose Feed 4:5 and save two or three photos separately. Tap each numbered thumbnail to check the cover. Make sure the order matches your selection and all the photos are saved. Printing photos does not use a film export.

@@ -24,6 +24,15 @@ struct PhotoBatchTests {
         #expect(calls.withLock { $0 } == 1)
     }
 
+    @Test func twoPrintsAreAddedTogetherInSelectionOrder() async throws {
+        let images = [try image(red: 0), try image(red: 1)]
+        let result = await PhotoBatchWriter.save(images, hasAccess: { true }) { batch in
+            #expect(batch.map(\.filename) == ["ChalNa-01.jpg", "ChalNa-02.jpg"])
+            #expect(batch.map(\.data) == images)
+        }
+        #expect(result == .saved)
+    }
+
     @Test func invalidBatchNeverRequestsPermissionOrWrites() async throws {
         let feed = try image()
         let story = try image(height: 1920)
@@ -32,7 +41,7 @@ struct PhotoBatchTests {
         let png = try image(type: .png)
         let truncated = Data(feed.dropLast(2))
         let invalid: [[Data]] = [
-            [], [feed, feed], [feed, feed, feed, feed],
+            [], [feed], [feed, feed, feed, feed], [feed, story], [feed, truncated],
             [Data(), feed, feed], [feed, truncated, feed], [feed, feed, Data([0xff, 0xd9])],
             [feed, png, feed], [feed, story, feed],
             [wrongWidth, wrongWidth, wrongWidth], [wrongHeight, wrongHeight, wrongHeight],

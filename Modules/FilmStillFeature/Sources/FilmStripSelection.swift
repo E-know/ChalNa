@@ -3,8 +3,9 @@ import DesignSystem
 import SwiftUI
 
 struct FilmStripFrame: Equatable, Sendable {
+    /// 영상에서는 재생 시점, 사진에서는 선택 목록의 0부터 시작하는 인덱스다.
     var seconds: Double
-    /// 가로로 자른 영역의 시작점. 0은 영상의 위쪽 끝, 1은 아래쪽 끝이다.
+    /// 넘치는 축에서 0은 왼쪽 또는 위, 1은 오른쪽 또는 아래 끝이다.
     var position: Double = 0.5
 }
 
@@ -34,23 +35,35 @@ struct FilmStripGeometry {
     let format: FilmStillFormat
     private let photo: CGRect
     private let spacing: CGFloat = 14
+    private let count: Int
 
-    init(format: FilmStillFormat, paper: PrintPaper = .none) {
+    init(format: FilmStillFormat, paper: PrintPaper = .none, count: Int = 3) {
         self.format = format
+        self.count = min(3, max(1, count))
         let cover = PrintCoverGeometry(format: format, paper: paper)
         photo = paper == .none ? cover.canvas.insetBy(dx: 40, dy: 40) : cover.photo
     }
 
     func rect(for index: Int) -> CGRect {
-        let height = (photo.height - spacing * 2) / 3
+        let height = (photo.height - spacing * CGFloat(count - 1)) / CGFloat(count)
         return CGRect(x: photo.minX, y: photo.minY + CGFloat(index) * (height + spacing),
                       width: photo.width, height: height)
     }
 
-    func position(from initial: Double, translation: CGFloat, scale: CGFloat) -> Double {
+    func isHorizontal(aspect: CGFloat) -> Bool {
         let rect = rect(for: 0)
-        let travel = (rect.width * 16 / 9 - rect.height) * scale
-        guard travel > 0, translation.isFinite else { return initial }
-        return min(1, max(0, initial - translation / travel))
+        return aspect.isFinite && aspect > rect.width / rect.height
+    }
+
+    func position(from initial: Double, translation: CGFloat, scale: CGFloat, aspect: CGFloat = 9.0 / 16) -> Double {
+        let rect = rect(for: 0)
+        guard aspect.isFinite, aspect > 0, aspect != rect.width / rect.height,
+              translation.isFinite, scale.isFinite, scale > 0 else { return initial }
+        let overflow = isHorizontal(aspect: aspect)
+            ? rect.height * aspect - rect.width
+            : rect.width / aspect - rect.height
+        let travel = overflow * scale
+        guard travel.isFinite, travel > 0 else { return initial }
+        return min(1, max(0, initial - Double(translation / travel)))
     }
 }

@@ -11,20 +11,31 @@ public enum FilmStillFormat: String, CaseIterable, Sendable {
     public var height: Int { self == .story ? 1920 : 1350 }
 }
 
-/// 날짜와 자막까지 합성된 영상에서 한 장을 꺼낸다. 원본 클립이나 편집 세션은 필요 없다.
+/// 완성한 영상과 선택한 사진이 색감, 구도, 표지, JPEG 처리를 공유한다.
 public actor FilmStillRenderer {
-    private let asset: AVURLAsset
+    private enum Input {
+        case movie(AVURLAsset)
+        case photos(PrintPhotoSet)
+    }
+
+    private let input: Input
     private var video: StillVideo?
     private var rawFrames: [Double: CGImage] = [:]
     private let context = CIContext(options: [.cacheIntermediates: false])
     private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
 
     public init(url: URL) {
-        asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        input = .movie(AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]))
+    }
+
+    init(photos: PrintPhotoSet) {
+        input = .photos(photos)
     }
 
     public func duration() async throws -> Double {
-        try await playableVideo().range.duration.seconds
+        try Task.checkCancellation()
+        if case .photos = input { return 0 }
+        return try await playableVideo().range.duration.seconds
     }
 
     public func jpeg(at seconds: Double, format: FilmStillFormat) async throws -> Data {
@@ -37,13 +48,12 @@ public actor FilmStillRenderer {
         return try fullFrameJPEG(frame, format: format, grade: grade, cover: cover)
     }
 
-    /// 칸의 순서를 지키고 세 컷의 상하 구도는 적용하지 않는다. 표지가 있으면 각 사진의 순번을 새긴다.
+    /// 칸의 순서를 지키고 합본 구도는 적용하지 않는다. 표지가 있으면 각 사진의 순번을 새긴다.
     func seriesJPEGs(_ strip: FilmStripSelection, format: FilmStillFormat, grade: FilmGrade = .init(),
                      cover: PrintCover = .init()) async throws -> [Data] {
         try Task.checkCancellation()
-        guard strip.frames.count == 3 else { throw CocoaError(.coderInvalidValue) }
         let times = strip.frames.map(\.seconds)
-        let sources = try await frames(at: times)
+        let sources = try await frames(for: strip)
         var photos: [Data] = []
         for (index, time) in times.enumerated() {
             try Task.checkCancellation()
@@ -52,7 +62,8 @@ public actor FilmStillRenderer {
                 continue
             }
             guard let frame = sources[time] else { throw CocoaError(.fileReadCorruptFile) }
-            photos.append(try fullFrameJPEG(frame, format: format, grade: grade, cover: cover, page: index + 1))
+            photos.append(try fullFrameJPEG(frame, format: format, grade: grade, cover: cover,
+                                            page: index + 1, pageCount: times.count))
         }
         try Task.checkCancellation()
         return photos
@@ -60,13 +71,13 @@ public actor FilmStillRenderer {
 
     /// 한 장씩 압축하고 다음 장을 시작하기 전에 중간 렌더링 자원을 해제한다.
     private func fullFrameJPEG(_ frame: CGImage, format: FilmStillFormat, grade: FilmGrade,
-                               cover: PrintCover, page: Int? = nil) throws -> Data {
+                               cover: PrintCover, page: Int? = nil, pageCount: Int = 3) throws -> Data {
         try Task.checkCancellation()
         let data = try autoreleasepool {
             // 같은 원본에 먼저 색감을 적용해야 피드의 흐린 여백도 같은 톤이 된다.
             let canvas = PrintCoverGeometry(format: format, paper: cover.paper).photoInCoreImage
-            let image = compose(grade.apply(to: CIImage(cgImage: frame)), canvas: canvas)
-            let sheet = try cover.background(format: format, page: page)
+            let image = compose(grade.apply(to: sourceImage(frame)), canvas: canvas)
+            let sheet = try cover.background(format: format, page: page, pageCount: pageCount)
             return try context.filmJPEG(sheet.map { image.composited(over: $0) } ?? image,
                                         colorSpace: colorSpace, quality: 0.95)
         }
@@ -77,13 +88,13 @@ public actor FilmStillRenderer {
     func stripJPEG(_ strip: FilmStripSelection, format: FilmStillFormat, grade: FilmGrade = .init(),
                    cover: PrintCover = .init()) async throws -> Data {
         try Task.checkCancellation()
-        guard strip.frames.count == 3, strip.frames.allSatisfy({
+        guard strip.frames.allSatisfy({
             $0.position.isFinite && (0...1).contains($0.position)
         }) else { throw CocoaError(.coderInvalidValue) }
-        let frames = try await self.frames(at: strip.frames.map(\.seconds))
+        let frames = try await self.frames(for: strip)
 
         let data = try autoreleasepool {
-            let geometry = FilmStripGeometry(format: format, paper: cover.paper)
+            let geometry = FilmStripGeometry(format: format, paper: cover.paper, count: strip.frames.count)
             let canvas = CGRect(x: 0, y: 0, width: format.width, height: format.height)
             let paper = CIColor(cgColor: UIColor(strip.paper.color).cgColor)
             var output = try cover.background(format: format) ?? CIImage(color: paper).cropped(to: canvas)
@@ -91,16 +102,21 @@ public actor FilmStillRenderer {
                 try Task.checkCancellation()
                 guard let frame = frames[selection.seconds] else { throw CocoaError(.fileReadCorruptFile) }
                 // 색감은 사진에만 입힌다. 인화지와 칸 사이는 원래 색을 유지한다.
-                let source = grade.apply(to: CIImage(cgImage: frame))
+                let source = grade.apply(to: sourceImage(frame))
                 let rect = geometry.rect(for: index)
-                // 편집기는 좌상단, Core Image는 좌하단이 원점이다. 위치 0이면 영상 위쪽을 남긴다.
+                // 편집기는 좌상단, Core Image는 좌하단이 원점이다. 위치 0이면 왼쪽 또는 위쪽을 남긴다.
                 let cell = CGRect(x: rect.minX, y: canvas.height - rect.maxY, width: rect.width, height: rect.height)
                 let scale = max(cell.width / source.extent.width, cell.height / source.extent.height)
-                let overflow = source.extent.height * scale - cell.height
+                let position = CGFloat(selection.position)
+                let overflowY = source.extent.height * scale - cell.height
+                var tx = cell.midX - source.extent.midX * scale
+                if case .photos = input, geometry.isHorizontal(aspect: source.extent.width / source.extent.height) {
+                    let overflowX = source.extent.width * scale - cell.width
+                    tx -= overflowX * (position - 0.5)
+                }
                 let transform = CGAffineTransform(
-                    a: scale, b: 0, c: 0, d: scale,
-                    tx: cell.midX - source.extent.midX * scale,
-                    ty: cell.minY - overflow * CGFloat(1 - selection.position)
+                    a: scale, b: 0, c: 0, d: scale, tx: tx,
+                    ty: cell.minY - overflowY * (1 - position)
                 )
                 let row = source.clampedToExtent()
                     .transformed(by: transform, highQualityDownsample: true)
@@ -113,16 +129,47 @@ public actor FilmStillRenderer {
         return data
     }
 
-    /// 한 컷과 세 컷이 공유하는 현재 선택의 원본만 보관한다. 비율·구도·색감은 키에 넣지 않는다.
+    private func sourceImage(_ frame: CGImage) -> CIImage {
+        let image = CIImage(cgImage: frame)
+        // 선택기에서 회전·반전은 이미 픽셀에 반영했다. 원본의 위치와 촬영 정보는 출력에 전달하지 않는다.
+        guard case .photos = input else { return image }
+        return image.settingProperties([:])
+    }
+
+    /// 영상의 반복 장면은 유효하지만 사진 목록은 선택한 항목이 하나씩 모두 있어야 한다.
+    private func frames(for strip: FilmStripSelection) async throws -> [Double: CGImage] {
+        let times = strip.frames.map(\.seconds)
+        switch input {
+        case .movie:
+            guard times.count == 3 else { throw CocoaError(.coderInvalidValue) }
+        case let .photos(photos):
+            guard (2...3).contains(times.count), times.count == photos.images.count, Set(times).count == times.count
+            else { throw CocoaError(.coderInvalidValue) }
+        }
+        return try await frames(at: times)
+    }
+
+    private func photo(_ photos: PrintPhotoSet, at seconds: Double) throws -> CGImage {
+        guard let index = Int(exactly: seconds), photos.images.indices.contains(index)
+        else { throw CocoaError(.coderInvalidValue) }
+        return photos.images[index]
+    }
+
+    /// 사진은 선택할 때 이미 축소했다. 영상은 현재 선택의 원본만 최대 세 장 보관한다.
     private func frames(at seconds: [Double]) async throws -> [Double: CGImage] {
         try Task.checkCancellation()
         guard seconds.allSatisfy(\.isFinite), seconds.count <= 3 else { throw CocoaError(.coderInvalidValue) }
         let requested = Set(seconds)
+        if case let .photos(photos) = input {
+            return try requested.reduce(into: [:]) { result, time in
+                result[time] = try photo(photos, at: time)
+            }
+        }
         var selected = rawFrames.filter { requested.contains($0.key) }
         rawFrames = selected
         guard selected.count < requested.count else { return selected }
         let video = try await playableVideo()
-        let decoder = FrameDecoder(asset: asset, video: video, maximumSize: CGSize(width: 1080, height: 1920))
+        let decoder = FrameDecoder(video: video, maximumSize: CGSize(width: 1080, height: 1920))
         for time in seconds where selected[time] == nil {
             let image = try await decoder.image(at: time)
             try Task.checkCancellation()
@@ -136,22 +183,25 @@ public actor FilmStillRenderer {
         try Task.checkCancellation()
         guard seconds.isFinite else { throw CocoaError(.coderInvalidValue) }
         let frame: CGImage
-        if let cached = rawFrames[seconds] {
+        if case let .photos(photos) = input {
+            frame = try photo(photos, at: seconds)
+        } else if let cached = rawFrames[seconds] {
             frame = cached
         } else {
             // 최종 사진과 견본을 동시에 요청해도 견본이 세 컷의 캐시를 밀어내지 않는다.
             let video = try await playableVideo()
-            let decoder = FrameDecoder(asset: asset, video: video, maximumSize: CGSize(width: 320, height: 570))
+            let decoder = FrameDecoder(video: video, maximumSize: CGSize(width: 320, height: 570))
             frame = try await decoder.image(at: seconds)
         }
-        return try FilmColorSwatches.make(source: CIImage(cgImage: frame), context: context, colorSpace: colorSpace)
+        return try FilmColorSwatches.make(source: sourceImage(frame), context: context, colorSpace: colorSpace)
     }
 
     public func thumbnails(count: Int) async throws -> [Data] {
         try Task.checkCancellation()
         guard count > 0 else { return [] }
+        if case let .photos(photos) = input { return Array(photos.thumbnails.prefix(count)) }
         let video = try await playableVideo()
-        let decoder = FrameDecoder(asset: asset, video: video, maximumSize: CGSize(width: 144, height: 256))
+        let decoder = FrameDecoder(video: video, maximumSize: CGSize(width: 144, height: 256))
         var images: [Data] = []
         for index in 0..<count {
             let seconds = video.range.duration.seconds * (Double(index) + 0.5) / Double(count)
@@ -168,7 +218,7 @@ public actor FilmStillRenderer {
     private func playableVideo() async throws -> StillVideo {
         try Task.checkCancellation()
         if let video { return video }
-        guard asset.url.isFileURL, try await asset.load(.isPlayable),
+        guard case let .movie(asset) = input, asset.url.isFileURL, try await asset.load(.isPlayable),
               let track = try await asset.loadTracks(withMediaType: .video).first
         else { throw CocoaError(.fileReadCorruptFile) }
         // 오디오가 더 길어도 마지막 선택 지점은 영상 트랙 안에 있어야 한다.
@@ -188,7 +238,7 @@ public actor FilmStillRenderer {
             hasFeedMargins = false
         }
         try Task.checkCancellation()
-        let result = StillVideo(range: range, hasFeedMargins: hasFeedMargins)
+        let result = StillVideo(asset: asset, range: range, hasFeedMargins: hasFeedMargins)
         video = result
         return result
     }
@@ -216,6 +266,7 @@ public actor FilmStillRenderer {
 }
 
 private struct StillVideo: Sendable {
+    let asset: AVURLAsset
     let range: CMTimeRange
     let hasFeedMargins: Bool
 }
@@ -226,9 +277,9 @@ private struct FrameDecoder: @unchecked Sendable {
     private let generator: AVAssetImageGenerator
     private let video: StillVideo
 
-    init(asset: AVAsset, video: StillVideo, maximumSize: CGSize) {
+    init(video: StillVideo, maximumSize: CGSize) {
         self.video = video
-        generator = AVAssetImageGenerator(asset: asset)
+        generator = AVAssetImageGenerator(asset: video.asset)
         generator.appliesPreferredTrackTransform = true
         // 1920 높이의 4:5 영상에서는 1536 너비로 읽어야 중앙의 1080 픽셀을 온전히 얻는다.
         generator.maximumSize = video.hasFeedMargins

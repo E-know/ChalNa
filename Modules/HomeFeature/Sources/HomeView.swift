@@ -1,3 +1,4 @@
+import FilmStillFeature
 import SwiftUI
 import ComposableArchitecture
 import AppCore
@@ -5,6 +6,7 @@ import DesignSystem
 
 public struct HomeView: View {
     @Environment(AppLanguageStore.self) private var languageStore
+    @State private var pickingPhotos = false
     private var films: [ArchivedFilm] { store.films }
     let store: StoreOf<HomeFeature>
 
@@ -71,6 +73,7 @@ public struct HomeView: View {
                     .accessibilityIdentifier("home.settings")
             }
         }
+        .modifier(PhotoPrintPresentation(picking: $pickingPhotos))
         .onAppear { store.send(.onAppear) }
         .task { await store.send(.task).finish() }
         .onDisappear { store.send(.disappeared) }
@@ -104,7 +107,7 @@ public struct HomeView: View {
         ScrollView {
             VStack(spacing: 16) {
                 ChalNaEmptyState(icon: .film, title: "아직 완성한 필름이 없어요",
-                                 message: "Live Photo와 동영상으로\n첫 필름을 만들어 보세요.")
+                                 message: "Live Photo와 동영상으로 필름을 만들거나\n사진을 한 장에서 세 장까지 인화해 보세요.")
                 if !languageStore.isKoreanUI {
                     Text("'찰나'는 아주 짧은 순간이라는 뜻이에요.")
                         .font(ChalNaTypography.label)
@@ -198,15 +201,27 @@ public struct HomeView: View {
     }
 
     private var primaryAction: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                PhotoPrintButton { pickingPhotos = true }.frame(width: 130)
+                makeFilmButton.frame(minWidth: 148)
+            }
+            VStack(spacing: 8) {
+                PhotoPrintButton { pickingPhotos = true }
+                makeFilmButton
+            }
+        }
+    }
+
+    private var makeFilmButton: some View {
         Button {
             store.send(.newVlogButtonTapped)
         } label: {
             HStack {
                 ChalNaIcon(.plus, size: 16)
-                Spacer()
                 Text(films.isEmpty ? "첫 필름 만들기" : "새 필름 만들기")
-                Spacer()
-                Color.clear.frame(width: 16, height: 1)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
             }
         }
         .buttonStyle(.chalNa(.primary, size: .lg, fillWidth: true))
