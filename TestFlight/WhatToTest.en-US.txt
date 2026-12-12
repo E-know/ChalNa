@@ -1,5 +1,5 @@
-Three photos for a carousel or a sequence of Stories
+A cover for your photo collection
 
-Choose “3 photos” in the photo editor. Tap the numbered previews and use the filmstrip to change each moment. You can switch to Triptych and back without losing your choices.
+Open Cover in Make photos and choose White or Ink. Change the suggested film title to a short caption or clear it. The film keeps its original name.
 
-Save all three together or share them. Check the order in Instagram before posting. Try the Feed format and check that the dates and captions are visible and all three photos use the same look.
+Try Single and Strip, and check that the caption sits below the photo. In 3 photos, each print is numbered from 01 / 03 to 03 / 03. Choose None to remove the cover.

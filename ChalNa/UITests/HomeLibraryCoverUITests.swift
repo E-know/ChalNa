@@ -92,6 +92,65 @@ final class HomeLibraryCoverUITests: XCTestCase {
         XCTAssertTrue(entry.waitForExistence(timeout: 5))
     }
 
+    func testCoverUsesTheFilmTitleButEditsDoNotRenameTheFilm() {
+        let app = XCUIApplication()
+        app.launchEnvironment["CHALNA_APP_MODE"] = "devMock"
+        app.launchEnvironment["CHALNA_UI_TEST_ISOLATE_EXPORT_QUOTA"] = "1"
+        app.launchArguments += ["-AppleLanguages", "(ko)", "-filmStorageMode", "appAndPhotos"]
+        app.launch()
+        let original = "Island-42"
+        let home = createFilm(in: app, title: original, keepAppCopy: true)
+        let entry = app.buttons["filmStill.open"].firstMatch
+        let cover = app.buttons["filmStill.cover"].firstMatch
+        let white = app.buttons["filmStill.cover.white"].firstMatch
+        let field = app.textFields["filmStill.coverTitle"].firstMatch
+        let close = app.buttons["filmStill.close"].firstMatch
+
+        func openCover() {
+            XCTAssertTrue(entry.waitForExistence(timeout: 10))
+            if !entry.isHittable { app.swipeUp() }
+            entry.tap()
+            XCTAssertTrue(cover.waitForExistence(timeout: 10))
+            cover.tap()
+            XCTAssertTrue(white.waitForExistence(timeout: 5))
+            XCTAssertFalse(field.exists)
+            white.tap()
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            XCTAssertEqual(field.value as? String, original)
+        }
+
+        openCover()
+        app.buttons["filmStill.clearTitle"].firstMatch.tap()
+        field.typeText("Jeju, summer\n")
+        XCTAssertEqual(field.value as? String, "Jeju, summer")
+        app.buttons["filmStill.cover.ink"].firstMatch.tap()
+        app.buttons["filmStill.strip"].firstMatch.tap()
+        app.buttons["filmStill.scene"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["filmStill.cell.0"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["filmStill.paper.white"].exists)
+        cover.tap()
+        XCTAssertEqual(field.value as? String, "Jeju, summer")
+        let none = app.buttons["filmStill.cover.none"].firstMatch
+        none.tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        white.tap()
+        XCTAssertEqual(field.value as? String, "Jeju, summer")
+        let save = app.buttons["filmStill.save"].firstMatch
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 12))
+        if !save.isHittable { app.swipeUp() }
+        save.tap()
+        XCTAssertTrue(app.staticTexts["filmStill.saved"].waitForExistence(timeout: 12))
+        close.tap()
+        XCTAssertTrue(home.waitForExistence(timeout: 8))
+        home.tap()
+        let latest = app.buttons["home.latestFilm"].firstMatch
+        XCTAssertTrue(latest.waitForExistence(timeout: 10))
+        XCTAssertTrue(latest.label.contains(original))
+        latest.tap()
+        openCover()
+        close.tap()
+    }
+
     func testThreeSeparatePhotosKeepOrderAndAreSavedTogether() throws {
         let app = XCUIApplication()
         app.launchEnvironment["CHALNA_APP_MODE"] = "devMock"

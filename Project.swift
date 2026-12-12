@@ -178,7 +178,7 @@ let project = Project(
             settings: .settings(base: [
                 "CODE_SIGN_STYLE": "Automatic",
                 "MARKETING_VERSION": "1.4.1",
-                "CURRENT_PROJECT_VERSION": "31",
+                "CURRENT_PROJECT_VERSION": "32",
                 "DEVELOPMENT_TEAM": "P2UJWPTGRX",
                 "OTHER_LDFLAGS": "$(inherited) -ObjC",
             ], configurations: [

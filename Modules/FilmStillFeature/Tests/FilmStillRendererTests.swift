@@ -6,6 +6,131 @@ import UniformTypeIdentifiers
 @testable import FilmStillFeature
 
 struct FilmStillRendererTests {
+    @Test func coverTitleKeepsWholeGraphemesAndTypingSpaces() {
+        let family = "👩🏽‍🚀"
+        let title = String(repeating: "한", count: 23) + family
+        #expect(PrintCover.normalizedTitle(title + "東京") == title)
+        #expect(PrintCover.normalizedTitle("  여름\r\nの\t海  ") == "  여름 の 海  ")
+    }
+
+    @Test(arguments: FilmStillFormat.allCases)
+    func coverProtectsFullPhotoEdgesAndKeepsTextInTheFooter(_ format: FilmStillFormat) async throws {
+        let url = try await movie()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let renderer = FilmStillRenderer(url: url)
+        let original = try await renderer.jpeg(at: 0, format: format)
+        let hidden = try await renderer.jpeg(at: 0, format: format, grade: .init(),
+                                             cover: .init(paper: .none, title: "숨긴 제목"))
+        #expect(original == hidden)
+        let paper: PrintPaper = format == .story ? .white : .ink
+        let cover = PrintCover(paper: paper, title: "제주, 夏の海 🌅")
+        let image = try decode(await renderer.jpeg(at: 0, format: format, grade: .init(), cover: cover))
+        #expect(image.width == 1080 && image.height == format.height)
+        let foot = image.height - 182
+        let margin = try pixel(image, x: 20, y: 120)
+        let above = try pixel(image, x: 540, y: 40)
+        let separator = try pixel(image, x: 540, y: foot + 36)
+        #expect(paper == .ink ? margin.r < 60 && above.r < 60 : margin.r > 230 && above.r > 230)
+        #expect(separator.r > 90 && separator.r < 200)
+
+        let top = try pixel(image, x: 540, y: 75)
+        let bottom = try pixel(image, x: 540, y: foot - 20)
+        let dateX = 540 + Int(Double(foot - 54) * 9 / 16 * 0.45)
+        let date = try pixel(image, x: dateX, y: foot - 20)
+        #expect(top.r > 180 && top.g < 60 && top.b < 60)
+        #expect(bottom.r > 180 && bottom.g > 180 && bottom.b < 60)
+        #expect(min(date.r, date.g, date.b) > 200)
+
+        let text = try footerInk(image, on: paper, columns: 0..<1080)
+        try #require(!text.bounds.isNull)
+        #expect(text.bounds.minX >= 54 && text.bounds.minX < 70 && text.bounds.maxX < 804)
+        #expect(abs(text.bounds.midY - CGFloat(foot + 95)) < 14)
+    }
+
+    @Test(arguments: FilmStillFormat.allCases)
+    func coverUsesSharedStripGeometryAndOverridesStripPaper(_ format: FilmStillFormat) async throws {
+        let url = try await movie()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let renderer = FilmStillRenderer(url: url)
+        var strip = FilmStripSelection(duration: 1)
+        strip.frames[0].position = 0
+        strip.frames[2].position = 1
+        let base = try await renderer.stripJPEG(strip, format: format)
+        let hidden = try await renderer.stripJPEG(strip, format: format, cover: .init(title: "숨긴 제목"))
+        #expect(base == hidden)
+        let image = try decode(await renderer.stripJPEG(strip, format: format, cover: .init(paper: .ink)))
+        let rows = (0..<3).map(FilmStripGeometry(format: format, paper: .ink).rect(for:))
+        #expect(rows[0].minY == 54 && rows[2].maxY == CGFloat(format.height - 182))
+        #expect(rows.allSatisfy { $0.minX == 54 && $0.width == 972 && $0.integral == $0 })
+        for index in 0..<2 {
+            #expect(rows[index + 1].minY - rows[index].maxY == 14)
+            let gap = try pixel(image, x: 540, y: Int(rows[index].maxY) + 7)
+            #expect(abs(Int(gap.r) - 33) < 9)
+        }
+        let top = try pixel(image, x: 540, y: 74)
+        let bottom = try pixel(image, x: 540, y: image.height - 202)
+        #expect(top.r > 180 && top.g < 60 && top.b < 60)
+        #expect(bottom.r > 180 && bottom.g > 180 && bottom.b < 60)
+        let empty = try footerInk(image, on: .ink, columns: 0..<1080)
+        #expect(empty.bounds.isNull)
+    }
+
+    @Test func repeatedSeriesPrintsThreeDistinctNumbersOutsideTheFittedTitle() async throws {
+        let url = try await movie()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let renderer = FilmStillRenderer(url: url)
+        let selection = FilmStripSelection(frames: Array(repeating: FilmStripFrame(seconds: 0.5), count: 3),
+                                           paper: .ink)
+        let title = String(repeating: "제주東京여🌊", count: 4)
+        let cover = PrintCover(paper: .white, title: title)
+        let photos = try await renderer.seriesJPEGs(selection, format: .feed, cover: cover)
+        try #require(photos.count == 3)
+        var numbers = Set<Data>()
+        var titles = Set<Data>()
+        for data in photos {
+            let image = try decode(data)
+            #expect(image.width == 1080 && image.height == 1350)
+            try checkFrame(image, index: 2)
+            let label = try footerInk(image, on: .white, columns: 0..<804)
+            let gap = try footerInk(image, on: .white, columns: 804..<860)
+            let number = try footerInk(image, on: .white, columns: 860..<1080)
+            try #require(!label.bounds.isNull && !number.bounds.isNull)
+            #expect(label.bounds.width > 600 && label.bounds.minX >= 54)
+            #expect(gap.bounds.isNull)
+            #expect(number.bounds.maxX <= 1026 && number.bounds.maxX > 1010)
+            #expect(abs(label.bounds.midY - number.bounds.midY) < 12)
+            titles.insert(label.mask)
+            numbers.insert(number.mask)
+        }
+        #expect(titles.count == 1 && numbers.count == 3)
+        let plain = try await renderer.seriesJPEGs(selection, format: .feed)
+        let reset = try await renderer.seriesJPEGs(selection, format: .feed, cover: .init(title: title))
+        #expect(reset == plain && Set(reset).count == 1)
+    }
+
+    /// 구분선 아래의 실제 글자 위치와 픽셀을 읽는다. 종이와 반대되는 밝기만 집계한다.
+    private func footerInk(_ image: CGImage, on paper: PrintPaper, columns: Range<Int>) throws
+        -> (bounds: CGRect, mask: Data) {
+        let rect = CGRect(x: columns.lowerBound, y: image.height - 137, width: columns.count, height: 100)
+        let footer = try #require(image.cropping(to: rect))
+        let context = try #require(CGContext(data: nil, width: footer.width, height: footer.height,
+                                             bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+                                             bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        context.draw(footer, in: CGRect(x: 0, y: 0, width: footer.width, height: footer.height))
+        let bytes = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+        var bounds = CGRect.null
+        var mask = Data(capacity: footer.width * footer.height)
+        for y in 0..<footer.height {
+            for x in 0..<footer.width {
+                let value = bytes[y * context.bytesPerRow + x]
+                let ink = paper == .ink ? value > 130 : value < 140
+                mask.append(ink ? 1 : 0)
+                if ink { bounds = bounds.union(CGRect(x: x, y: y, width: 1, height: 1)) }
+            }
+        }
+        return (bounds.isNull ? .null : bounds.offsetBy(dx: rect.minX, dy: rect.minY), mask)
+    }
+
     @Test(arguments: FilmStillFormat.allCases)
     func seriesKeepsReverseOrderAndEveryFullFrameEdge(_ format: FilmStillFormat) async throws {
         let url = try await movie()

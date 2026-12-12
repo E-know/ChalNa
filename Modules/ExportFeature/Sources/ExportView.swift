@@ -109,7 +109,7 @@ public struct ExportView: View {
         }
         .fullScreenCover(isPresented: $showsStillEditor) {
             if let url = store.exportedURL {
-                FilmStillView(url: url)
+                FilmStillView(url: url, title: store.entry?.title ?? session.title)
             }
         }
         .fullScreenCover(isPresented: $store.isPlayerPresented.sending(\.playerPresentedChanged)) {

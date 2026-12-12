@@ -11,8 +11,8 @@ public struct FilmStillView: View {
     @State private var previewImage: UIImage?
     @State private var store: StoreOf<FilmStillFeature>
 
-    public init(url: URL) {
-        _store = State(initialValue: Store(initialState: FilmStillFeature.State(url: url)) {
+    public init(url: URL, title: String = "") {
+        _store = State(initialValue: Store(initialState: FilmStillFeature.State(url: url, title: title)) {
             FilmStillFeature()
         })
     }
@@ -73,6 +73,7 @@ public struct FilmStillView: View {
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .interactiveDismissDisabled(isSaving)
+        .scrollDismissesKeyboard(.interactively)
         .onChange(of: store.mode) { _, _ in previewImage = store.jpeg.flatMap { UIImage(data: $0) } }
         .onChange(of: store.format) { _, _ in previewImage = store.jpeg.flatMap { UIImage(data: $0) } }
         .onChange(of: store.jpeg, initial: true) { _, data in
@@ -157,7 +158,7 @@ public struct FilmStillView: View {
                     if let image = previewImage {
                         Image(uiImage: image).resizable().scaledToFit().accessibilityHidden(true)
                     }
-                    if !store.isGrading {
+                    if !store.isGrading && !store.isDesigningCover {
                         FilmStripOverlay(store: store)
                             .disabled(isSaving)
                     }
@@ -187,7 +188,11 @@ public struct FilmStillView: View {
         VStack(spacing: 12) {
             StillTools(store: store)
                 .disabled(isSaving)
-            if store.isGrading {
+            if store.isDesigningCover {
+                PrintCoverControls(store: store)
+                    .disabled(isSaving)
+                if store.saveStatus != .idle { status.font(ChalNaTypography.label) }
+            } else if store.isGrading {
                 FilmPrintControls(store: store)
                     .disabled(isSaving)
                 if store.saveStatus != .idle {
@@ -228,11 +233,11 @@ public struct FilmStillView: View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 6) {
                 status
-                if store.isStrip { Spacer(minLength: 0); papers }
+                if store.isStrip && store.cover.paper == .none { Spacer(minLength: 0); papers }
             }
             VStack(spacing: 6) {
                 status
-                if store.isStrip { papers }
+                if store.isStrip && store.cover.paper == .none { papers }
             }
         }
         .font(ChalNaTypography.label)

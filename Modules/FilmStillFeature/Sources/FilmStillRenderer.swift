@@ -31,13 +31,15 @@ public actor FilmStillRenderer {
         try await jpeg(at: seconds, format: format, grade: .init())
     }
 
-    func jpeg(at seconds: Double, format: FilmStillFormat, grade: FilmGrade) async throws -> Data {
+    func jpeg(at seconds: Double, format: FilmStillFormat, grade: FilmGrade,
+              cover: PrintCover = .init()) async throws -> Data {
         guard let frame = try await frames(at: [seconds])[seconds] else { throw CocoaError(.fileReadCorruptFile) }
-        return try fullFrameJPEG(frame, format: format, grade: grade)
+        return try fullFrameJPEG(frame, format: format, grade: grade, cover: cover)
     }
 
-    /// 칸의 순서를 지키고 인화지·상하 구도는 적용하지 않는다. 같은 시각도 별도의 사진으로 내보낸다.
-    func seriesJPEGs(_ strip: FilmStripSelection, format: FilmStillFormat, grade: FilmGrade = .init()) async throws -> [Data] {
+    /// 칸의 순서를 지키고 세 컷의 상하 구도는 적용하지 않는다. 표지가 있으면 각 사진의 순번을 새긴다.
+    func seriesJPEGs(_ strip: FilmStripSelection, format: FilmStillFormat, grade: FilmGrade = .init(),
+                     cover: PrintCover = .init()) async throws -> [Data] {
         try Task.checkCancellation()
         guard strip.frames.count == 3 else { throw CocoaError(.coderInvalidValue) }
         let times = strip.frames.map(\.seconds)
@@ -45,30 +47,34 @@ public actor FilmStillRenderer {
         var photos: [Data] = []
         for (index, time) in times.enumerated() {
             try Task.checkCancellation()
-            if let previous = times[..<index].firstIndex(of: time) {
+            if cover.paper == .none, let previous = times[..<index].firstIndex(of: time) {
                 photos.append(photos[previous])
                 continue
             }
             guard let frame = sources[time] else { throw CocoaError(.fileReadCorruptFile) }
-            photos.append(try fullFrameJPEG(frame, format: format, grade: grade))
+            photos.append(try fullFrameJPEG(frame, format: format, grade: grade, cover: cover, page: index + 1))
         }
         try Task.checkCancellation()
         return photos
     }
 
     /// 한 장씩 압축하고 다음 장을 시작하기 전에 중간 렌더링 자원을 해제한다.
-    private func fullFrameJPEG(_ frame: CGImage, format: FilmStillFormat, grade: FilmGrade) throws -> Data {
+    private func fullFrameJPEG(_ frame: CGImage, format: FilmStillFormat, grade: FilmGrade,
+                               cover: PrintCover, page: Int? = nil) throws -> Data {
         try Task.checkCancellation()
         let data = try autoreleasepool {
             // 같은 원본에 먼저 색감을 적용해야 피드의 흐린 여백도 같은 톤이 된다.
-            let image = compose(grade.apply(to: CIImage(cgImage: frame)), format: format)
-            return try encode(image, quality: 0.95)
+            let canvas = PrintCoverGeometry(format: format, paper: cover.paper).photoInCoreImage
+            let image = compose(grade.apply(to: CIImage(cgImage: frame)), canvas: canvas)
+            let sheet = try cover.background(format: format, page: page)
+            return try encode(sheet.map { image.composited(over: $0) } ?? image, quality: 0.95)
         }
         try Task.checkCancellation()
         return data
     }
 
-    func stripJPEG(_ strip: FilmStripSelection, format: FilmStillFormat, grade: FilmGrade = .init()) async throws -> Data {
+    func stripJPEG(_ strip: FilmStripSelection, format: FilmStillFormat, grade: FilmGrade = .init(),
+                   cover: PrintCover = .init()) async throws -> Data {
         try Task.checkCancellation()
         guard strip.frames.count == 3, strip.frames.allSatisfy({
             $0.position.isFinite && (0...1).contains($0.position)
@@ -76,10 +82,10 @@ public actor FilmStillRenderer {
         let frames = try await self.frames(at: strip.frames.map(\.seconds))
 
         let data = try autoreleasepool {
-            let geometry = FilmStripGeometry(format: format)
+            let geometry = FilmStripGeometry(format: format, paper: cover.paper)
             let canvas = CGRect(x: 0, y: 0, width: format.width, height: format.height)
             let paper = CIColor(cgColor: UIColor(strip.paper.color).cgColor)
-            var output = CIImage(color: paper).cropped(to: canvas)
+            var output = try cover.background(format: format) ?? CIImage(color: paper).cropped(to: canvas)
             for (index, selection) in strip.frames.enumerated() {
                 try Task.checkCancellation()
                 guard let frame = frames[selection.seconds] else { throw CocoaError(.fileReadCorruptFile) }
@@ -189,8 +195,7 @@ public actor FilmStillRenderer {
         return range
     }
 
-    private func compose(_ source: CIImage, format: FilmStillFormat) -> CIImage {
-        let canvas = CGRect(x: 0, y: 0, width: format.width, height: format.height)
+    private func compose(_ source: CIImage, canvas: CGRect) -> CIImage {
         let scaleX = canvas.width / source.extent.width
         let scaleY = canvas.height / source.extent.height
         func centered(_ scale: CGFloat) -> CGAffineTransform {

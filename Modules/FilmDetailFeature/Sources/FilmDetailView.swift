@@ -88,7 +88,7 @@ public struct FilmDetailView: View {
             get: { store.still },
             set: { if $0 == nil, let source = store.still { store.send(.stillDismissed(source)) } }
         )) { source in
-            FilmStillView(url: source.url)
+            FilmStillView(url: source.url, title: store.film?.title ?? "")
         }
         .sheet(isPresented: Binding(
             get: { store.shareURL != nil },

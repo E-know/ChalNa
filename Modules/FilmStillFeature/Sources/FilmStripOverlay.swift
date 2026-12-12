@@ -9,7 +9,7 @@ struct FilmStripOverlay: View {
     var body: some View {
         GeometryReader { proxy in
             if let strip = store.strip {
-                let geometry = FilmStripGeometry(format: store.format)
+                let geometry = FilmStripGeometry(format: store.format, paper: store.cover.paper)
                 let scale = proxy.size.width / CGFloat(store.format.width)
                 ForEach(strip.frames.indices, id: \.self) { index in
                     let rect = geometry.rect(for: index)

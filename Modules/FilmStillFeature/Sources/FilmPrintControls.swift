@@ -18,20 +18,22 @@ struct StillTools: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            tab(grading: false)
-            tab(grading: true)
+            tab("장면", selected: !store.isGrading && !store.isDesigningCover,
+                id: "scene", action: .gradingChanged(false))
+            tab("색감", selected: store.isGrading, id: "color", action: .gradingChanged(true))
+            tab("표지", selected: store.isDesigningCover, id: "cover", action: .coverEditorChanged(true))
         }
         .background(alignment: .bottom) { Rectangle().fill(ChalNaColor.border).frame(height: 1) }
     }
 
-    private func tab(grading: Bool) -> some View {
-        let selected = store.isGrading == grading
-        return Button {
-            store.send(.gradingChanged(grading))
+    private func tab(_ title: LocalizedStringKey, selected: Bool,
+                     id: String, action: FilmStillFeature.Action) -> some View {
+        Button {
+            store.send(action)
         } label: {
             HStack(spacing: 4) {
-                Text(grading ? LocalizedStringKey("색감") : "장면")
-                if grading && store.grade.style != .original {
+                Text(title)
+                if id == "color" && store.grade.style != .original {
                     Text(verbatim: "·")
                     Text(store.grade.style.title)
                 }
@@ -48,7 +50,7 @@ struct StillTools: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier(grading ? "filmStill.color" : "filmStill.scene")
+        .accessibilityIdentifier("filmStill.\(id)")
     }
 }
 

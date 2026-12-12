@@ -32,14 +32,19 @@ extension FilmStripSelection {
 /// 출력 왼쪽 위가 원점이다. 인쇄할 영역과 터치할 영역 모두 같은 좌표를 쓴다.
 struct FilmStripGeometry {
     let format: FilmStillFormat
-    private let margin: CGFloat = 40
+    private let photo: CGRect
     private let spacing: CGFloat = 14
 
+    init(format: FilmStillFormat, paper: PrintPaper = .none) {
+        self.format = format
+        let cover = PrintCoverGeometry(format: format, paper: paper)
+        photo = paper == .none ? cover.canvas.insetBy(dx: 40, dy: 40) : cover.photo
+    }
+
     func rect(for index: Int) -> CGRect {
-        let width = CGFloat(format.width) - margin * 2
-        let height = (CGFloat(format.height) - margin * 2 - spacing * 2) / 3
-        return CGRect(x: margin, y: margin + CGFloat(index) * (height + spacing),
-                      width: width, height: height)
+        let height = (photo.height - spacing * 2) / 3
+        return CGRect(x: photo.minX, y: photo.minY + CGFloat(index) * (height + spacing),
+                      width: photo.width, height: height)
     }
 
     func position(from initial: Double, translation: CGFloat, scale: CGFloat) -> Double {
