@@ -13,6 +13,7 @@ public typealias ExportEvent = FilmExportEvent
 
 public enum ExportError: LocalizedError {
     case noVideoClips
+    case unavailableClip(number: Int)
     case sessionSetupFailed
     case trackCreationFailed
     case unexpectedOutputSize
@@ -22,6 +23,8 @@ public enum ExportError: LocalizedError {
         switch self {
         case .noVideoClips:
             return String(localized: "합성 가능한 영상이 없어요. 영상 또는 Live Photo를 골라주세요.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+        case .unavailableClip(let number):
+            return String(localized: "\(number)번째 클립을 불러올 수 없어요. 편집으로 돌아가 이 클립을 삭제하거나 원본을 다시 선택해 주세요.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
         case .sessionSetupFailed:
             return String(localized: "내보내기 세션을 준비하지 못했어요.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
         case .trackCreationFailed:
@@ -64,13 +67,8 @@ public actor AVFoundationCompositionService: CompositionServicing {
     ) -> AsyncStream<ExportEvent> {             // 반환값 = 이벤트가 흘러나오는 통로
         AsyncStream { continuation in
             // continuation = 이 통로에 이벤트를 밀어 넣는 손잡이.
-            let task = Task { [weak self] in    // 실제 작업은 백그라운드 Task에서.
-                guard let self else {
-                    continuation.finish()
-                    return
-                }
-                // 여기서부터 actor 격리 안. run()이 전 과정을 진행하며
-                // continuation으로 .progress / .completed / .failed 를 흘려보낸다.
+            // 스트림만 보관하는 호출자도 반드시 완료 또는 실패를 받도록 작업이 서비스를 소유한다.
+            let task = Task {
                 await self.run(clips: clips, rotations: rotations, transforms: transforms, clipLabels: clipLabels,
                                lyrics: lyrics, resolution: resolution, continuation: continuation)
             }
@@ -97,10 +95,6 @@ public actor AVFoundationCompositionService: CompositionServicing {
             // [1·2·3단계] 트랙 잇기 + 클립별 변환·라벨 instruction 만들기.
             let built = try await buildComposition(clips: clips, rotations: rotations, transforms: transforms,
                                                    clipLabels: clipLabels, lyrics: lyrics, renderSize: resolution.renderSize)
-            guard built.hasContent else {
-                throw ExportError.noVideoClips   // 한 장도 못 붙였으면 중단.
-            }
-
             let outputURL = Self.makeOutputURL()                // 임시폴더/chalNa-<UUID>.mp4
             var keepsOutput = false
             defer {
@@ -159,7 +153,6 @@ public actor AVFoundationCompositionService: CompositionServicing {
     private struct BuiltComposition {
         let composition: AVMutableComposition
         let videoComposition: AVMutableVideoComposition
-        let hasContent: Bool
     }
 
     /// [1·2·3단계] 클립을 한 트랙에 시간순으로 이어 붙이며(1단계), 클립마다 배치 변환
@@ -172,6 +165,7 @@ public actor AVFoundationCompositionService: CompositionServicing {
         lyrics: FilmLyrics?,
         renderSize: CGSize
     ) async throws -> BuiltComposition {
+        guard !clips.isEmpty else { throw ExportError.noVideoClips }
         // [1단계] 빈 필름 릴 + 비디오 트랙 1줄.
         let composition = AVMutableComposition()
         guard let compVideoTrack = composition.addMutableTrack(
@@ -187,26 +181,37 @@ public actor AVFoundationCompositionService: CompositionServicing {
         var cursor = CMTime.zero
         var layerInstructions: [(timeRange: CMTimeRange, transform: CGAffineTransform, capturedAt: Date, clipID: Clip.ID)] = []
 
-        for clip in clips {
-            guard let videoURL = clip.videoURL else { continue }   // 영상 없는 클립은 스킵.
+        let frameDuration = CMTime(value: 1, timescale: 30)
+        for (index, clip) in clips.enumerated() {
+            try Task.checkCancellation()
+            // 한 장면이라도 빠지면 이후 가사 시점과 보관할 필름 길이가 모두 어긋난다.
+            let unavailable = ExportError.unavailableClip(number: index + 1)
+            guard let videoURL = clip.videoURL, videoURL.isFileURL else { throw unavailable }
             let asset = AVURLAsset(url: videoURL)
-            let videoTracks = (try? await asset.loadTracks(withMediaType: .video)) ?? []
-            guard let assetVideoTrack = videoTracks.first else { continue }
+            guard let assetVideoTrack = (try? await asset.loadTracks(withMediaType: .video))?.first,
+                  let assetDuration = try? await asset.load(.duration),
+                  assetDuration.isNumeric, assetDuration > .zero,
+                  let videoRange = try? await assetVideoTrack.load(.timeRange),
+                  videoRange.start.isNumeric, videoRange.duration.isNumeric, videoRange.duration > .zero
+            else { throw unavailable }
 
-            let assetDuration = (try? await asset.load(.duration)) ?? .zero
-            guard assetDuration.isNumeric, assetDuration > .zero else { continue }
             let scale = max(600, assetDuration.timescale)
             let start = CMTime(seconds: clip.trimRange.lowerBound, preferredTimescale: scale)
-            let end = min(assetDuration, CMTime(seconds: clip.trimRange.upperBound, preferredTimescale: scale))
-            guard start < end else { continue }
-            let timeRange = CMTimeRange(start: start, end: end)
+            let end = CMTime(seconds: clip.trimRange.upperBound, preferredTimescale: scale)
+            guard start.isNumeric, end.isNumeric, start < min(end, assetDuration) else { throw unavailable }
+            let requested = CMTimeRange(start: start, end: min(end, assetDuration))
+            let timeRange = CMTimeRangeGetIntersection(requested, otherRange: videoRange)
             let clipDuration = timeRange.duration
+            // 오디오 끝점과 비디오 끝점의 한 프레임 이내 차이는 허용한다.
+            // 원본 길이 미상일 때의 3초는 편집기의 임시값이므로 실제 영상 길이에 맞춘다.
+            guard clipDuration.isNumeric, clipDuration > .zero,
+                  clip.sourceDuration == 0 || (end - start) - clipDuration <= frameDuration
+            else { throw unavailable }
 
-            // 비디오를 cursor 위치에 이어 붙이기(삽입 실패하면 그 클립만 건너뛴다 — 관대한 스킵).
             do {
                 try compVideoTrack.insertTimeRange(timeRange, of: assetVideoTrack, at: cursor)
             } catch {
-                continue
+                throw unavailable
             }
 
             // 소리가 있으면 같은 위치에 오디오도 붙여 싱크 유지(오디오 트랙은 첫 소리 때 한 번만 생성).
@@ -220,7 +225,7 @@ public actor AVFoundationCompositionService: CompositionServicing {
                 if let available = try? await assetAudioTrack.load(.timeRange) {
                     let audible = CMTimeRangeGetIntersection(timeRange, otherRange: available)
                     if !audible.isEmpty {
-                        let position = cursor + (audible.start - start)
+                        let position = cursor + (audible.start - timeRange.start)
                         try? compAudioTrack?.insertTimeRange(audible, of: assetAudioTrack, at: position)
                     }
                 }
@@ -248,13 +253,11 @@ public actor AVFoundationCompositionService: CompositionServicing {
             cursor = CMTimeAdd(cursor, clipDuration)   // 집게를 오른쪽으로 전진.
         }
 
-        let hasContent = cursor > .zero   // 한 장이라도 붙었나? 아니면 run()이 noVideoClips 로 중단.
-
         // 3) [3·4단계] AVMutableVideoComposition 구성. 전경이 캔버스를 꽉 덮으므로(센터 크롭)
         //    커스텀 컴포지터(`ChalNaVideoCompositor`)는 전경 배치 + 라벨 합성만 담당한다.
         let videoComposition = AVMutableVideoComposition()
         videoComposition.renderSize = renderSize
-        videoComposition.frameDuration = CMTime(value: 1, timescale: 30)          // 출력 30fps (바로 이 한 줄).
+        videoComposition.frameDuration = frameDuration
         videoComposition.customVideoCompositorClass = ChalNaVideoCompositor.self  // 우리 플레이팅 담당을 끼운다.
         // 같은 "시각 문자열 + 날짜 문자열 + 자막" 조합은 완전히 같은 그림이다. 한 편의 vlog 는
         // 같은 분(分)에 찍힌 클립이 흔해서 이 캐시가 실제로 듣는다 — 그림 하나를 여러 instruction 이
@@ -295,11 +298,7 @@ public actor AVFoundationCompositionService: CompositionServicing {
             )
         }
 
-        return BuiltComposition(
-            composition: composition,
-            videoComposition: videoComposition,
-            hasContent: hasContent
-        )
+        return BuiltComposition(composition: composition, videoComposition: videoComposition)
     }
 
     // MARK: - Date label overlay

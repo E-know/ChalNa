@@ -108,7 +108,7 @@ External(SPM): ComposableArchitecture(TCA) · FirebaseAnalytics
 7. Push 화면은 `NavigationStack`의 기본 뒤로 가기를 사용한다. 탐색 액션은 제목과 시스템 심볼을 갖춘 `ToolbarItem`으로 제공해 iPhone Duo의 시스템 세로 바에도 배치될 수 있게 한다.
 
 ### 모델 / 영속화 경계
-- **`Clip`** (`Models/Clip.swift`) — 편집 세션의 in-memory **value type(struct)**, SwiftData 아님. 필드: `id·kind·capturedAt·duration·preset·thumbnailData·videoURL·locationNote·displaySize`. `videoURL == nil` 이면 합성에서 스킵. `displaySize`는 `preferredTransform` 적용 후 표시 사이즈(출력 캔버스/정렬용).
+- **`Clip`** (`Models/Clip.swift`) — 편집 세션의 in-memory **value type(struct)**, SwiftData 아님. 필드: `id·kind·capturedAt·duration·preset·thumbnailData·videoURL·locationNote·displaySize`. `videoURL == nil` 이면 해당 클립 번호를 알리고 합성을 중단한다. `displaySize`는 `preferredTransform` 적용 후 표시 사이즈(출력 캔버스/정렬용).
 - **`Film`** (`Models/Film.swift`) — `@Model`(SwiftData) 라이브러리 단위. mp4 는 `Documents/films/<id>.mp4` 로 복사하고 모델엔 **상대 경로(`movieFilename`)**만 둔다(앱 재설치 시 절대 경로가 바뀌므로 — `movieURL` computed 로 복원). 표지 썸네일은 `@Attribute(.externalStorage)` 이고, 내용은 첫 클립 원본이 아니라 **합성 결과 mp4 의 첫 프레임**이다 — FilmLibrary가 FilmCover로 첫 프레임을 추출하고, 기존 필름의 누락되거나 비율이 다른 표지는 지연 복구한다.
 - **`FileStorage` 모듈의 `FilmStorage`** 가 파일 IO 담당: `importMovie(from:filmID:)`(temp → `films/<uuid>.mp4`, 상대경로 반환), `deleteMovie(filename:)`, `moviesDirectoryURL`.
 - **`ThumbnailPreset`** — 12종 여행 톤 그라디언트 enum(`view()`로 SwiftUI 뷰). `Clip.thumbnailView()`(`Clip+Thumbnail.swift`)는 실사 썸네일이 있으면 그걸, 없으면 preset 그라디언트를 fallback 으로 그린다.

@@ -1503,19 +1503,19 @@
         }
       }
     },
-    "만들기를 누르면 생성 횟수 1회를 사용해요." : {
+    "영상이 완성되면 생성 횟수 1회를 사용해요." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Creating this film uses one of your exports."
+            "value" : "Only completed films count toward your limit."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "作成を押すと作成回数を1回使用します。"
+            "value" : "フィルムが完成すると、作成回数を1回使用します。"
           }
         }
       }
@@ -5409,6 +5409,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "白い背景"
+          }
+        }
+      }
+    },
+    "영상 만들기가 중단됐어요. 다시 시도해 주세요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Film creation was interrupted. Please try again."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フィルムの作成が中断されました。もう一度お試しください。"
+          }
+        }
+      }
+    },
+    "%lld번째 클립을 불러올 수 없어요. 편집으로 돌아가 이 클립을 삭제하거나 원본을 다시 선택해 주세요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load clip %lld. Go back to the editor and remove the clip or select the original again."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld番目のクリップを読み込めません。編集画面に戻り、このクリップを削除するか、元の動画を選び直してください。"
           }
         }
       }

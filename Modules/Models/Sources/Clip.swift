@@ -17,7 +17,7 @@ public struct Clip: Identifiable, Hashable, Sendable {
     private var minimumTrimDuration: TimeInterval { min(0.5, sourceDuration) }
     public let preset: ThumbnailPreset
     public var thumbnailData: Data?
-    /// 실제 영상 합성에 사용할 로컬 파일 URL. nil이면 합성에서 스킵.
+    /// 실제 영상 합성에 사용할 로컬 파일 URL. nil이면 합성을 중단하고 누락된 클립 번호를 안내한다.
     public let videoURL: URL?
     public let locationNote: String?
     /// 원본 영상에 `preferredTransform`을 적용한 후의 표시상 사이즈(width × height).

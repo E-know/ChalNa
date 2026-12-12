@@ -24,6 +24,9 @@ public enum ExportQuotaBlockReason: String, Equatable, Sendable {
 public struct ExportQuotaLedger: Equatable, Codable, Sendable {
     public private(set) var exportedAt: [Date]
     public private(set) var unlockExpiresAt: Date?
+    // 진행 중인 작업은 현재 프로세스의 한도에만 반영한다. 앱이 종료되면 예약도 사라진다.
+    private var pending: [UUID: Date] = [:]
+    private enum CodingKeys: String, CodingKey { case exportedAt, unlockExpiresAt }
 
     public init(exportedAt: [Date] = [], unlockExpiresAt: Date? = nil) {
         self.exportedAt = exportedAt
@@ -36,23 +39,32 @@ public struct ExportQuotaLedger: Equatable, Codable, Sendable {
     }
 
     public func checkExport(now: Date, calendar: Calendar = .autoupdatingCurrent) -> ExportQuotaDecision {
-        var preview = self
-        return preview.reserveExport(now: now, calendar: calendar)
+        guard !isUnlocked(at: now, calendar: calendar) else { return .allowed }
+
+        let dates = exportedAt + pending.values
+        let exportsToday = dates.filter { calendar.isDate($0, inSameDayAs: now) }.count
+        guard exportsToday < 2 else { return .blocked(.dailyLimit) }
+
+        let thisWeek = dates.filter { calendar.isDate($0, equalTo: now, toGranularity: .weekOfYear) }
+        return thisWeek.count < 5 ? .allowed : .blocked(.weeklyLimit)
     }
 
     @discardableResult
-    public mutating func reserveExport(now: Date, calendar: Calendar = .autoupdatingCurrent) -> ExportQuotaDecision {
-        guard !isUnlocked(at: now, calendar: calendar) else { return .allowed }
-
-        prune(toWeekContaining: now, calendar: calendar)
-
-        let exportsToday = exportedAt.filter { calendar.isDate($0, inSameDayAs: now) }.count
-        guard exportsToday < 2 else { return .blocked(.dailyLimit) }
-
-        guard exportedAt.count < 5 else { return .blocked(.weeklyLimit) }
-
-        exportedAt.append(now)
+    public mutating func reserveExport(id: UUID, now: Date, calendar: Calendar = .autoupdatingCurrent) -> ExportQuotaDecision {
+        guard pending[id] == nil, !isUnlocked(at: now, calendar: calendar) else { return .allowed }
+        let decision = checkExport(now: now, calendar: calendar)
+        guard decision == .allowed else { return decision }
+        exportedAt.removeAll { !calendar.isDate($0, equalTo: now, toGranularity: .weekOfYear) }
+        pending[id] = now
         return .allowed
+    }
+
+    /// 자정을 넘겨 완성해도 시작일의 횟수로 기록한다. 처음 받은 종료 신호만 유효하다.
+    @discardableResult
+    public mutating func finishExport(id: UUID, succeeded: Bool) -> Bool {
+        guard let startedAt = pending.removeValue(forKey: id), succeeded else { return false }
+        exportedAt.append(startedAt)
+        return true
     }
 
     @discardableResult
@@ -61,14 +73,6 @@ public struct ExportQuotaLedger: Equatable, Codable, Sendable {
         guard normalized == Self.redeemCode else { return false }
         unlockExpiresAt = Self.unlockEndDate(calendar: calendar)
         return isUnlocked(at: now, calendar: calendar)
-    }
-
-    private mutating func prune(toWeekContaining now: Date, calendar: Calendar) {
-        guard let week = calendar.dateInterval(of: .weekOfYear, for: now) else {
-            exportedAt = exportedAt.filter { calendar.isDate($0, inSameDayAs: now) }
-            return
-        }
-        exportedAt = exportedAt.filter { week.contains($0) }
     }
 
     private static let redeemCode = "tobyisinho"
@@ -91,21 +95,37 @@ public struct ExportQuotaLedger: Equatable, Codable, Sendable {
 public struct ExportQuotaClient: Sendable {
     public var isUnlocked: @Sendable () -> Bool = { false }
     public var checkExport: @Sendable () -> ExportQuotaDecision = { .allowed }
-    public var reserveExport: @Sendable () -> ExportQuotaDecision = { .allowed }
+    public var reserveExport: @Sendable (_ id: UUID) -> ExportQuotaDecision = { _ in .allowed }
+    public var finishExport: @Sendable (_ id: UUID, _ succeeded: Bool) -> Void = { _, _ in }
     public var redeem: @Sendable (_ code: String) -> Bool = { _ in false }
 }
 
 extension ExportQuotaClient: DependencyKey {
-    public static let liveValue = ExportQuotaClient(
-        isUnlocked: { ExportQuotaUserDefaults.isUnlocked() },
-        checkExport: { ExportQuotaUserDefaults.checkExport() },
-        reserveExport: {
-            ExportQuotaUserDefaults.reserveExport()
-        },
-        redeem: { code in
-            ExportQuotaUserDefaults.redeem(code: code)
-        }
-    )
+    public static let liveValue = tracking(ExportQuotaUserDefaults.load(), save: { ExportQuotaUserDefaults.save($0) })
+
+    public static func tracking(
+        _ initial: ExportQuotaLedger = ExportQuotaLedger(),
+        save: @escaping @Sendable (ExportQuotaLedger) -> Void = { _ in }
+    ) -> Self {
+        let ledger = LockIsolated(initial)
+        return Self(
+            isUnlocked: { ledger.value.isUnlocked(at: Date()) },
+            checkExport: { ledger.value.checkExport(now: Date()) },
+            reserveExport: { id in ledger.withValue { $0.reserveExport(id: id, now: Date()) } },
+            finishExport: { id, succeeded in
+                ledger.withValue {
+                    if $0.finishExport(id: id, succeeded: succeeded) { save($0) }
+                }
+            },
+            redeem: { code in
+                ledger.withValue {
+                    guard $0.redeem(code: code, now: Date()) else { return false }
+                    save($0)
+                    return true
+                }
+            }
+        )
+    }
 
     public static let testValue = ExportQuotaClient()
 }
@@ -120,35 +140,7 @@ public extension DependencyValues {
 private enum ExportQuotaUserDefaults {
     private static let storageKey = "exportQuotaLedger.v1"
 
-    private static let lock = NSLock()
-
-    static func isUnlocked() -> Bool {
-        lock.withLock { load().isUnlocked(at: Date()) }
-    }
-
-    static func checkExport() -> ExportQuotaDecision {
-        lock.withLock { load().checkExport(now: Date()) }
-    }
-
-    static func reserveExport() -> ExportQuotaDecision {
-        lock.lock()
-        defer { lock.unlock() }
-        var ledger = load()
-        let decision = ledger.reserveExport(now: Date())
-        save(ledger)
-        return decision
-    }
-
-    static func redeem(code: String) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        var ledger = load()
-        let didRedeem = ledger.redeem(code: code, now: Date())
-        if didRedeem { save(ledger) }
-        return didRedeem
-    }
-
-    private static func load() -> ExportQuotaLedger {
+    static func load() -> ExportQuotaLedger {
         guard let data = UserDefaults.standard.data(forKey: storageKey),
               let ledger = try? JSONDecoder().decode(ExportQuotaLedger.self, from: data) else {
             return ExportQuotaLedger()
@@ -156,7 +148,7 @@ private enum ExportQuotaUserDefaults {
         return ledger
     }
 
-    private static func save(_ ledger: ExportQuotaLedger) {
+    static func save(_ ledger: ExportQuotaLedger) {
         guard let data = try? JSONEncoder().encode(ledger) else { return }
         UserDefaults.standard.set(data, forKey: storageKey)
     }

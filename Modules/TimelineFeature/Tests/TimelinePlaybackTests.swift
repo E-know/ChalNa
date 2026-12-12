@@ -71,15 +71,13 @@ struct TimelinePlaybackTests {
             case .progress:
                 progressEvents += 1
             case .completed:
-                break
+                Issue.record("An export with missing clips must not succeed")
             case .failed(let msg):
                 finalError = msg
             }
         }
 
-        #expect(finalError != nil, "Should report error when no video is available")
-        #expect(finalError?.contains("영상") ?? false || finalError?.contains("video") ?? false,
-                "Error message should mention missing video")
+        #expect(finalError == ExportError.unavailableClip(number: 1).localizedDescription)
         #expect(progressEvents == 0, "Should not produce progress events when no video available")
     }
 }

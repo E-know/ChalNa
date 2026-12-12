@@ -94,7 +94,8 @@ public struct ExportFeature {
 
             case let .startExport(clips, rotations, transforms, clipLabels, lyrics, title):
                 guard state.phase == .idle, !clips.isEmpty else { return .none }
-                if case let .blocked(reason) = exportQuotaClient.reserveExport() {
+                let id = uuid()
+                if case let .blocked(reason) = exportQuotaClient.reserveExport(id) {
                     state.phase = .limited(reason)
                     state.errorMessage = reason.message
                     analyticsTracker.log(.exportFailed(reason: "quota_\(reason)"))
@@ -103,7 +104,7 @@ public struct ExportFeature {
                 }
                 state.storageMode = filmStoragePreference.load()
                 state.entry = FilmArchiveEntry(
-                    id: uuid(), title: title.isEmpty ? "ChalNa" : title, createdAt: now,
+                    id: id, title: title.isEmpty ? "ChalNa" : title, createdAt: now,
                     thumbnail: clips.first?.thumbnailData, clipCount: clips.count,
                     liveCount: clips.filter { $0.kind == .live }.count,
                     duration: clips.reduce(0) { $0 + $1.duration }
@@ -112,14 +113,28 @@ public struct ExportFeature {
                 analyticsTracker.log(.exportStarted(clipCount: clips.count))
                 let resolution = state.resolution
                 return .run { send in
+                    // 예약은 합성 작업과 수명이 같다. 사진 앱 저장과 보관 재시도는 횟수에 영향을 주지 않는다.
+                    var failure: String?
                     for await event in composer.export(clips: clips, rotations: rotations, transforms: transforms,
                                                        clipLabels: clipLabels, lyrics: lyrics, resolution: resolution) {
+                        guard !Task.isCancelled else { break }
                         switch event {
-                        case let .progress(p): await send(.exportProgress(p))
-                        case let .completed(url): await send(.exportCompleted(url))
-                        case let .failed(message): await send(.exportFailed(message))
+                        case let .progress(p):
+                            await send(.exportProgress(p))
+                            continue
+                        case let .completed(url):
+                            exportQuotaClient.finishExport(id, true)
+                            await send(.exportCompleted(url))
+                            return
+                        case let .failed(message):
+                            failure = message
                         }
+                        break
                     }
+                    exportQuotaClient.finishExport(id, false)
+                    guard !Task.isCancelled else { return }
+                    await send(.exportFailed(failure ?? String(localized: "영상 만들기가 중단됐어요. 다시 시도해 주세요.",
+                                                              bundle: AppLocalization.bundle, locale: AppLocalization.locale)))
                 }
 
             case let .exportProgress(progress):

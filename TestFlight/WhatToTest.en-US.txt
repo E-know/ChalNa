@@ -1,0 +1,4 @@
+Keep every scene in your film
+
+Mix videos and Live Photos, trim or rotate a middle scene, then check the order and lyric timing in your exported film.
+If a clip can’t load, you’ll see its number. Failed and interrupted renders no longer count toward your limit. Retrying a save to Photos after a successful export won’t cost another export.

@@ -17,12 +17,17 @@ struct ExportQuotaTests {
         let second = date(year: 2026, month: 6, day: 1, hour: 17)
         let third = date(year: 2026, month: 6, day: 1, hour: 22)
 
-        #expect(ledger.reserveExport(now: first, calendar: calendar) == .allowed)
+        let firstID = UUID(), secondID = UUID()
+        #expect(ledger.reserveExport(id: firstID, now: first, calendar: calendar) == .allowed)
+        let firstCommitted = ledger.finishExport(id: firstID, succeeded: true)
+        #expect(firstCommitted)
         #expect(ledger.checkExport(now: second, calendar: calendar) == .allowed)
         #expect(ledger.exportedAt == [first])
-        #expect(ledger.reserveExport(now: second, calendar: calendar) == .allowed)
+        #expect(ledger.reserveExport(id: secondID, now: second, calendar: calendar) == .allowed)
+        let secondCommitted = ledger.finishExport(id: secondID, succeeded: true)
+        #expect(secondCommitted)
         #expect(ledger.checkExport(now: third, calendar: calendar) == .blocked(.dailyLimit))
-        #expect(ledger.reserveExport(now: third, calendar: calendar) == .blocked(.dailyLimit))
+        #expect(ledger.reserveExport(id: UUID(), now: third, calendar: calendar) == .blocked(.dailyLimit))
         #expect(ledger.exportedAt == [first, second])
     }
 
@@ -32,10 +37,13 @@ struct ExportQuotaTests {
         let sixth = date(year: 2026, month: 6, day: 6, hour: 9)
 
         for time in firstFive {
-            #expect(ledger.reserveExport(now: time, calendar: calendar) == .allowed)
+            let id = UUID()
+            #expect(ledger.reserveExport(id: id, now: time, calendar: calendar) == .allowed)
+            let committed = ledger.finishExport(id: id, succeeded: true)
+            #expect(committed)
         }
         #expect(ledger.checkExport(now: sixth, calendar: calendar) == .blocked(.weeklyLimit))
-        #expect(ledger.reserveExport(now: sixth, calendar: calendar) == .blocked(.weeklyLimit))
+        #expect(ledger.reserveExport(id: UUID(), now: sixth, calendar: calendar) == .blocked(.weeklyLimit))
         #expect(ledger.exportedAt == firstFive)
     }
 
@@ -53,8 +61,75 @@ struct ExportQuotaTests {
         #expect(storedLedger.exportedAt == previousWeek)
 
         var ledger = storedLedger
-        #expect(ledger.reserveExport(now: monday, calendar: calendar) == .allowed)
+        let id = UUID()
+        #expect(ledger.reserveExport(id: id, now: monday, calendar: calendar) == .allowed)
+        let committed = ledger.finishExport(id: id, succeeded: true)
+        #expect(committed)
         #expect(ledger.exportedAt == [monday])
+    }
+
+    @Test func reservationsCountUntilSettledAndOnlySuccessfulOnesSurviveRestart() throws {
+        let now = date(year: 2026, month: 6, day: 1, hour: 9)
+        let first = UUID(), second = UUID()
+        var ledger = ExportQuotaLedger(unlockExpiresAt: .distantPast)
+        #expect(ledger.reserveExport(id: first, now: now, calendar: calendar) == .allowed)
+        #expect(ledger.reserveExport(id: second, now: now, calendar: calendar) == .allowed)
+        #expect(ledger.checkExport(now: now, calendar: calendar) == .blocked(.dailyLimit))
+        #expect(ledger.exportedAt.isEmpty)
+        let committed = ledger.finishExport(id: second, succeeded: true)
+        #expect(committed)
+        let duplicate = ledger.finishExport(id: second, succeeded: true)
+        #expect(!duplicate)
+        let lateFailure = ledger.finishExport(id: second, succeeded: false)
+        #expect(!lateFailure)
+        #expect(ledger.checkExport(now: now, calendar: calendar) == .blocked(.dailyLimit))
+
+        let restored = try JSONDecoder().decode(ExportQuotaLedger.self, from: JSONEncoder().encode(ledger))
+        #expect(restored == ExportQuotaLedger(exportedAt: [now], unlockExpiresAt: .distantPast))
+        #expect(restored.checkExport(now: now, calendar: calendar) == .allowed)
+
+        let failureCharged = ledger.finishExport(id: first, succeeded: false)
+        #expect(!failureCharged)
+        let lateSuccess = ledger.finishExport(id: first, succeeded: true)
+        #expect(!lateSuccess)
+        #expect(ledger == restored)
+    }
+
+    @Test func concurrentReservationsCannotOversubscribeTheLastSlot() async {
+        let client = ExportQuotaClient.tracking(ExportQuotaLedger(exportedAt: [Date()]))
+        let accepted = await withTaskGroup(of: UUID?.self, returning: [UUID].self) { group in
+            for _ in 0..<12 {
+                group.addTask {
+                    let id = UUID()
+                    return client.reserveExport(id) == .allowed ? id : nil
+                }
+            }
+            var ids: [UUID] = []
+            for await id in group {
+                if let id { ids.append(id) }
+            }
+            return ids
+        }
+        #expect(accepted.count == 1)
+        #expect(client.checkExport() == .blocked(.dailyLimit))
+        for id in accepted { client.finishExport(id, false) }
+        #expect(client.checkExport() == .allowed)
+    }
+
+    @Test func pendingExportUsesStartWeekWhenFinishingAfterMidnight() {
+        let sunday = date(year: 2026, month: 6, day: 7, hour: 23, minute: 59)
+        let monday = date(year: 2026, month: 6, day: 8, hour: 0)
+        let previous = UUID(), current = UUID()
+        var ledger = ExportQuotaLedger(exportedAt: (1...4).map { date(year: 2026, month: 6, day: $0, hour: 9) })
+        #expect(ledger.reserveExport(id: previous, now: sunday, calendar: calendar) == .allowed)
+        #expect(ledger.checkExport(now: sunday, calendar: calendar) == .blocked(.weeklyLimit))
+        #expect(ledger.reserveExport(id: current, now: monday, calendar: calendar) == .allowed)
+        let currentCommitted = ledger.finishExport(id: current, succeeded: true)
+        #expect(currentCommitted)
+        let previousCommitted = ledger.finishExport(id: previous, succeeded: true)
+        #expect(previousCommitted)
+        #expect(ledger.exportedAt == [monday, sunday])
+        #expect(ledger.checkExport(now: monday, calendar: calendar) == .allowed)
     }
 
     @Test func redeemUnlocksThroughEndOf2026() {
@@ -63,6 +138,11 @@ struct ExportQuotaTests {
 
         let didRedeem = ledger.redeem(code: "tobyisinho", now: now, calendar: calendar)
         #expect(didRedeem)
+        let id = UUID()
+        #expect(ledger.reserveExport(id: id, now: now, calendar: calendar) == .allowed)
+        let charged = ledger.finishExport(id: id, succeeded: true)
+        #expect(!charged)
+        #expect(ledger.exportedAt.isEmpty)
         #expect(ledger.isUnlocked(at: date(year: 2026, month: 12, day: 31, hour: 23, minute: 59), calendar: calendar))
         #expect(!ledger.isUnlocked(at: date(year: 2027, month: 1, day: 1, hour: 0), calendar: calendar))
     }

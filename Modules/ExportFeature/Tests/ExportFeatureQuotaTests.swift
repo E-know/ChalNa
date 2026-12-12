@@ -16,7 +16,8 @@ struct ExportFeatureQuotaTests {
     private let movie = URL(fileURLWithPath: "/tmp/chalna-export-test.mp4")
 
     @Test func openingConfirmationNeverReservesAndRepeatedConfirmationOnlyRendersSelectedResolutionOnce() async {
-        let reservations = LockIsolated(0)
+        let reservations = LockIsolated<[UUID]>([])
+        let refunds = LockIsolated<[UUID]>([])
         let renders = LockIsolated<[FilmOutputResolution]>([])
         let (stream, continuation) = AsyncStream<FilmExportEvent>.makeStream()
         let store = TestStore(initialState: ExportFeature.State(resolution: .fourK)) { ExportFeature() } withDependencies: {
@@ -24,7 +25,14 @@ struct ExportFeatureQuotaTests {
             $0.date.now = .distantPast
             $0.filmStoragePreference.load = { .appAndPhotos }
             $0.exportQuotaClient.isUnlocked = { true }
-            $0.exportQuotaClient.reserveExport = { reservations.withValue { $0 += 1 }; return .allowed }
+            $0.exportQuotaClient.reserveExport = { id in
+                reservations.withValue { $0.append(id) }
+                return .allowed
+            }
+            $0.exportQuotaClient.finishExport = { id, succeeded in
+                #expect(!succeeded)
+                refunds.withValue { $0.append(id) }
+            }
             $0.filmComposer = CompositionClient(export: { _, _, _, _, lyrics, resolution in
                 #expect(lyrics == nil)
                 renders.withValue { $0.append(resolution) }
@@ -34,18 +42,23 @@ struct ExportFeatureQuotaTests {
         store.exhaustivity = .off
         await store.send(.confirmationAppeared)
         #expect(store.state.phase == .idle && store.state.quotaUnlocked)
-        #expect(reservations.value == 0 && renders.value.isEmpty)
+        #expect(reservations.value.isEmpty && renders.value.isEmpty)
         await store.send(.startExport(clips: [], rotations: [:], transforms: [:], clipLabels: [:]))
-        #expect(reservations.value == 0)
+        #expect(reservations.value.isEmpty)
         let start = ExportFeature.Action.startExport(clips: [clip], rotations: [:], transforms: [:], clipLabels: [:], title: "제주의 오후")
         await store.send(start)
         #expect(store.state.storageMode == .appAndPhotos)
         await store.send(start)
         continuation.yield(.failed("unavailable"))
+        continuation.yield(.failed("duplicate"))
+        continuation.yield(.completed(movie))
         continuation.finish()
         await store.receive(\.exportFailed)
         #expect(store.state.phase == .failed)
-        #expect(reservations.value == 1 && renders.value == [.fourK])
+        await store.finish()
+        #expect(store.state.errorMessage == "unavailable")
+        #expect(reservations.value.count == 1 && renders.value == [.fourK])
+        #expect(refunds.value == reservations.value)
     }
 
     @Test func exportForwardsSelectedLyricsAndStartTime() async throws {
@@ -56,7 +69,7 @@ struct ExportFeatureQuotaTests {
         let store = TestStore(initialState: ExportFeature.State()) { ExportFeature() } withDependencies: {
             $0.uuid = .incrementing
             $0.date.now = .distantPast
-            $0.exportQuotaClient.reserveExport = { .allowed }
+            $0.exportQuotaClient = .tracking()
             $0.filmComposer = CompositionClient(export: { _, _, _, _, selection, _ in
                 received.withValue { $0 = selection }
                 return AsyncStream { $0.finish() }
@@ -68,13 +81,73 @@ struct ExportFeatureQuotaTests {
         #expect(received.value == lyrics)
     }
 
+    @Test(arguments: [false, true])
+    func interruptedRenderReleasesItsReservation(cancel: Bool) async {
+        let quota = ExportQuotaClient.tracking(ExportQuotaLedger(exportedAt: [Date()]))
+        let (stream, continuation) = AsyncStream<FilmExportEvent>.makeStream()
+        defer { continuation.finish() }
+        let store = TestStore(initialState: ExportFeature.State()) { ExportFeature() } withDependencies: {
+            $0.uuid = .incrementing
+            $0.date.now = .distantPast
+            $0.exportQuotaClient = quota
+            $0.filmComposer = CompositionClient(export: { _, _, _, _, _, _ in stream })
+        }
+        store.exhaustivity = .off
+        let task = await store.send(.startExport(clips: [clip], rotations: [:], transforms: [:], clipLabels: [:]))
+        continuation.yield(.progress(0.4))
+        await store.receive(\.exportProgress)
+        #expect(quota.checkExport() == .blocked(.dailyLimit))
+        if cancel {
+            await task.cancel()
+        } else {
+            continuation.finish()
+            await store.receive(\.exportFailed)
+            #expect(store.state.phase == .failed)
+            #expect(store.state.errorMessage?.isEmpty == false)
+        }
+        await store.finish()
+        #expect(quota.checkExport() == .allowed)
+    }
+
+    @Test func successfulRenderCommitsOnceDespiteLateFailureAndPhotoDenial() async {
+        let saved = LockIsolated<[ExportQuotaLedger]>([])
+        let quota = ExportQuotaClient.tracking { ledger in saved.withValue { $0.append(ledger) } }
+        let url = movie
+        let store = TestStore(initialState: ExportFeature.State()) { ExportFeature() } withDependencies: {
+            $0.uuid = .incrementing
+            $0.date.now = .distantPast
+            $0.exportQuotaClient = quota
+            $0.filmComposer = CompositionClient(export: { _, _, _, _, _, _ in
+                AsyncStream {
+                    $0.yield(.completed(url))
+                    $0.yield(.failed("late"))
+                    $0.yield(.completed(url))
+                    $0.finish()
+                }
+            })
+            var photos = PhotoLibraryClient.testValue
+            photos.saveVideoToPhotoLibrary = { _ in .denied }
+            $0.photoWriter = photos
+        }
+        store.exhaustivity = .off
+        await store.send(.startExport(clips: [clip], rotations: [:], transforms: [:], clipLabels: [:]))
+        await store.receive(\.exportCompleted)
+        await store.receive(\.saveCompleted, .denied)
+        await store.send(.saveToPhotoLibraryTapped)
+        await store.receive(\.saveCompleted, .denied)
+        await store.finish()
+        #expect(store.state.phase == .done)
+        #expect(saved.value.map { $0.exportedAt.count } == [1])
+    }
+
     @Test(arguments: [ExportQuotaBlockReason.dailyLimit, .weeklyLimit])
     func blockedExportDoesNotStartComposition(reason: ExportQuotaBlockReason) async {
         let renders = LockIsolated(0)
         let analytics = RecordingAnalytics()
         let store = TestStore(initialState: ExportFeature.State()) { ExportFeature() } withDependencies: {
             $0.analyticsTracker = analytics
-            $0.exportQuotaClient.reserveExport = { .blocked(reason) }
+            $0.uuid = .incrementing
+            $0.exportQuotaClient.reserveExport = { _ in .blocked(reason) }
             $0.filmComposer = CompositionClient(export: { _, _, _, _, _, _ in
                 renders.withValue { $0 += 1 }
                 return AsyncStream { $0.finish() }

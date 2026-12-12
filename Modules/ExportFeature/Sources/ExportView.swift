@@ -213,7 +213,7 @@ public struct ExportView: View {
                     Text("2026년까지 영상 생성 제한이 해제됐어요.").font(ChalNaTypography.headline)
                 } else {
                     Text("하루 2회 · 주 5회").font(ChalNaTypography.headline)
-                    Text("만들기를 누르면 생성 횟수 1회를 사용해요.").font(ChalNaTypography.label)
+                    Text("영상이 완성되면 생성 횟수 1회를 사용해요.").font(ChalNaTypography.label)
                         .foregroundStyle(ChalNaColor.textSecondary)
                 }
             }

@@ -9,6 +9,101 @@ import Models
 /// 좌표(상하/좌우 뒤집힘) 수학이 맞는지 픽셀 단위로 검증한다.
 struct CompositorRenderTests {
 
+    @Test func rejectsMissingOrDamagedMiddleClipInsteadOfProducingAPartialFilm() async throws {
+        let source = try await makeQuadrantVideo(width: 320, height: 180, seconds: 1, fps: 30)
+        defer { try? FileManager.default.removeItem(at: source) }
+        let missing = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mp4")
+        let damaged = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mp4")
+        try Data("corrupt".utf8).write(to: damaged)
+        defer { try? FileManager.default.removeItem(at: damaged) }
+
+        func clip(_ url: URL?, duration: Double = 1) -> Clip {
+            Clip(kind: .video, capturedAt: Date(), duration: duration, preset: .jejuSea, videoURL: url)
+        }
+        var outside = clip(source, duration: 2)
+        outside.setTrimRange(1.2...1.9)
+        var truncated = clip(source, duration: 2)
+        truncated.setTrimRange(0.7...1.5)
+
+        for invalid in [clip(nil), clip(missing), clip(damaged), clip(source, duration: 0), outside, truncated] {
+            await expectFailure([clip(source), invalid, clip(source)], error: .unavailableClip(number: 2))
+        }
+        await expectFailure([clip(nil)], error: .unavailableClip(number: 1))
+        await expectFailure([], error: .noVideoClips)
+    }
+
+    @Test func rejectsAnAudioOnlyAsset() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).caf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        do {
+            let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1))
+            let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 16_000))
+            buffer.frameLength = buffer.frameCapacity
+            buffer.floatChannelData?[0].initialize(repeating: 0, count: Int(buffer.frameLength))
+            let file = try AVAudioFile(forWriting: url, settings: format.settings)
+            try file.write(from: buffer)
+        }
+        let audio = try await AVURLAsset(url: url).loadTracks(withMediaType: .audio)
+        try #require(!audio.isEmpty)
+        let clip = Clip(kind: .video, capturedAt: Date(), duration: 1, preset: .jejuSea, videoURL: url)
+        await expectFailure([clip], error: .unavailableClip(number: 1))
+    }
+
+    private func expectFailure(_ clips: [Clip], error: ExportError) async {
+        let stream = AVFoundationCompositionService().export(clips: clips)
+        var failures: [String] = []
+        for await event in stream {
+            switch event {
+            case .failed(let message): failures.append(message)
+            case .completed(let url):
+                try? FileManager.default.removeItem(at: url)
+                Issue.record("An invalid clip produced a movie")
+            case .progress: Issue.record("Export started before all inputs were validated")
+            }
+        }
+        #expect(failures == [error.localizedDescription])
+    }
+
+    @Test func trimmedSilentClipsPreserveBothScenesAndDuration() async throws {
+        let source = try await makeQuadrantVideo(width: 320, height: 180, seconds: 1, fps: 30)
+        defer { try? FileManager.default.removeItem(at: source) }
+        var first = Clip(kind: .video, capturedAt: Date(), duration: 1, preset: .jejuSea, videoURL: source)
+        var second = Clip(kind: .live, capturedAt: Date(), duration: 1, preset: .jejuSea, videoURL: source)
+        first.setTrimRange(0.2...0.7)
+        second.setTrimRange(0.4...1)
+        // 서비스 인스턴스는 작업이 끝날 때까지 스트림 쪽에서 보관해야 한다.
+        let stream = AVFoundationCompositionService().export(
+            clips: [first, second], rotations: [second.id: .r180], transforms: [:], clipLabels: [:], resolution: .hd
+        )
+        var outputs: [URL] = []
+        defer { for url in outputs { try? FileManager.default.removeItem(at: url) } }
+        for await event in stream {
+            switch event {
+            case .completed(let url): outputs.append(url)
+            case .failed(let message): Issue.record("Silent film failed: \(message)")
+            case .progress: break
+            }
+        }
+        #expect(outputs.count == 1)
+        let url = try #require(outputs.first)
+        let asset = AVURLAsset(url: url)
+        let duration = try await asset.load(.duration)
+        #expect(abs(duration.seconds - (first.duration + second.duration)) <= 1.0 / 30)
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        for (time, clip) in [(0.2, first), (0.8, second)] {
+            let image = try await generator.image(at: CMTime(seconds: time, preferredTimescale: 600)).image
+            let sampler = try PixelSampler(cgImage: image, width: image.width, height: image.height)
+            expectClearOfAutoLabelStamp([(image.width / 4, image.height / 4)],
+                                        renderSize: FilmOutputResolution.hd.renderSize, capturedAt: clip.capturedAt)
+            let pixel = sampler.rgb(x: image.width / 4, y: image.height / 4)
+            // 같은 좌상단 지점이 첫 장면에서는 빨강, 반 바퀴 회전한 다음 장면에서는 노랑이다.
+            #expect(pixel.r > 150 && pixel.b < 120)
+            #expect(clip.id == first.id ? pixel.g < 120 : pixel.g > 150)
+        }
+    }
+
     @Test(.serialized, arguments: FilmOutputResolution.allCases)
     func testExportedMP4UsesSelectedPortraitResolutionAt30FPS(resolution: FilmOutputResolution) async throws {
         let expectedSize = switch resolution {
