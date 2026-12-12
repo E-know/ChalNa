@@ -21,6 +21,8 @@ public struct MediaPickerFeature {
         public var assetThumbnails: [String: Data] = [:]
         public var media: [String: MediaLoadState] = [:]
         public var selectedAssetIDs: [String] = []
+        /// 원본 목록과 별도로 보관한다. 같은 원본의 장면도 서로 떨어져 있을 수 있다.
+        public fileprivate(set) var retainedClips: [Clip] = []
         public var isSystemPhotoPickerPresented: Bool = false
         public var isPreparingPickedMedia: Bool { preparingPickedMediaProgress != nil }
         public var preparingPickedMediaProgress: PreparingPickedMediaProgress?
@@ -155,9 +157,15 @@ public struct MediaPickerFeature {
                 state.isSystemPhotoPickerPresented = value
                 return .none
 
-            case let .systemPickerFinished(results):
+            case let .systemPickerFinished(selection):
                 state.isSystemPhotoPickerPresented = false
-                guard !results.isEmpty, !state.isPreparingPickedMedia else { return .none }
+                guard !state.isPreparingPickedMedia else { return .none }
+                // 같은 원본을 다시 고르면 작업 파일과 선택 식별자를 그대로 재사용한다.
+                var seen = Set<String>()
+                let results = selection.filter {
+                    seen.insert($0.id).inserted && state.media[$0.id]?.isReadyForTimeline != true
+                }
+                guard !results.isEmpty else { return .none }
                 let importID = uuid()
                 state.preparingPickedMediaProgress = .init(id: importID, total: results.count)
                 return .run { send in
@@ -220,21 +228,17 @@ public struct MediaPickerFeature {
             case .cancelPreparingPickedMedia:
                 guard let progress = state.preparingPickedMediaProgress,
                       progress.done < progress.total else { return .none }
-                storePickedMedia(progress.orderedMedia, in: &state, onlyReady: true)
+                // 재시도 도중 취소하면 기존의 실패 자리와 선택을 그대로 둔다.
+                if !state.hasUnavailableMedia {
+                    storePickedMedia(progress.orderedMedia, in: &state, onlyReady: true)
+                }
                 state.preparingPickedMediaProgress = nil
                 return .cancel(id: CancelID.importing(progress.id))
 
             case let .photoAssetTapped(asset):
-                if let idx = state.selectedAssetIDs.firstIndex(of: asset.id) {
-                    state.selectedAssetIDs.remove(at: idx)
-                    state.photoAssets.removeAll { $0.id == asset.id }
-                    state.media[asset.id] = nil
-                    state.assetThumbnails[asset.id] = nil
-                } else {
-                    state.selectedAssetIDs.append(asset.id)
-                }
-                guard !state.selectedAssetIDs.isEmpty else { return .none }
-                return .send(.startSyncingMedia(ids: state.selectedAssetIDs))
+                guard !state.isPreparingPickedMedia, state.selectedAssetIDs.contains(asset.id) else { return .none }
+                state.removeSource(asset.id)
+                return .none
 
             case let .previewRequested(asset):
                 state.previewAsset = asset
@@ -339,27 +343,38 @@ public struct MediaPickerFeature {
     }
 
     private func storePickedMedia(_ media: [PickedMedia], in state: inout State, onlyReady: Bool = false) {
+        // 동일 식별자를 다시 고른 실패 자리는 먼저 예약한다. 식별자가 달라지는
+        // 공급자의 결과만 나머지 실패 자리에 선택 순서대로 일대일 대응시킨다.
+        let pickedIDs = Set(media.map(\.id))
+        let slots = Dictionary(uniqueKeysWithValues: state.selectedAssetIDs.enumerated().map { ($0.element, $0.offset) })
+        var assets = Dictionary(uniqueKeysWithValues: state.photoAssets.map { ($0.id, $0) })
+        var retrySlots = state.selectedAssetIDs.indices.filter { index in
+            let id = state.selectedAssetIDs[index]
+            return !pickedIDs.contains(id) && state.media[id]?.didFailTimelinePreparation == true
+        }.makeIterator()
         for item in media {
+            guard state.media[item.id]?.isReadyForTimeline != true else { continue }
             let loaded = MediaLoadState(item)
-            // 취소 시에는 준비된 항목만 남기고, 재선택 실패 시 이미 준비된 원본은 유지한다.
-            if !loaded.isReadyForTimeline && (onlyReady || state.media[item.id]?.isReadyForTimeline == true) {
-                continue
+            guard !onlyReady || loaded.isReadyForTimeline else { continue }
+            if let slot = slots[item.id] ?? retrySlots.next() {
+                // 다시 불러오지 못하면 실패 표시를 유지한다. 실패가 누적되지도 사라지지도 않는다.
+                guard loaded.isReadyForTimeline else { continue }
+                let previous = state.selectedAssetIDs[slot]
+                assets[previous] = nil
+                state.media[previous] = nil
+                state.assetThumbnails[previous] = nil
+                state.selectedAssetIDs[slot] = item.id
+            } else {
+                state.selectedAssetIDs.append(item.id)
             }
-            let asset = PhotoLibraryAsset(
+            assets[item.id] = PhotoLibraryAsset(
                 id: item.id, kind: item.kind, capturedAt: item.capturedAt,
                 pixelSize: item.displaySize ?? .zero
             )
-            if let index = state.photoAssets.firstIndex(where: { $0.id == item.id }) {
-                state.photoAssets[index] = asset
-            } else {
-                state.photoAssets.append(asset)
-            }
-            if !state.selectedAssetIDs.contains(item.id) {
-                state.selectedAssetIDs.append(item.id)
-            }
             state.assetThumbnails[item.id] = item.thumbnailData
             state.media[item.id] = loaded
         }
+        state.photoAssets = state.selectedAssetIDs.compactMap { assets[$0] }
     }
 
     // MARK: - Confirm helpers
@@ -427,6 +442,7 @@ private extension PhotoLibraryAssetKind {
 }
 
 public struct MediaLoadState: Equatable {
+    public let selectionID: UUID
     public var kind: PhotoLibraryAssetKind = .unknown
     public var thumbnail: Data? = nil
     public var videoURL: URL? = nil
@@ -441,8 +457,10 @@ public struct MediaLoadState: Equatable {
     public init(
         kind: PhotoLibraryAssetKind = .unknown,
         thumbnail: Data? = nil,
-        isLoading: Bool = false
+        isLoading: Bool = false,
+        selectionID: UUID = UUID()
     ) {
+        self.selectionID = selectionID
         self.kind = kind
         self.thumbnail = thumbnail
         self.isLoading = isLoading
@@ -473,6 +491,49 @@ public struct MediaLoadState: Equatable {
 }
 
 extension MediaPickerFeature.State {
+    /// 타임라인에 남은 원본만 첫 등장 순으로 되돌린다. 트림과 복제 순서는 별도로 유지한다.
+    public mutating func resumeEditing(_ clips: [Clip]) {
+        guard case .photoLibrary = source else { return }
+        var sourceIDs: [UUID: String] = [:]
+        for id in selectedAssetIDs {
+            if let item = media[id], item.isReadyForTimeline { sourceIDs[item.selectionID] = id }
+        }
+        var orderedIDs = [String]()
+        var used = Set<String>()
+        retainedClips = clips.filter { clip in
+            guard let selectionID = clip.selectionID, let id = sourceIDs[selectionID] else { return false }
+            if used.insert(id).inserted { orderedIDs.append(id) }
+            return true
+        }
+        selectedAssetIDs = orderedIDs
+        photoAssets = selectedAssets
+        media = media.filter { used.contains($0.key) }
+        assetThumbnails = assetThumbnails.filter { used.contains($0.key) }
+        previewAsset = nil
+    }
+
+    fileprivate mutating func removeSource(_ id: String) {
+        if let selectionID = media[id]?.selectionID {
+            retainedClips.removeAll { $0.selectionID == selectionID }
+        }
+        selectedAssetIDs.removeAll { $0 == id }
+        photoAssets.removeAll { $0.id == id }
+        media[id] = nil
+        assetThumbnails[id] = nil
+        if previewAsset?.id == id { previewAsset = nil }
+    }
+
+    public func retainedSceneCount(for assetID: String) -> Int {
+        guard let selectionID = media[assetID]?.selectionID else { return 0 }
+        return retainedClips.lazy.filter { $0.selectionID == selectionID }.count
+    }
+
+    public var isResuming: Bool { !retainedClips.isEmpty }
+
+    public var sceneCount: Int {
+        selectedCount + retainedClips.count - Set(retainedClips.compactMap(\.selectionID)).count
+    }
+
     var selectedCount: Int {
         switch source {
         case .photoLibrary: return selectedAssetIDs.count
@@ -496,9 +557,11 @@ extension MediaPickerFeature.State {
             .jejuSea, .jejuOrange, .hallasan, .seoulSun,
             .field, .forest, .sunset, .cafe,
         ]
+        let retainedIDs = Set(retainedClips.compactMap(\.selectionID))
         var clips = [Clip]()
         for (index, id) in selectedAssetIDs.enumerated() {
             guard let item = media[id], let kind = item.kind.clipKind else { return [] }
+            guard !retainedIDs.contains(item.selectionID) else { continue }
             clips.append(Clip(
                 kind: kind,
                 capturedAt: item.capturedAt ?? .distantPast,
@@ -508,11 +571,12 @@ extension MediaPickerFeature.State {
                 videoURL: item.videoURL,
                 displaySize: item.displaySize,
                 hasCaptureDate: item.capturedAt != nil,
-                lease: item.lease
+                lease: item.lease,
+                selectionID: item.selectionID
             ))
         }
         // Swift의 안정 정렬로 시각이 같거나 없는 장면끼리는 선택 순서를 보존한다.
-        return clips.sorted {
+        return retainedClips + clips.sorted {
             if $0.hasCaptureDate != $1.hasCaptureDate { return $0.hasCaptureDate }
             return $0.hasCaptureDate && $0.capturedAt < $1.capturedAt
         }

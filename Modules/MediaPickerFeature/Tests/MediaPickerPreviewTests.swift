@@ -360,3 +360,220 @@ extension MediaPickerPreviewTests {
                     duration: kind == .image ? 3 : 2, displaySize: CGSize(width: 1440, height: 960))
     }
 }
+
+extension MediaPickerPreviewTests {
+    @Test func resumeKeepsInterleavedEditsAndSortsOnlyTheNewSources() throws {
+        let day = Date(timeIntervalSince1970: 1_700_000_000)
+        var state = MediaPickerFeature.State()
+        state.titleInput = "제주의 오후"
+        Self.finishImport([
+            Self.scene("first", .image, date: day), Self.scene("other", .image, date: day),
+            Self.scene("deleted", .video),
+        ], in: &state)
+        let original = state.timelineClips()
+        try #require(original.count == 3)
+        #expect(Set(original.compactMap(\.selectionID)).count == 3)
+        var trimmed = original[1]
+        trimmed.setTrimRange(0.25...1.75)
+        trimmed.thumbnailData = Data([9])
+        var cut = Self.copyScene(trimmed)
+        cut.setTrimRange(2...3)
+        let edited = [trimmed, original[0], cut]
+
+        state.resumeEditing(edited)
+        #expect(state.titleInput == "제주의 오후")
+        #expect(state.isResuming)
+        #expect(state.selectedAssetIDs == ["other", "first"])
+        #expect(state.photoAssets.map(\.id) == state.selectedAssetIDs)
+        #expect(state.media["deleted"] == nil)
+        #expect(state.assetThumbnails["deleted"] == nil)
+        #expect(state.retainedSceneCount(for: "other") == 2)
+        #expect(state.retainedSceneCount(for: "first") == 1)
+        #expect(state.retainedSceneCount(for: "deleted") == 0)
+        #expect(state.selectedCount == 2 && state.sceneCount == 3)
+        #expect(state.timelineClips() == edited)
+
+        let additions = [
+            Self.scene("undated", .image), Self.scene("later", .video, date: day.addingTimeInterval(30)),
+            Self.scene("earlier", .livePhoto, date: day.addingTimeInterval(-30)),
+        ]
+        Self.finishImport(additions, in: &state)
+        #expect(state.retainedSceneCount(for: "earlier") == 0)
+        #expect(state.sceneCount == 6)
+        let combined = state.timelineClips()
+        try #require(combined.count == 6)
+        #expect(Array(combined.prefix(3)) == edited)
+        #expect(combined.dropFirst(3).map(\.videoURL) == [2, 1, 0].map { additions[$0].videoURL })
+
+        // 두 번째 방문에는 복제한 장면만 남아 있어도 해당 원본을 유지한다.
+        state.resumeEditing([combined[5], cut])
+        #expect(state.selectedAssetIDs == ["undated", "other"])
+        #expect(state.retainedSceneCount(for: "other") == 1)
+        #expect(state.sceneCount == 2)
+        #expect(state.timelineClips() == [combined[5], cut])
+        state.resumeEditing([])
+        #expect(!state.isResuming && !state.canProceed)
+        #expect(state.sceneCount == 0)
+        #expect(state.media.isEmpty && state.photoAssets.isEmpty && state.assetThumbnails.isEmpty)
+    }
+
+    @MainActor
+    @Test func reselectingEditedSourceSkipsReloadAndConfirmsExistingIDs() async throws {
+        var state = MediaPickerFeature.State()
+        Self.finishImport([Self.scene("selected", .livePhoto)], in: &state)
+        let old = try #require(state.timelineClips().first)
+        let edits = [Self.copyScene(old), old]
+        state.resumeEditing(edits)
+        let confirmed = LockIsolated<[Clip]>([])
+        let store = Store(initialState: state) {
+            MediaPickerFeature()
+            Reduce<MediaPickerFeature.State, MediaPickerFeature.Action> { _, action in
+                if case let .delegate(.selectionConfirmed(clips, _)) = action {
+                    confirmed.setValue(clips)
+                }
+                return .none
+            }
+        } withDependencies: {
+            $0.uuid = .incrementing
+        }
+
+        let existing = AlreadyLoaded(id: "selected")
+        await store.send(.systemPickerFinished([existing])).finish()
+        #expect(!store.isPreparingPickedMedia)
+        #expect(store.state.timelineClips() == edits)
+        let newItem = SelectedItem(id: "new", media: Self.scene("new", .video))
+        await store.send(.systemPickerFinished([existing, newItem, newItem])).finish()
+        #expect(store.selectedAssetIDs == ["selected", "new"])
+        await store.send(.primaryActionTapped).finish()
+        #expect(confirmed.value.count == 3)
+        #expect(Array(confirmed.value.prefix(2)) == edits)
+        #expect(confirmed.value.last?.selectionID == store.media["new"]?.selectionID)
+    }
+
+    @Test func removingSourceDropsAllItsEditsAndReselectionStartsFresh() throws {
+        var state = MediaPickerFeature.State()
+        let source = Self.scene("first", .image)
+        Self.finishImport([source], in: &state)
+        let old = try #require(state.timelineClips().first)
+        state.resumeEditing([old, Self.copyScene(old)])
+        Self.finishImport([Self.scene("second", .livePhoto)], in: &state)
+        let asset = try #require(state.selectedAssets.first)
+        let feature = MediaPickerFeature()
+        _ = feature.reduce(into: &state, action: .photoAssetTapped(asset))
+        _ = feature.reduce(into: &state, action: .photoAssetTapped(asset))
+        #expect(!state.isResuming)
+        #expect(state.selectedAssetIDs == ["second"])
+        #expect(state.sceneCount == 1)
+        #expect(state.retainedSceneCount(for: "first") == 0)
+
+        Self.finishImport([source], in: &state)
+        let fresh = try #require(state.timelineClips().first { $0.kind == .photo })
+        #expect(fresh.id != old.id)
+        #expect(fresh.selectionID != old.selectionID)
+        #expect(state.sceneCount == 2)
+    }
+
+    @Test func retriesReplaceOnlyFailedPositionsAndNeverSilentlyOmitFailures() throws {
+        var state = MediaPickerFeature.State()
+        Self.finishImport([Self.scene("good", .image)], in: &state)
+        let retained = try #require(state.timelineClips().first)
+        state.resumeEditing([retained])
+        Self.finishImport([
+            Self.failure("exact"), Self.scene("another", .video), Self.failure("anonymous-1")
+        ], in: &state)
+        let goodIDs = state.selectedAssetIDs
+        #expect(state.hasUnavailableMedia)
+        Self.finishImport([Self.failure("anonymous-2"), Self.failure("exact")], in: &state)
+        #expect(state.selectedAssetIDs == goodIDs)
+        #expect(!state.canProceed)
+
+        // 식별자가 같은 원본의 실패 자리는 다른 항목이 앞서 성공해도 가로채지 않는다.
+        Self.finishImport([
+            Self.scene("replacement", .image), Self.failure("exact"), Self.failure("new-failure")
+        ], in: &state)
+        #expect(state.selectedAssetIDs == ["good", "exact", "another", "replacement", "new-failure"])
+        #expect(state.media["anonymous-1"] == nil)
+        #expect(state.photoAssets.map(\.id) == state.selectedAssetIDs)
+        #expect(state.hasUnavailableMedia && !state.canProceed)
+        #expect(state.timelineClips().isEmpty)
+
+        Self.finishImport([Self.scene("exact", .video)], in: &state)
+        #expect(!state.canProceed)
+        Self.finishImport([Self.scene("repaired", .livePhoto)], in: &state)
+        #expect(state.selectedAssetIDs == ["good", "exact", "another", "replacement", "repaired"])
+        #expect(state.timelineClips().first == retained)
+        #expect(state.sceneCount == 5)
+        #expect(state.canProceed && !state.hasUnavailableMedia)
+    }
+
+    @Test func cancellingRetryLeavesEditedSourcesAndMissingSlotsIntact() throws {
+        var state = MediaPickerFeature.State()
+        Self.finishImport([Self.scene("retained", .video)], in: &state)
+        let retained = try #require(state.timelineClips().first)
+        state.resumeEditing([retained, Self.copyScene(retained)])
+        Self.finishImport([Self.failure("missing")], in: &state)
+        let before = state.media
+        let id = UUID()
+        state.preparingPickedMediaProgress = .init(
+            id: id, total: 2, completed: [0: Self.scene("replacement", .image)]
+        )
+        let feature = MediaPickerFeature()
+        _ = feature.reduce(into: &state, action: .cancelPreparingPickedMedia)
+        _ = feature.reduce(into: &state, action: .pickedMediaImportFinished(importID: id))
+        #expect(state.media == before)
+        #expect(state.retainedSceneCount(for: "retained") == 2)
+        #expect(state.selectedAssetIDs == ["retained", "missing"])
+        #expect(!state.isPreparingPickedMedia && !state.canProceed)
+    }
+
+    @Test func deletedSourceIsReleasedWhenReturningToPicker() throws {
+        let cleaned = LockIsolated<[String]>([])
+        func resumeWithOneSource() throws -> MediaPickerFeature.State {
+            var state = MediaPickerFeature.State()
+            let items = ["removed", "kept"].map { id in
+                var item = Self.scene(id, .image)
+                item.lease = ClipSourceLease { cleaned.withValue { $0.append(id) } }
+                return item
+            }
+            Self.finishImport(items, in: &state)
+            let clips = state.timelineClips()
+            let kept = try #require(clips.last)
+            state.resumeEditing(clips)
+            state.resumeEditing([Self.copyScene(kept)])
+            return state
+        }
+
+        var state = try resumeWithOneSource()
+        #expect(cleaned.value == ["removed"])
+        let asset = try #require(state.selectedAssets.first)
+        _ = MediaPickerFeature().reduce(into: &state, action: .photoAssetTapped(asset))
+        #expect(cleaned.value == ["removed", "kept"])
+    }
+
+    private static func copyScene(_ clip: Clip) -> Clip {
+        Clip(kind: clip.kind, capturedAt: clip.capturedAt, duration: clip.sourceDuration,
+             preset: clip.preset, thumbnailData: clip.thumbnailData, videoURL: clip.videoURL,
+             displaySize: clip.displaySize, hasCaptureDate: clip.hasCaptureDate,
+             lease: clip.lease, selectionID: clip.selectionID)
+    }
+
+    private static func failure(_ id: String) -> PickedMedia {
+        PickedMedia(id: id, kind: .unknown, thumbnailData: nil, videoURL: nil,
+                    capturedAt: nil, duration: nil, displaySize: nil)
+    }
+
+    private static func finishImport(_ items: [PickedMedia], in state: inout MediaPickerFeature.State) {
+        let id = UUID()
+        let completed = Dictionary(uniqueKeysWithValues: items.enumerated().map { ($0.offset, $0.element) })
+        state.preparingPickedMediaProgress = .init(id: id, total: items.count, completed: completed)
+        _ = MediaPickerFeature().reduce(into: &state, action: .pickedMediaImportFinished(importID: id))
+    }
+
+    private struct AlreadyLoaded: PickedMediaLoading {
+        let id: String
+        func load() async -> PickedMedia? {
+            Issue.record("이미 준비한 원본을 다시 불러왔습니다.")
+            return nil
+        }
+    }
+}

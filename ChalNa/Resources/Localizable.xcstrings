@@ -8149,6 +8149,176 @@
           }
         }
       }
+    },
+    "편집한 순서와 자막은 그대로예요. 새 장면은 맨 뒤에 이어져요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your order and captions stay in place. New scenes go at the end."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編集した順番と字幕はそのままです。新しいシーンは最後に追加されます。"
+          }
+        }
+      }
+    },
+    "다시 선택하면 불러오지 못한 원본을 새로 고른 항목으로 바꿔요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pick again to replace the items that couldn’t load."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再選択すると読み込めなかった項目を新しい項目に置き換えます。"
+          }
+        }
+      }
+    },
+    "이 원본을 뺄까요?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove this item?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この素材を外しますか？"
+          }
+        }
+      }
+    },
+    "제외" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "外す"
+          }
+        }
+      }
+    },
+    "이 원본으로 만든 장면과 편집 내용이 함께 빠져요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This will remove the scene you made from this item, including your edits."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この素材から作ったシーンと編集内容も削除されます。"
+          }
+        }
+      }
+    },
+    "이 원본으로 만든 장면 %lld개와 해당 장면의 편집 내용이 함께 빠져요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This will remove all %lld scenes made from this item, including your edits."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この素材から作った%lld個のシーンと編集内容も削除されます。"
+          }
+        }
+      }
+    },
+    "1개 장면" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 scene"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1シーン"
+          }
+        }
+      }
+    },
+    "%lld개 장면" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld scenes"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lldシーン"
+          }
+        }
+      }
+    },
+    "1개 장면 이어서 편집" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue editing 1 scene"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1シーンの編集を続ける"
+          }
+        }
+      }
+    },
+    "%lld개 장면 이어서 편집" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue editing %lld scenes"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lldシーンの編集を続ける"
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

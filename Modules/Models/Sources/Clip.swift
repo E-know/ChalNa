@@ -26,6 +26,8 @@ public struct Clip: Identifiable, Hashable, Sendable {
     /// 촬영 정보가 없으면 정렬용 시각을 사진이나 영상에 인쇄하지 않는다.
     public let hasCaptureDate: Bool
     public let lease: ClipSourceLease?
+    /// 편집 중 같은 원본에서 나온 장면을 묶는다. 보관함이나 출력 파일에 저장하지 않는다.
+    public let selectionID: UUID?
     public let sourceDuration: TimeInterval
     public private(set) var trimRange: ClosedRange<TimeInterval>
     public var duration: TimeInterval { trimRange.upperBound - trimRange.lowerBound }
@@ -51,13 +53,15 @@ public struct Clip: Identifiable, Hashable, Sendable {
         locationNote: String? = nil,
         displaySize: CGSize? = nil,
         hasCaptureDate: Bool = true,
-        lease: ClipSourceLease? = nil
+        lease: ClipSourceLease? = nil,
+        selectionID: UUID? = nil
     ) {
         self.id = id
         self.kind = kind
         self.capturedAt = capturedAt
         self.hasCaptureDate = hasCaptureDate
         self.lease = lease
+        self.selectionID = selectionID
         // 길이 미상 클립의 기존 타임라인 재생값은 실제 편집 가능한 원본 길이와 구분한다.
         let seconds = duration ?? 0
         self.sourceDuration = seconds.isFinite ? max(0, seconds) : 0

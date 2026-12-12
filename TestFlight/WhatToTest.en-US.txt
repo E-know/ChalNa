@@ -1,5 +1,5 @@
-Checking and restoring Studio access
+Add a photo without losing your edits
 
-Reopen the app and start a new film. Existing owners can start creating as soon as ownership is verified, even if the price is still loading. Free creation limits and existing promotions are unchanged.
+Start with two scenes. Reorder them, trim a clip and add a caption. Go back, add a photo and continue editing. Check that your edits remain and the new scene comes last. Press and hold a scene in the timeline to move it.
 
-If approval or verification takes time, check that the app does not offer another purchase. After a verification failure, try checking again or restoring from Studio in Settings. Price and purchase controls stay hidden where the product is unavailable. No purchase is needed for this test.
+If you made multiple scenes from one item, check the scene count beside it. Try removing the item and cancel the warning. The previous edits should still be there. This works within the same editing session and does not save a draft after you return home or quit the app.

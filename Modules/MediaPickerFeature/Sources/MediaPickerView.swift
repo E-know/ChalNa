@@ -8,6 +8,7 @@ import Models
 public struct MediaPickerView: View {
     @Environment(\.locale) private var locale
     @Environment(\.scenePhase) private var scenePhase
+    @State private var pendingRemoval: PhotoLibraryAsset?
     @Bindable var store: StoreOf<MediaPickerFeature>
 
     public init(store: StoreOf<MediaPickerFeature>) {
@@ -88,6 +89,20 @@ public struct MediaPickerView: View {
         .sheet(item: Binding(get: { store.previewAsset }, set: { if $0 == nil { store.send(.previewDismissed) } })) { asset in
             MediaPreviewSheet(asset: asset, store: store)
                 .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        }
+        .alert("이 원본을 뺄까요?", isPresented: Binding(
+            get: { pendingRemoval != nil },
+            set: { if !$0 { pendingRemoval = nil } }
+        ), presenting: pendingRemoval) { asset in
+            Button("제외", role: .destructive) { store.send(.photoAssetTapped(asset)) }
+            Button("취소", role: .cancel) {}
+        } message: { asset in
+            let count = store.state.retainedSceneCount(for: asset.id)
+            if count == 1 {
+                Text("이 원본으로 만든 장면과 편집 내용이 함께 빠져요.")
+            } else {
+                Text("이 원본으로 만든 장면 \(count)개와 해당 장면의 편집 내용이 함께 빠져요.")
+            }
         }
         .overlay {
             if let progress = store.preparingPickedMediaProgress {
@@ -187,12 +202,14 @@ public struct MediaPickerView: View {
 
     private var orderNote: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if store.state.photoCount > 0 {
+            if store.state.isResuming {
+                Text("편집한 순서와 자막은 그대로예요. 새 장면은 맨 뒤에 이어져요.")
+            } else if store.state.photoCount > 0 {
                 Text("촬영순으로 이어져요. 사진은 3초로 시작하고 순서와 길이는 바꿀 수 있어요.")
             } else if !store.state.hasUndatedMedia {
                 Text("타임라인에서 촬영한 순서대로 이어져요.")
             }
-            if store.state.hasUndatedMedia {
+            if !store.state.isResuming && store.state.hasUndatedMedia {
                 Text("촬영 시간이 없는 장면은 선택한 순서대로 뒤에 이어져요.")
             }
         }
@@ -207,7 +224,7 @@ public struct MediaPickerView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(store.state.hasUnavailableMedia ? LocalizedStringKey("다시 선택하기") : "사진 보관함에서 추가")
-        .accessibilityIdentifier("picker.openLibrary")
+        .accessibilityIdentifier("picker.add")
     }
 
     @ViewBuilder
@@ -223,7 +240,7 @@ public struct MediaPickerView: View {
                 Text(verbatim: error).foregroundStyle(ChalNaColor.danger)
             }
             if store.state.hasUnavailableMedia {
-                Text("선택한 항목을 불러오지 못했어요. 다시 선택해 주세요.")
+                Text("다시 선택하면 불러오지 못한 원본을 새로 고른 항목으로 바꿔요.")
                     .font(ChalNaTypography.body).foregroundStyle(ChalNaColor.danger)
             }
             if photoLibrary {
@@ -253,7 +270,7 @@ public struct MediaPickerView: View {
                             VStack(alignment: .leading, spacing: 6) {
                                 ZStack(alignment: .topTrailing) {
                                     Button { store.send(.previewRequested(asset)) } label: {
-                                        thumbnail(asset).aspectRatio(0.95, contentMode: .fit)
+                                        thumbnail(asset).aspectRatio(assets.count > 2 ? 1.32 : 0.95, contentMode: .fit)
                                     }
                                     .buttonStyle(.plain)
                                     .accessibilityLabel(Text("\(assetDescription(asset)) 미리보기"))
@@ -317,6 +334,13 @@ public struct MediaPickerView: View {
     }
 
     private func metadataText(_ asset: PhotoLibraryAsset) -> String {
+        let count = store.state.retainedSceneCount(for: asset.id)
+        if count > 0 {
+            let scenes = count == 1
+                ? String(localized: "1개 장면", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+                : String(localized: "\(count)개 장면", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+            return kindName(asset) + " · " + scenes
+        }
         guard let duration = store.media[asset.id]?.duration, duration.isFinite, duration > 0 else {
             return kindName(asset)
         }
@@ -330,7 +354,10 @@ public struct MediaPickerView: View {
     }
 
     private func removeButton(_ asset: PhotoLibraryAsset) -> some View {
-        Button { store.send(.photoAssetTapped(asset)) } label: {
+        Button {
+            if store.state.retainedSceneCount(for: asset.id) > 0 { pendingRemoval = asset }
+            else { store.send(.photoAssetTapped(asset)) }
+        } label: {
             ChalNaIcon(.close, size: 10, weight: .bold)
                 .foregroundStyle(ChalNaColor.onMedia)
                 .frame(width: 24, height: 24)
@@ -394,6 +421,12 @@ public struct MediaPickerView: View {
         if store.state.hasUnavailableMedia { return String(localized: "원본 확인 필요", bundle: AppLocalization.bundle, locale: AppLocalization.locale) }
         if store.state.selectedCount == 0 { return String(localized: "선택 후 다음", bundle: AppLocalization.bundle, locale: AppLocalization.locale) }
         if !store.state.canProceed || store.isResolving { return String(localized: "장면을 준비하는 중", bundle: AppLocalization.bundle, locale: AppLocalization.locale) }
+        if store.state.isResuming {
+            if store.state.sceneCount == 1 {
+                return String(localized: "1개 장면 이어서 편집", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+            }
+            return String(localized: "\(store.state.sceneCount)개 장면 이어서 편집", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+        }
         return String(localized: "\(store.state.selectedCount)개 장면 편집하기", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
     }
 }

@@ -72,7 +72,7 @@ struct TimelineTrimTests {
         var source = Clip(kind: kind, capturedAt: Date(), duration: 10, preset: .cafe,
                           thumbnailData: Data([1]), videoURL: URL(fileURLWithPath: "/source.mov"),
                           locationNote: "카페", displaySize: CGSize(width: 360, height: 640),
-                          hasCaptureDate: kind != .photo, lease: ClipSourceLease(cleanup: {}))
+                          hasCaptureDate: kind != .photo, lease: ClipSourceLease(cleanup: {}), selectionID: UUID())
         source.setTrimRange(0.5...2)
         let following = Clip(kind: .live, capturedAt: Date(), duration: 1, preset: .field)
         let clips = [prior, source, following]
@@ -107,6 +107,7 @@ struct TimelineTrimTests {
             #expect(added.kind == kind && added.capturedAt == source.capturedAt)
             #expect(added.hasCaptureDate == source.hasCaptureDate)
             #expect(added.lease === source.lease && added.lease != nil)
+            #expect(added.selectionID != nil && added.selectionID == source.selectionID)
             #expect(added.locationNote == source.locationNote && added.displaySize == source.displaySize)
             #expect(session.rotation(for: added.id) == .r90 && session.transform(for: added.id) == transform)
             #expect(session.label(for: added.id) == .default)

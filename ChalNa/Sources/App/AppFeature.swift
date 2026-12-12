@@ -79,20 +79,42 @@ public struct AppFeature {
                 return .none
 
             case let .path(.popFrom(id)):
-                // 타임라인을 떠나도 선택 목록은 원본의 수명을 별도로 관리한다.
                 switch state.path[id: id] {
-                case .timeline?, .mediaPicker?: editSession.clear()
+                case .timeline?:
+                    // popFrom은 부모가 이 액션을 처리한 뒤에 스택에서 화면을 꺼낸다.
+                    guard let pickerID = state.path.ids.prefix(while: { $0 != id }).last,
+                          case var .mediaPicker(picker)? = state.path[id: pickerID],
+                          case .photoLibrary = picker.source else {
+                        editSession.clear()
+                        return .none
+                    }
+                    picker.resumeEditing(editSession.clips)
+                    state.path[id: pickerID] = .mediaPicker(picker)
+                    editSession.continueEditing(clips: picker.retainedClips, title: editSession.title)
+                case .mediaPicker?:
+                    editSession.clear()
                 default: break
+                }
+                return .none
+
+            case let .path(.element(id: id, action: .mediaPicker(.photoAssetTapped))):
+                // 자식이 제외한 원본과 그 장면들의 편집 정보를 즉시 놓는다.
+                if case let .mediaPicker(picker)? = state.path[id: id], !editSession.clips.isEmpty {
+                    editSession.continueEditing(clips: picker.retainedClips, title: editSession.title)
                 }
                 return .none
 
             // MARK: MediaPicker delegate
 
-            case let .path(.element(id: _, action: .mediaPicker(.delegate(delegateAction)))):
+            case let .path(.element(id: pickerID, action: .mediaPicker(.delegate(delegateAction)))):
                 switch delegateAction {
                 case let .selectionConfirmed(clips, title):
-                    // push 전에 세션을 채워야 Timeline 이 onAppear 에서 동기화할 수 있다.
-                    editSession.replace(clips: clips, title: title)
+                    guard state.path.ids.last == pickerID else { return .none }
+                    if case let .mediaPicker(picker)? = state.path[id: pickerID], picker.isResuming {
+                        editSession.continueEditing(clips: clips, title: title)
+                    } else {
+                        editSession.replace(clips: clips, title: title)
+                    }
                     state.path.append(.timeline(TimelineFeature.State(title: editSession.title, clips: editSession.clips)))
                     analyticsTracker.log(.timelineOpened)
                 }

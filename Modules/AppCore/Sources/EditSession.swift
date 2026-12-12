@@ -42,6 +42,20 @@ public final class EditSession: @unchecked Sendable {
         self.transforms = [:]
     }
 
+    /// 재선택 결과의 순서와 트림을 사용한다. 같은 원본의 복제본도 각 장면의 편집은 독립적이다.
+    public func continueEditing(clips: [Clip], title: String) {
+        let retained = Set(self.clips.map(\.id)).intersection(clips.map(\.id))
+        guard !retained.isEmpty else {
+            replace(clips: clips, title: title)
+            return
+        }
+        rotations = rotations.filter { retained.contains($0.key) }
+        labels = labels.filter { retained.contains($0.key) }
+        transforms = transforms.filter { retained.contains($0.key) }
+        self.clips = clips
+        self.title = title
+    }
+
     public func clear() {
         clips = []
         title = ""

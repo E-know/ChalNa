@@ -208,6 +208,132 @@ final class PhotoPrintUITests: XCTestCase {
         add(cover)
     }
 
+    func testResumeEditingKeepsAddedSceneWhenSelectingAnotherPhoto() throws {
+        continueAfterFailure = false
+        let simulator = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] ?? ""
+        try XCTSkipUnless(simulator.hasPrefix("ChalNa-") && simulator.hasSuffix("-Studio") &&
+                          PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized,
+                          "일반 사진 세 장을 준비한 전용 시뮬레이터에서만 실행합니다.")
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["CHALNA_APP_MODE"] = "devMock"
+        app.launchEnvironment["CHALNA_UI_TEST_ISOLATE_EXPORT_QUOTA"] = "1"
+        app.launchEnvironment["CHALNA_UI_TEST_SYSTEM_PICKER"] = "1"
+        app.launchArguments = ["-AppleLanguages", "(ko)", "-appLanguage", "ko",
+                               "-filmStorageMode", "appAndPhotos", "-filmOutputResolution", "hd"]
+        app.launch()
+
+        func tap(_ button: XCUIElement, timeout: TimeInterval = 10) {
+            XCTAssertTrue(button.waitForExistence(timeout: timeout))
+            XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: timeout))
+            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: timeout))
+            button.tap()
+        }
+
+        let confirm = app.buttons["picker.confirm"].firstMatch
+        func pickPhotos(at indices: [Int], scenes: Int) {
+            let grid = app.otherElements["PXGGridLayout-Group"].firstMatch
+            let photos = grid.images.matching(NSPredicate(
+                format: "(label BEGINSWITH %@ OR label BEGINSWITH %@) AND NOT (label CONTAINS[c] %@)",
+                "사진", "Photo", "Live"
+            ))
+            XCTAssertTrue(photos.element(boundBy: 2).waitForExistence(timeout: 50),
+                          "시스템 선택기 상단에 일반 사진이 세 장 이상 필요합니다.")
+            for index in indices {
+                let photo = photos.element(boundBy: index)
+                XCTAssertTrue(photo.wait(for: \.isHittable, toEqual: true, timeout: 5))
+                photo.tap()
+            }
+            let done = app.buttons.matching(NSPredicate(
+                format: "label IN %@", ["추가", "완료", "Add", "Done"]
+            )).firstMatch
+            tap(done)
+            XCTAssertTrue(grid.waitForNonExistence(timeout: 8))
+            XCTAssertTrue(confirm.waitForExistence(timeout: 40))
+            XCTAssertTrue(confirm.wait(for: \.isEnabled, toEqual: true, timeout: 35))
+            XCTAssertTrue(confirm.label.contains("\(scenes)개"), confirm.label)
+        }
+
+        tap(app.buttons["home.newFilm"].firstMatch, timeout: 15)
+        tap(app.buttons["picker.openLibrary"].firstMatch)
+        pickPhotos(at: [0, 1], scenes: 2)
+        let title = "Seaside " + String(UUID().uuidString.prefix(6))
+        let titleField = app.textFields["picker.title"].firstMatch
+        tap(titleField)
+        titleField.typeText(title + "\n")
+        tap(confirm)
+        XCTAssertTrue(app.staticTexts["00:06.0"].firstMatch.waitForExistence(timeout: 10))
+        tap(app.buttons["timeline.trim"].firstMatch)
+        let duration = app.staticTexts["trim.duration"].firstMatch
+        XCTAssertTrue(duration.waitForExistence(timeout: 10))
+        XCTAssertEqual(duration.label, "00:03.0")
+        // 전체 구간을 별도 장면으로 넣어 드래그 오차 없이 원본 2개와 장면 3개를 구별한다.
+        tap(app.buttons["trim.add"].firstMatch)
+        XCTAssertTrue(app.staticTexts["00:09.0"].firstMatch.waitForExistence(timeout: 10))
+        let copy = app.collectionViews.firstMatch.descendants(matching: .any)
+            .matching(identifier: "timeline.clip.1").firstMatch
+        XCTAssertTrue(copy.wait(for: \.isSelected, toEqual: true, timeout: 8))
+        let back = app.buttons.matching(NSPredicate(
+            format: "identifier == %@ OR label IN %@", "BackButton", ["장면 선택", "뒤로", "Back"]
+        )).firstMatch
+        tap(back)
+
+        let addPhoto = app.buttons["picker.add"].firstMatch
+        XCTAssertTrue(addPhoto.waitForExistence(timeout: 10))
+        XCTAssertTrue(confirm.label.contains("3개"), confirm.label)
+        XCTAssertEqual(titleField.value as? String, title)
+        let twice = app.buttons.matching(NSPredicate(
+            format: "label == %@ AND value CONTAINS %@", "선택에서 제외", "2개 장면"
+        )).firstMatch
+        tap(twice)
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 6))
+        XCTAssertTrue(alert.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "장면 2개")).firstMatch.exists)
+        let warning = XCTAttachment(screenshot: app.screenshot())
+        warning.name = "resume-remove-warning"
+        warning.lifetime = .keepAlways
+        add(warning)
+        tap(alert.buttons["취소"].firstMatch)
+        XCTAssertTrue(confirm.label.contains("3개"), confirm.label)
+        tap(addPhoto)
+        pickPhotos(at: [2], scenes: 4)
+        let resumed = XCTAttachment(screenshot: app.screenshot())
+        resumed.name = "resume-three-photos-four-scenes"
+        resumed.lifetime = .keepAlways
+        add(resumed)
+        tap(confirm)
+        XCTAssertTrue(app.staticTexts["00:12.0"].firstMatch.waitForExistence(timeout: 10))
+        tap(app.buttons["timeline.export"].firstMatch)
+        let summary = app.staticTexts.matching(NSPredicate(
+            format: "label BEGINSWITH %@ AND label CONTAINS %@", "클립 4개", "12.0초"
+        )).firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: 8))
+
+        func videoIDs() -> Set<String> {
+            let videos = PHAsset.fetchAssets(with: .video, options: nil)
+            return Set((0..<videos.count).map { videos.object(at: $0).localIdentifier })
+        }
+        let previous = videoIDs()
+        tap(app.buttons["필름 만들기"].firstMatch)
+        XCTAssertTrue(app.staticTexts["앱에 영상을 저장했어요"].firstMatch.waitForExistence(timeout: 100))
+        tap(app.buttons["내 필름으로"].firstMatch, timeout: 20)
+        let poster = app.buttons["home.latestFilm"].firstMatch
+        XCTAssertTrue(poster.waitForExistence(timeout: 10))
+        XCTAssertTrue(poster.label.contains(title), poster.label)
+        XCTAssertTrue(poster.label.contains("클립 4개 · 00:12"), poster.label)
+        tap(poster)
+        XCTAssertTrue(app.buttons["완성된 영상 재생"].firstMatch.waitForExistence(timeout: 10))
+        tap(app.buttons["필름 관리"].firstMatch)
+        let stats = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label CONTAINS %@ AND label CONTAINS %@", "사진 4장", "동영상 0개"
+        )).firstMatch
+        XCTAssertTrue(stats.waitForExistence(timeout: 8))
+        let additions = videoIDs().subtracting(previous)
+        XCTAssertEqual(additions.count, 1)
+        let movie = try XCTUnwrap(PHAsset.fetchAssets(withLocalIdentifiers: Array(additions), options: nil).firstObject)
+        XCTAssertEqual(movie.duration, 12, accuracy: 0.1)
+    }
+
     func testPanoramaSavesAllThreePagesWhenSecondPageIsEnlarged() throws {
         let app = XCUIApplication()
         try selectPhotos(1, in: app)
