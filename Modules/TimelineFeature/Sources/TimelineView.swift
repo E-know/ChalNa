@@ -91,6 +91,14 @@ public struct TimelineView: View {
             if store.isPlaying { store.send(.playbackInterrupted) }
         }
         .alert($store.scope(\.deleteAlert, action: \.deleteAlert))
+        .sheet(item: Binding(get: { store.photoPace }, set: { value in
+            if value == nil && store.photoPace != nil { store.send(.photoPaceDismissed) }
+        })) { _ in
+            PhotoPaceView(store: store)
+                .presentationDetents([.height(462), .large])
+                .presentationDragIndicator(.visible)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        }
         .sheet(item: $store.scope(\.lyricsEditor, action: \.lyricsEditor)) { editor in
             NavigationStack {
                 LyricsView(store: editor, filmDuration: store.totalDuration)
@@ -138,10 +146,31 @@ public struct TimelineView: View {
 
     private func sequence(_ layout: FilmStripLayout) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
+            HStack(spacing: 8) {
                 Text("클립 순서").font(ChalNaTypography.headline)
-                Spacer()
-                Text("길게 눌러 이동").font(ChalNaTypography.caption).foregroundStyle(ChalNaColor.textSecondary)
+                    .layoutPriority(1)
+                Spacer(minLength: 0)
+                ViewThatFits(in: .horizontal) {
+                    Text("길게 눌러 이동")
+                        .font(ChalNaTypography.caption)
+                        .foregroundStyle(ChalNaColor.textSecondary)
+                        .fixedSize()
+                    Color.clear.frame(width: 0, height: 0)
+                }
+                if store.photoCount > 0 {
+                    Spacer(minLength: 0)
+                    Button { store.send(.photoPaceTapped) } label: {
+                        Text("사진 길이").font(ChalNaTypography.headline)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(ChalNaColor.accent)
+                    .disabled(!store.canEditPhotoPace)
+                    .opacity(store.canEditPhotoPace ? 1 : 0.45)
+                    .accessibilityIdentifier("timeline.photoPace")
+                    .layoutPriority(1)
+                }
             }
             FilmStripCollectionView(store: store, session: session, layout: layout) { index in
                 if index == store.currentIndex { playback.seekToStart() }

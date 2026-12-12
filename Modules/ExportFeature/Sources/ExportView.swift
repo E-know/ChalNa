@@ -150,7 +150,7 @@ public struct ExportView: View {
                 .font(store.phase == .done ? ChalNaTypography.display : ChalNaTypography.title)
                 .lineLimit(3)
             if store.phase == .done {
-                Text("클립 \(count)개 · \(Duration.seconds(duration).formatted(.time(pattern: .minuteSecond(padMinuteToLength: 2))))")
+                Text(verbatim: ArchivedFilm.metaLabel(clipCount: count, duration: duration))
                     .font(ChalNaTypography.label)
                     .foregroundStyle(ChalNaColor.textSecondary)
             } else {

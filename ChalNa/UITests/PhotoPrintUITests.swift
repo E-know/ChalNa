@@ -208,7 +208,7 @@ final class PhotoPrintUITests: XCTestCase {
         add(cover)
     }
 
-    func testResumeEditingKeepsAddedSceneWhenSelectingAnotherPhoto() throws {
+    private func launchPhotoFilm() throws -> XCUIApplication {
         continueAfterFailure = false
         let simulator = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] ?? ""
         try XCTSkipUnless(simulator.hasPrefix("ChalNa-") && simulator.hasSuffix("-Studio") &&
@@ -222,41 +222,74 @@ final class PhotoPrintUITests: XCTestCase {
         app.launchArguments = ["-AppleLanguages", "(ko)", "-appLanguage", "ko",
                                "-filmStorageMode", "appAndPhotos", "-filmOutputResolution", "hd"]
         app.launch()
+        tap(app.buttons["home.newFilm"].firstMatch, timeout: 35)
+        tap(app.buttons["picker.openLibrary"].firstMatch, timeout: 20)
+        return app
+    }
 
-        func tap(_ button: XCUIElement, timeout: TimeInterval = 10) {
-            XCTAssertTrue(button.waitForExistence(timeout: timeout))
-            XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: timeout))
-            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: timeout))
-            button.tap()
+    private func tap(_ button: XCUIElement, timeout: TimeInterval = 10,
+                     file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(button.waitForExistence(timeout: timeout), file: file, line: line)
+        XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: timeout), file: file, line: line)
+        XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: timeout), file: file, line: line)
+        button.tap()
+    }
+
+    private func pickPhotos(at indices: [Int], scenes: Int, in app: XCUIApplication) {
+        let grid = app.otherElements["PXGGridLayout-Group"].firstMatch
+        let photos = grid.images.matching(NSPredicate(
+            format: "(label BEGINSWITH %@ OR label BEGINSWITH %@) AND NOT (label CONTAINS[c] %@)",
+            "사진", "Photo", "Live"
+        ))
+        XCTAssertTrue(photos.element(boundBy: 2).waitForExistence(timeout: 65),
+                      "시스템 선택기 상단에 일반 사진이 세 장 이상 필요합니다.")
+        for index in indices {
+            let photo = photos.element(boundBy: index)
+            XCTAssertTrue(photo.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            photo.tap()
         }
+        let done = app.buttons.matching(NSPredicate(
+            format: "label IN %@", ["추가", "완료", "Add", "Done"]
+        )).firstMatch
+        tap(done)
+        XCTAssertTrue(grid.waitForNonExistence(timeout: 20))
+        // 이어서 추가하면 기존 확인 버튼이 먼저 보일 수 있다. 새 장면 수가 반영될 때까지 기다린다.
+        let confirm = app.buttons.matching(NSPredicate(
+            format: "identifier == %@ AND label CONTAINS %@", "picker.confirm", "\(scenes)개"
+        )).firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 90))
+        XCTAssertTrue(confirm.wait(for: \.isEnabled, toEqual: true, timeout: 35))
+        XCTAssertTrue(confirm.label.contains("\(scenes)개"), confirm.label)
+    }
 
+    private func videoIDs() -> Set<String> {
+        let videos = PHAsset.fetchAssets(with: .video, options: nil)
+        return Set((0..<videos.count).map { videos.object(at: $0).localIdentifier })
+    }
+
+    private func savedVideo(since previous: Set<String>) throws -> PHAsset {
+        // 사진 앱의 변경이 테스트 프로세스에 반영되는 시점은 저장 완료 표시보다 늦을 수 있다.
+        let updated = NSPredicate { _, _ in
+            PHAsset.fetchAssets(with: .video, options: nil).count > previous.count
+        }
+        wait(for: [XCTNSPredicateExpectation(predicate: updated, object: nil)], timeout: 20)
+        let additions = videoIDs().subtracting(previous)
+        XCTAssertEqual(additions.count, 1)
+        let assets = PHAsset.fetchAssets(withLocalIdentifiers: Array(additions), options: nil)
+        return try XCTUnwrap(assets.firstObject)
+    }
+
+    private func saveScreenshot(_ name: String, in app: XCUIApplication) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    func testResumeEditingKeepsAddedSceneWhenSelectingAnotherPhoto() throws {
+        let app = try launchPhotoFilm()
         let confirm = app.buttons["picker.confirm"].firstMatch
-        func pickPhotos(at indices: [Int], scenes: Int) {
-            let grid = app.otherElements["PXGGridLayout-Group"].firstMatch
-            let photos = grid.images.matching(NSPredicate(
-                format: "(label BEGINSWITH %@ OR label BEGINSWITH %@) AND NOT (label CONTAINS[c] %@)",
-                "사진", "Photo", "Live"
-            ))
-            XCTAssertTrue(photos.element(boundBy: 2).waitForExistence(timeout: 50),
-                          "시스템 선택기 상단에 일반 사진이 세 장 이상 필요합니다.")
-            for index in indices {
-                let photo = photos.element(boundBy: index)
-                XCTAssertTrue(photo.wait(for: \.isHittable, toEqual: true, timeout: 5))
-                photo.tap()
-            }
-            let done = app.buttons.matching(NSPredicate(
-                format: "label IN %@", ["추가", "완료", "Add", "Done"]
-            )).firstMatch
-            tap(done)
-            XCTAssertTrue(grid.waitForNonExistence(timeout: 8))
-            XCTAssertTrue(confirm.waitForExistence(timeout: 40))
-            XCTAssertTrue(confirm.wait(for: \.isEnabled, toEqual: true, timeout: 35))
-            XCTAssertTrue(confirm.label.contains("\(scenes)개"), confirm.label)
-        }
-
-        tap(app.buttons["home.newFilm"].firstMatch, timeout: 15)
-        tap(app.buttons["picker.openLibrary"].firstMatch)
-        pickPhotos(at: [0, 1], scenes: 2)
+        pickPhotos(at: [0, 1], scenes: 2, in: app)
         let title = "Seaside " + String(UUID().uuidString.prefix(6))
         let titleField = app.textFields["picker.title"].firstMatch
         tap(titleField)
@@ -296,7 +329,7 @@ final class PhotoPrintUITests: XCTestCase {
         tap(alert.buttons["취소"].firstMatch)
         XCTAssertTrue(confirm.label.contains("3개"), confirm.label)
         tap(addPhoto)
-        pickPhotos(at: [2], scenes: 4)
+        pickPhotos(at: [2], scenes: 4, in: app)
         let resumed = XCTAttachment(screenshot: app.screenshot())
         resumed.name = "resume-three-photos-four-scenes"
         resumed.lifetime = .keepAlways
@@ -309,10 +342,6 @@ final class PhotoPrintUITests: XCTestCase {
         )).firstMatch
         XCTAssertTrue(summary.waitForExistence(timeout: 8))
 
-        func videoIDs() -> Set<String> {
-            let videos = PHAsset.fetchAssets(with: .video, options: nil)
-            return Set((0..<videos.count).map { videos.object(at: $0).localIdentifier })
-        }
         let previous = videoIDs()
         tap(app.buttons["필름 만들기"].firstMatch)
         XCTAssertTrue(app.staticTexts["앱에 영상을 저장했어요"].firstMatch.waitForExistence(timeout: 100))
@@ -328,10 +357,97 @@ final class PhotoPrintUITests: XCTestCase {
             format: "label CONTAINS %@ AND label CONTAINS %@", "사진 4장", "동영상 0개"
         )).firstMatch
         XCTAssertTrue(stats.waitForExistence(timeout: 8))
-        let additions = videoIDs().subtracting(previous)
-        XCTAssertEqual(additions.count, 1)
-        let movie = try XCTUnwrap(PHAsset.fetchAssets(withLocalIdentifiers: Array(additions), options: nil).firstObject)
+        let movie = try savedVideo(since: previous)
         XCTAssertEqual(movie.duration, 12, accuracy: 0.1)
+    }
+
+    func testThreeStillPhotosPreviewCancelApplyRestoreAndExportPace() throws {
+        let app = try launchPhotoFilm()
+        pickPhotos(at: [0, 1, 2], scenes: 3, in: app)
+        tap(app.buttons["picker.confirm"].firstMatch, timeout: 30)
+        let pace = app.buttons["timeline.photoPace"].firstMatch
+        let apply = app.buttons["pace.apply"].firstMatch
+
+        func checkTimeline(_ clock: String) {
+            XCTAssertTrue(apply.waitForNonExistence(timeout: 12))
+            let total = app.staticTexts.matching(NSPredicate(
+                format: "label == %@ AND identifier != %@", clock, "timeline.playhead"
+            )).firstMatch
+            XCTAssertTrue(total.waitForExistence(timeout: 25), "타임라인 전체 길이 \(clock)")
+        }
+
+        func checkPreview(_ current: String, _ next: String) {
+            let total = app.descendants(matching: .any).matching(NSPredicate(
+                format: "identifier == %@ AND label LIKE %@", "pace.total", "*\(current)*\(next)*"
+            )).firstMatch
+            XCTAssertTrue(total.waitForExistence(timeout: 10), "\(current)에서 \(next)로 변경")
+            XCTAssertTrue(apply.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        }
+
+        checkTimeline("00:09.0")
+        tap(pace)
+        XCTAssertTrue(apply.waitForExistence(timeout: 12))
+        XCTAssertFalse(apply.isEnabled)
+        for option in [5, 10, 15, 20, 30] {
+            XCTAssertTrue(app.buttons["pace.seconds.\(option)"].firstMatch.waitForExistence(timeout: 6))
+        }
+        let one = app.buttons["pace.seconds.10"].firstMatch
+        tap(one)
+        checkPreview("9.0초", "3.0초")
+        saveScreenshot("photo-pace-candidate", in: app)
+        tap(app.buttons["pace.cancel"].firstMatch)
+        checkTimeline("00:09.0")
+
+        tap(pace)
+        XCTAssertTrue(apply.waitForExistence(timeout: 10))
+        XCTAssertFalse(apply.isEnabled)
+        XCTAssertFalse(app.buttons["pace.restore"].exists)
+        tap(one)
+        checkPreview("9.0초", "3.0초")
+        tap(apply)
+        checkTimeline("00:03.0")
+
+        let back = app.buttons.matching(NSPredicate(
+            format: "identifier == %@ OR label IN %@", "BackButton", ["장면 선택", "뒤로", "Back"]
+        )).firstMatch
+        tap(back)
+        tap(app.buttons["picker.confirm"].firstMatch, timeout: 30)
+        checkTimeline("00:03.0")
+        tap(pace)
+        let restore = app.buttons["pace.restore"].firstMatch
+        XCTAssertTrue(restore.waitForExistence(timeout: 10))
+        if !restore.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        tap(restore)
+        checkPreview("3.0초", "9.0초")
+        saveScreenshot("photo-pace-restore", in: app)
+        tap(apply)
+        checkTimeline("00:09.0")
+
+        tap(pace)
+        tap(app.buttons["pace.seconds.15"].firstMatch)
+        checkPreview("9.0초", "4.5초")
+        tap(apply)
+        checkTimeline("00:04.5")
+        saveScreenshot("photo-pace-timeline", in: app)
+        tap(app.buttons["timeline.export"].firstMatch)
+        let summary = app.staticTexts.matching(NSPredicate(
+            format: "label BEGINSWITH %@ AND label CONTAINS %@", "클립 3개", "4.5초"
+        )).firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: 15))
+
+        let previous = videoIDs()
+        tap(app.buttons["필름 만들기"].firstMatch, timeout: 20)
+        XCTAssertTrue(app.staticTexts["앱에 영상을 저장했어요"].firstMatch.waitForExistence(timeout: 120))
+        XCTAssertTrue(app.staticTexts["사진 앱에 저장했어요"].firstMatch.waitForExistence(timeout: 20))
+        let preciseClock = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "00:04.5")).firstMatch
+        XCTAssertTrue(preciseClock.waitForExistence(timeout: 8))
+        saveScreenshot("photo-pace-result", in: app)
+        let movie = try savedVideo(since: previous)
+        XCTAssertEqual(movie.duration, 4.5, accuracy: 0.1)
+        tap(app.buttons["내 필름으로"].firstMatch, timeout: 20)
+        let latest = app.buttons["home.latestFilm"].firstMatch
+        XCTAssertTrue(latest.waitForExistence(timeout: 12))
+        XCTAssertTrue(latest.wait(for: \.label, toEqual: "ChalNa, 클립 3개 · 00:04.5", timeout: 8), latest.label)
     }
 
     func testPanoramaSavesAllThreePagesWhenSecondPageIsEnlarged() throws {

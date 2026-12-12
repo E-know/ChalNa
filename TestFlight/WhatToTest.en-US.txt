@@ -1,5 +1,5 @@
-Keep the edits you made in Photos
+Make a 4.5-second Story with three photos
 
-Make a film from a trimmed video or edited Live Photo. When Photos identifies an edited version, the app uses it first. If it cannot load that version, it asks you to pick again. Compare the preview and result in both Story and feed formats.
+Select three photos for a film. Open Photo timing and choose 1.5 seconds. Check that the total changes from 9 to 4.5 seconds in the preview, then apply and compare the finished film with the video saved to Photos.
 
-During export, the first scene includes your color and caption choices. Check that the unedited original does not flash while the cover loads. Try a video with audio that ends a little later than the picture. Please try both local and iCloud items if available.
+Try all five timings from 0.5 to 3 seconds. Apply Restore previous timing to check that your earlier trims return. Mix in a video and a Live Photo and make sure only still photos change length.

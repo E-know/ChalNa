@@ -31,8 +31,23 @@ public struct ArchivedFilm: Identifiable, Equatable, Sendable {
     }
 
     public var metaLabel: String {
-        let seconds = Int(totalDurationSeconds)
-        return String(format: String(localized: "클립 %d개 · %02d:%02d", bundle: AppLocalization.bundle, locale: AppLocalization.locale), clipCount, seconds / 60, seconds % 60)
+        Self.metaLabel(clipCount: clipCount, duration: totalDurationSeconds)
+    }
+
+    /// 내보내기와 보관함의 시간이 같은 기준으로 반올림되도록 한다.
+    public static func metaLabel(clipCount: Int, duration: TimeInterval) -> String {
+        let format = String(localized: "클립 %lld개 · %@", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+        return String(format: format, Int64(clipCount), clock(duration))
+    }
+
+    static func clock(_ duration: TimeInterval) -> String {
+        guard duration.isFinite, duration > 0,
+              let tenths = Int(exactly: (duration * 10).rounded()) else { return "00:00" }
+        let minutes = tenths / 600
+        let seconds = (tenths / 10) % 60
+        let fraction = tenths % 10
+        let whole = String(format: "%02lld:%02lld", Int64(minutes), Int64(seconds))
+        return fraction == 0 ? whole : whole + ".\(fraction)"
     }
 }
 

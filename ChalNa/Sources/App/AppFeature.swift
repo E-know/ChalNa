@@ -24,6 +24,7 @@ public struct AppFeature {
         @Presents public var settings: SettingsFeature.State?
         @Presents public var quotaAlert: AlertState<LimitAction>?
         public var showsStudio = false
+        var retainedPhotoPace: PhotoPaceHistory?
 
         public init() {}
     }
@@ -80,7 +81,8 @@ public struct AppFeature {
 
             case let .path(.popFrom(id)):
                 switch state.path[id: id] {
-                case .timeline?:
+                case let .timeline(timeline)?:
+                    state.retainedPhotoPace = nil
                     // popFrom은 부모가 이 액션을 처리한 뒤에 스택에서 화면을 꺼낸다.
                     guard let pickerID = state.path.ids.prefix(while: { $0 != id }).last,
                           case var .mediaPicker(picker)? = state.path[id: pickerID],
@@ -89,9 +91,13 @@ public struct AppFeature {
                         return .none
                     }
                     picker.resumeEditing(editSession.clips)
+                    if let history = timeline.photoPaceHistory, history.matches(picker.retainedClips) {
+                        state.retainedPhotoPace = history
+                    }
                     state.path[id: pickerID] = .mediaPicker(picker)
                     editSession.continueEditing(clips: picker.retainedClips, title: editSession.title)
                 case .mediaPicker?:
+                    state.retainedPhotoPace = nil
                     editSession.clear()
                 default: break
                 }
@@ -100,6 +106,9 @@ public struct AppFeature {
             case let .path(.element(id: id, action: .mediaPicker(.photoAssetTapped))):
                 // 자식이 제외한 원본과 그 장면들의 편집 정보를 즉시 놓는다.
                 if case let .mediaPicker(picker)? = state.path[id: id], !editSession.clips.isEmpty {
+                    if state.retainedPhotoPace?.matches(picker.retainedClips) == false {
+                        state.retainedPhotoPace = nil
+                    }
                     editSession.continueEditing(clips: picker.retainedClips, title: editSession.title)
                 }
                 return .none
@@ -113,9 +122,13 @@ public struct AppFeature {
                     if case let .mediaPicker(picker)? = state.path[id: pickerID], picker.isResuming {
                         editSession.continueEditing(clips: clips, title: title)
                     } else {
+                        state.retainedPhotoPace = nil
                         editSession.replace(clips: clips, title: title)
                     }
-                    state.path.append(.timeline(TimelineFeature.State(title: editSession.title, clips: editSession.clips)))
+                    let timeline = TimelineFeature.State(title: editSession.title, clips: editSession.clips,
+                                                         restoring: state.retainedPhotoPace)
+                    state.retainedPhotoPace = nil
+                    state.path.append(.timeline(timeline))
                     analyticsTracker.log(.timelineOpened)
                 }
                 return .none

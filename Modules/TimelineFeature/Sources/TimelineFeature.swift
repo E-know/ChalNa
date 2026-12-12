@@ -28,6 +28,8 @@ public struct TimelineFeature {
         public var playheadSeconds: TimeInterval
         public var labelEditorClip: Clip?
         public var trimEditorClip: Clip?
+        var photoPace: PhotoPace?
+        public internal(set) var photoPaceHistory: PhotoPaceHistory?
 
         @Presents public var deleteAlert: AlertState<Action.DeleteAlert>?
         @Presents var lyricsEditor: LyricsFeature.State?
@@ -37,13 +39,15 @@ public struct TimelineFeature {
             clips: [Clip] = SampleData.jejuTimeline,
             currentIndex: Int = 0,
             playbackState: TimelineState = .idle,
-            playheadSeconds: TimeInterval = 0
+            playheadSeconds: TimeInterval = 0,
+            restoring history: PhotoPaceHistory? = nil
         ) {
             self.title = title
             self.clips = clips
             self.currentIndex = currentIndex
             self.playbackState = playbackState
             self.playheadSeconds = playheadSeconds
+            self.photoPaceHistory = history?.matches(clips) == true ? history : nil
         }
 
         // MARK: Derived
@@ -99,6 +103,13 @@ public struct TimelineFeature {
         case trimCommitted(ClosedRange<TimeInterval>, thumbnail: Data?)
         case trimAdded(ClosedRange<TimeInterval>, thumbnail: Data?)
 
+        // Photo duration
+        case photoPaceTapped
+        case photoPaceSelected(Double)
+        case photoPaceRestoreSelected
+        case photoPaceApplyTapped
+        case photoPaceDismissed
+
         // Delete flow
         case deleteCurrentRequested
         case deleteAlert(PresentationAction<DeleteAlert>)
@@ -143,18 +154,44 @@ public struct TimelineFeature {
                 return .none
 
             case let .syncFromSession(clips, title):
-                guard !clips.isEmpty else { return .none }
+                guard !clips.isEmpty else {
+                    state.photoPace = nil
+                    state.photoPaceHistory = nil
+                    return .none
+                }
                 state.title = title
                 if state.clips != clips {
                     state.clips = clips
+                    state.invalidatePhotoPaceIfNeeded()
                     state.currentIndex = 0
                     state.playheadSeconds = 0
                     state.playbackState = .idle
                 }
                 return .none
 
+            case .photoPaceTapped:
+                guard state.canEditPhotoPace else { return .none }
+                state.photoPace = PhotoPace(id: uuid(), clips: state.clips, history: state.photoPaceHistory)
+                return .none
+
+            case let .photoPaceSelected(seconds):
+                state.photoPace?.select(seconds)
+                return .none
+
+            case .photoPaceRestoreSelected:
+                state.photoPace?.selectRestore()
+                return .none
+
+            case .photoPaceApplyTapped:
+                if state.applyPhotoPace() { session.clips = state.clips }
+                return .none
+
+            case .photoPaceDismissed:
+                state.photoPace = nil
+                return .none
+
             case .togglePlay:
-                guard !state.clips.isEmpty else { return .none }
+                guard state.photoPace == nil, !state.clips.isEmpty else { return .none }
                 state.playbackState = state.isPlaying ? .idle : .playing
                 return .none
 
@@ -195,7 +232,7 @@ public struct TimelineFeature {
                 return .none
 
             case .trimTapped:
-                guard let clip = state.currentClip, clip.canTrim else { return .none }
+                guard state.photoPace == nil, let clip = state.currentClip, clip.canTrim else { return .none }
                 state.playbackState = .idle
                 state.trimEditorClip = clip
                 return .none
@@ -211,6 +248,7 @@ public struct TimelineFeature {
                       state.clips[index].trimRange != range else { return .none }
                 let oldStart = state.clips[index].trimRange.lowerBound
                 state.clips[index].setTrimRange(range)
+                state.invalidatePhotoPaceIfNeeded()
                 if oldStart != state.clips[index].trimRange.lowerBound {
                     state.clips[index].thumbnailData = thumbnail
                 }
@@ -240,6 +278,7 @@ public struct TimelineFeature {
 
                 let addedIndex = index + 1
                 state.clips.insert(added, at: addedIndex)
+                state.invalidatePhotoPaceIfNeeded()
                 state.currentIndex = addedIndex
                 state.playheadSeconds = state.cumulativeStart(ofClipAt: addedIndex)
                 session.clips = state.clips
@@ -261,6 +300,7 @@ public struct TimelineFeature {
             case let .deleteAlert(.presented(.confirm(id))):
                 guard let index = state.clips.firstIndex(where: { $0.id == id }) else { return .none }
                 state.clips.remove(at: index)
+                state.invalidatePhotoPaceIfNeeded()
                 state.currentIndex = min(index, max(0, state.clips.count - 1))
                 state.playheadSeconds = state.cumulativeStart(ofClipAt: state.currentIndex)
                 session.clips = state.clips
@@ -270,6 +310,7 @@ public struct TimelineFeature {
                 return .none
 
             case let .playheadElapsedUpdated(elapsed):
+                guard state.photoPace == nil else { return .none }
                 let base = state.cumulativeStart(ofClipAt: state.currentIndex)
                 state.playheadSeconds = min(base + elapsed, state.totalDuration)
                 return .none
@@ -287,7 +328,7 @@ public struct TimelineFeature {
                 return .none
 
             case .saveTapped:
-                guard !state.clips.isEmpty, !state.isPlaying else { return .none }
+                guard state.photoPace == nil, !state.clips.isEmpty, !state.isPlaying else { return .none }
                 return .send(.delegate(.exportRequested))
 
             case .adjustCurrentTapped:
