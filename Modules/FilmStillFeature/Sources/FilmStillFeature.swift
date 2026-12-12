@@ -15,12 +15,21 @@ public struct FilmStillFeature {
         public let url: URL
         public var duration: Double = 0
         public var seconds: Double = 0
+        public var isStrip = false
+        public var strip: FilmStripSelection?
+        public var selectedIndex = 0
+        public var activeSeconds: Double {
+            guard isStrip, let strip, strip.frames.indices.contains(selectedIndex) else { return seconds }
+            return strip.frames[selectedIndex].seconds
+        }
         public var format: FilmStillFormat = .story
         public var thumbnails: [Data] = []
         public var jpeg: Data?
         public var isRendering = false
         public var loadFailed = false
         public var saveStatus: SaveStatus = .idle
+
+        var canEdit: Bool { duration > 0 && saveStatus != .saving }
 
         // 같은 시각을 여러 번 선택하거나 저장을 재시도해도 이전 응답과 구분한다.
         var requestID = 0
@@ -32,6 +41,10 @@ public struct FilmStillFeature {
     public enum Action {
         case task
         case formatSelected(FilmStillFormat)
+        case stripModeChanged(Bool)
+        case selectFrame(Int)
+        case positionChanged(index: Int, position: Double)
+        case paperChanged(FilmStripPaper)
         case seek(Double)
         case saveTapped
         case retryTapped
@@ -45,7 +58,7 @@ public struct FilmStillFeature {
     @Dependency(\.stillSource) private var makeSource
     @Dependency(\.stillWriter) private var writer
     @Dependency(\.continuousClock) private var clock
-    private enum CancelID { case load, frame }
+    private enum CancelID: Hashable { case load, frame(Int) }
 
     public var body: some ReducerOf<Self> {
         Reduce { state, action in
@@ -72,16 +85,52 @@ public struct FilmStillFeature {
                 return .none
 
             case let .formatSelected(format):
-                guard state.duration > 0, state.saveStatus != .saving, state.format != format else { return .none }
+                guard state.canEdit, state.format != format else { return .none }
                 state.format = format
                 return render(&state)
 
+            case let .stripModeChanged(enabled):
+                guard state.canEdit, state.isStrip != enabled else { return .none }
+                if enabled && state.strip == nil {
+                    state.strip = FilmStripSelection(duration: state.duration)
+                }
+                state.isStrip = enabled
+                return render(&state)
+
+            case let .selectFrame(index):
+                guard state.canEdit, state.isStrip, state.strip?.frames.indices.contains(index) == true else { return .none }
+                // 선택 표시는 편집 화면에만 있으므로 JPEG를 바꾸지 않는다.
+                state.selectedIndex = index
+                return .none
+
+            case let .positionChanged(index, position):
+                guard state.canEdit, state.isStrip, position.isFinite,
+                      var strip = state.strip, strip.frames.indices.contains(index) else { return .none }
+                state.selectedIndex = index
+                let clamped = min(max(position, 0), 1)
+                guard strip.frames[index].position != clamped else { return .none }
+                strip.frames[index].position = clamped
+                state.strip = strip
+                return render(&state, delay: .milliseconds(16))
+
+            case let .paperChanged(paper):
+                guard state.canEdit, state.isStrip, var strip = state.strip, strip.paper != paper else { return .none }
+                strip.paper = paper
+                state.strip = strip
+                return render(&state)
+
             case let .seek(seconds):
-                guard seconds.isFinite, state.duration > 0, state.saveStatus != .saving else { return .none }
+                guard state.canEdit, seconds.isFinite else { return .none }
                 let position = min(max(seconds, 0), state.duration)
-                guard position != state.seconds else { return .none }
-                state.seconds = position
-                return render(&state, debounce: true)
+                guard position != state.activeSeconds else { return .none }
+                if state.isStrip {
+                    guard var strip = state.strip, strip.frames.indices.contains(state.selectedIndex) else { return .none }
+                    strip.frames[state.selectedIndex].seconds = position
+                    state.strip = strip
+                } else {
+                    state.seconds = position
+                }
+                return render(&state, delay: .milliseconds(80))
 
             case let .frameRendered(id, data):
                 guard state.requestID == id, state.isRendering else { return .none }
@@ -113,10 +162,10 @@ public struct FilmStillFeature {
 
             case .cancelTapped:
                 guard state.saveStatus != .saving else { return .none }
-                let nextID = state.requestID &+ 1
+                let previousID = state.requestID
                 state = State(url: state.url)
-                state.requestID = nextID
-                return .merge(.cancel(id: CancelID.load), .cancel(id: CancelID.frame))
+                state.requestID = previousID &+ 1
+                return .merge(.cancel(id: CancelID.load), .cancel(id: CancelID.frame(previousID)))
             }
         }
     }
@@ -138,21 +187,30 @@ public struct FilmStillFeature {
         .cancellable(id: CancelID.load, cancelInFlight: true)
     }
 
-    private func render(_ state: inout State, debounce: Bool = false) -> Effect<Action> {
+    private func render(_ state: inout State, delay: Duration? = nil) -> Effect<Action> {
         guard let source = state.source else { return .none }
+        // 연속 입력 시 효과의 시작 순서가 바뀌어도 이전 요청이 마지막 요청을 취소하지 않게 한다.
+        let previousID = state.requestID
         state.requestID &+= 1
         state.isRendering = true
         state.loadFailed = false
         state.saveStatus = .idle
         // 새 장면을 고른 즉시 이전 JPEG의 공유·저장을 차단한다.
         state.jpeg = nil
-        return .run { [id = state.requestID, seconds = state.seconds, format = state.format] send in
-            if debounce { try await clock.sleep(for: .milliseconds(80)) }
+        let strip = state.isStrip ? state.strip : nil
+        let effect = Effect<Action>.run { [id = state.requestID, seconds = state.seconds, format = state.format] send in
+            if let delay { try await clock.sleep(for: delay) }
             try Task.checkCancellation()
-            let data = try? await source.jpeg(seconds, format)
+            let data: Data?
+            if let strip {
+                data = try? await source.stripJPEG(strip, format)
+            } else {
+                data = try? await source.jpeg(seconds, format)
+            }
             await send(.frameRendered(id, data))
         }
-        .cancellable(id: CancelID.frame, cancelInFlight: true)
+        .cancellable(id: CancelID.frame(state.requestID))
+        return .merge(.cancel(id: CancelID.frame(previousID)), effect)
     }
 
     private func save(_ state: inout State) -> Effect<Action> {
@@ -171,6 +229,7 @@ struct FilmStillSource: Equatable, Sendable {
     let url: URL
     let duration: @Sendable () async throws -> Double
     let jpeg: @Sendable (Double, FilmStillFormat) async throws -> Data
+    let stripJPEG: @Sendable (FilmStripSelection, FilmStillFormat) async throws -> Data
     let thumbnails: @Sendable (Int) async throws -> [Data]
 
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.url == rhs.url }
@@ -183,6 +242,7 @@ private enum FilmStillSourceKey: DependencyKey {
             url: url,
             duration: { try await renderer.duration() },
             jpeg: { try await renderer.jpeg(at: $0, format: $1) },
+            stripJPEG: { try await renderer.stripJPEG($0, format: $1) },
             thumbnails: { try await renderer.thumbnails(count: $0) }
         )
     }

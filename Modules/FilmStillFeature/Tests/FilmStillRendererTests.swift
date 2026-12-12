@@ -52,6 +52,84 @@ struct FilmStillRendererTests {
         }
     }
 
+    @Test(arguments: FilmStillFormat.allCases)
+    func stripPlacesThreeMomentsInOrderWithEvenPaperMargins(_ format: FilmStillFormat) async throws {
+        let url = try await movie()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let renderer = FilmStillRenderer(url: url)
+        var strip = FilmStripSelection(frames: [
+            FilmStripFrame(seconds: 0), FilmStripFrame(seconds: 0.5), FilmStripFrame(seconds: 1),
+        ], paper: .light)
+        let image = try decode(await renderer.stripJPEG(strip, format: format))
+        #expect(image.width == 1080 && image.height == format.height)
+        let height = format == .story ? 604 : 414
+        for (index, moment) in [0, 2, 3].enumerated() {
+            let y = 40 + index * (height + 14)
+            let row = try #require(image.cropping(to: CGRect(x: 40, y: y, width: 1000, height: height)))
+            try checkFrame(row, index: moment)
+            for x in [20, 1060] {
+                let edge = try pixel(image, x: x, y: y + height / 4)
+                #expect(min(edge.r, edge.g, edge.b) > 240)
+            }
+            for x in [44, 1035] {
+                let inside = try pixel(image, x: x, y: y + height / 4)
+                #expect(min(inside.r, inside.g, inside.b) < 100)
+            }
+        }
+        let paperRows = [20, 40 + height + 7, 40 + height * 2 + 21, image.height - 20]
+        for y in paperRows {
+            let paper = try pixel(image, x: 540, y: y)
+            #expect(min(paper.r, paper.g, paper.b) > 240)
+        }
+
+        // 세 시각을 그대로 두고 인화지와 상하 구도만 바꾼다.
+        strip.paper = .ink
+        strip.frames[0].position = 0
+        strip.frames[2].position = 1
+        let cropped = try decode(await renderer.stripJPEG(strip, format: format))
+        for y in paperRows {
+            let paper = try pixel(cropped, x: 540, y: y)
+            #expect(abs(Int(paper.r) - 33) < 9 && abs(Int(paper.g) - 31) < 9 && abs(Int(paper.b) - 28) < 9)
+        }
+        let top = try pixel(cropped, x: 540, y: 80)
+        let centerAbove = try pixel(cropped, x: 540, y: cropped.height / 2 - 70)
+        let centerBelow = try pixel(cropped, x: 540, y: cropped.height / 2 + 70)
+        let bottom = try pixel(cropped, x: 540, y: cropped.height - 80)
+        let corner = try pixel(cropped, x: 1010, y: cropped.height - 80)
+        #expect(top.r > 180 && top.g < 60 && top.b < 60)
+        #expect(centerAbove.r > 180 && centerAbove.g < 60 && centerAbove.b > 180)
+        #expect(centerBelow.g > 180 && centerBelow.b < 60)
+        #expect(bottom.r > 180 && bottom.g > 180 && bottom.b < 60)
+        #expect(min(corner.r, corner.g, corner.b) > 200)
+
+        // 같은 시각을 두 번 고를 수 있다. 다른 칸의 구도는 따라오지 않는다.
+        strip.frames[1].seconds = 0
+        let replaced = try decode(await renderer.stripJPEG(strip, format: format))
+        let middle = try pixel(replaced, x: 540, y: replaced.height / 2 - 70)
+        #expect(middle.r < 60 && middle.g < 60 && middle.b > 180)
+    }
+
+    @Test func stripRejectsInvalidOrCancelledSelections() async throws {
+        let url = try await movie()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let renderer = FilmStillRenderer(url: url)
+        let valid = FilmStripSelection(duration: 1)
+        var missing = valid
+        missing.frames.removeLast()
+        var invalidTime = valid
+        invalidTime.frames[1].seconds = .nan
+        var invalidPosition = valid
+        invalidPosition.frames[0].position = .infinity
+        for strip in [missing, invalidTime, invalidPosition] {
+            await #expect(throws: (any Error).self) { try await renderer.stripJPEG(strip, format: .story) }
+        }
+        let previous = Task { try await renderer.stripJPEG(valid, format: .story) }
+        previous.cancel()
+        await #expect(throws: CancellationError.self) { try await previous.value }
+        let image = try decode(await renderer.stripJPEG(valid, format: .feed))
+        #expect(image.width == 1080 && image.height == 1350)
+    }
+
     @Test func thumbnailsAreSmallOrderedAndCancellableIndependentlyOfTheStill() async throws {
         let url = try await movie()
         defer { try? FileManager.default.removeItem(at: url) }
@@ -87,6 +165,9 @@ struct FilmStillRendererTests {
             await #expect(throws: (any Error).self) { try await renderer.duration() }
             await #expect(throws: (any Error).self) { try await renderer.jpeg(at: 0, format: .feed) }
             await #expect(throws: (any Error).self) { try await renderer.thumbnails(count: 3) }
+            await #expect(throws: (any Error).self) {
+                try await renderer.stripJPEG(FilmStripSelection(duration: 1), format: .story)
+            }
         }
     }
 

@@ -177,8 +177,8 @@ let project = Project(
             // 으로 빠지면서 런타임에 unrecognized selector 가 발생. `-ObjC` 로 강제 로드.
             settings: .settings(base: [
                 "CODE_SIGN_STYLE": "Automatic",
-                "MARKETING_VERSION": "1.4.0",
-                "CURRENT_PROJECT_VERSION": "27",
+                "MARKETING_VERSION": "1.4.1",
+                "CURRENT_PROJECT_VERSION": "28",
                 "DEVELOPMENT_TEAM": "P2UJWPTGRX",
                 "OTHER_LDFLAGS": "$(inherited) -ObjC",
             ], configurations: [

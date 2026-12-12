@@ -92,6 +92,55 @@ final class HomeLibraryCoverUITests: XCTestCase {
         XCTAssertTrue(entry.waitForExistence(timeout: 5))
     }
 
+    func testThreeFramesCanBeReplacedAndReframedIndependently() {
+        let app = XCUIApplication()
+        app.launchEnvironment["CHALNA_APP_MODE"] = "devMock"
+        app.launchEnvironment["CHALNA_UI_TEST_ISOLATE_EXPORT_QUOTA"] = "1"
+        app.launchArguments += ["-AppleLanguages", "(ko)", "-filmStorageMode", "appAndPhotos"]
+        app.launch()
+        let home = createFilm(in: app, title: "세 컷 여행", keepAppCopy: true)
+        let entry = app.buttons["filmStill.open"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 8))
+        entry.tap()
+
+        let strip = app.buttons["filmStill.strip"].firstMatch
+        XCTAssertTrue(strip.waitForExistence(timeout: 12))
+        strip.tap()
+        let second = app.buttons["filmStill.cell.1"].firstMatch
+        let save = app.buttons["filmStill.save"].firstMatch
+        XCTAssertTrue(second.waitForExistence(timeout: 10))
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        second.tap()
+        XCTAssertTrue(second.isSelected)
+        let timeline = app.descendants(matching: .any)["filmStill.timeline"].firstMatch
+        let originalTime = timeline.value as? String
+        timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.83, dy: 0.76)).tap()
+        let selectedTime = timeline.value as? String
+        XCTAssertNotEqual(originalTime, selectedTime)
+        let originalPosition = second.value as? String
+        second.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)).press(
+            forDuration: 0.1, thenDragTo: second.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)))
+        XCTAssertNotEqual(second.value as? String, originalPosition)
+        let crop = second.value as? String
+        let black = app.buttons["filmStill.paper.black"].firstMatch
+        XCTAssertTrue(black.isHittable)
+        black.tap()
+        XCTAssertTrue(black.isSelected)
+        app.buttons["filmStill.feed"].firstMatch.tap()
+        app.buttons["filmStill.single"].firstMatch.tap()
+        XCTAssertFalse(second.exists)
+        strip.tap()
+        XCTAssertTrue(second.waitForExistence(timeout: 6))
+        XCTAssertEqual(second.value as? String, crop)
+        XCTAssertEqual(timeline.value as? String, selectedTime)
+        XCTAssertTrue(black.isSelected)
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        save.tap()
+        XCTAssertTrue(app.staticTexts["filmStill.saved"].waitForExistence(timeout: 8))
+        app.buttons["filmStill.close"].firstMatch.tap()
+        XCTAssertTrue(home.waitForExistence(timeout: 5))
+    }
+
     #if targetEnvironment(simulator)
     func testDeletingExportFromPhotosKeepsFilmRecordAndDisablesPlayback() throws {
         try checkPlaybackAfterDeletingFromPhotos(keepAppCopy: false)

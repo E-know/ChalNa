@@ -44,7 +44,7 @@ public struct FilmStillView: View {
                     ScrollView {
                         VStack(spacing: 16) {
                             formats
-                            preview(height: min((size.width - 48) * 1.25, max(178, size.height - 300)))
+                            preview(height: min((size.width - 48) * 1.25, max(220, size.height - (store.isStrip ? 356 : 300))))
                             controls
                         }
                         .padding(.horizontal, 24)
@@ -58,18 +58,23 @@ public struct FilmStillView: View {
             .navigationTitle("한 장 만들기")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if store.duration > 0 {
+                    ToolbarItem(placement: .principal) { modeSelector }
+                }
                 ToolbarItem(placement: .cancellationAction) {
                     Button("닫기", systemImage: "xmark") {
                         store.send(.cancelTapped)
                         dismiss()
                     }
-                        .disabled(isSaving)
-                        .accessibilityIdentifier("filmStill.close")
+                    .disabled(isSaving)
+                    .accessibilityIdentifier("filmStill.close")
                 }
             }
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .interactiveDismissDisabled(isSaving)
+        .onChange(of: store.isStrip) { _, _ in previewImage = nil }
+        .onChange(of: store.format) { _, _ in previewImage = nil }
         .onChange(of: store.jpeg, initial: true) { _, data in
             if let data { previewImage = UIImage(data: data) }
         }
@@ -77,6 +82,32 @@ public struct FilmStillView: View {
     }
 
     private var isSaving: Bool { store.saveStatus == .saving }
+
+    private var modeSelector: some View {
+        HStack(spacing: 2) {
+            ForEach([false, true], id: \.self) { strip in
+                let selected = store.isStrip == strip
+                Button { store.send(.stripModeChanged(strip)) } label: {
+                    Text(strip ? LocalizedStringKey("세 컷") : "한 컷")
+                        .font(ChalNaTypography.headline)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .foregroundStyle(selected ? ChalNaColor.textPrimary : ChalNaColor.textSecondary)
+                        .frame(minWidth: 74, maxWidth: .infinity, minHeight: 38)
+                        .background(selected ? ChalNaColor.surfaceRaised : .clear,
+                                    in: RoundedRectangle(cornerRadius: ChalNaRadius.xs))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier(strip ? "filmStill.strip" : "filmStill.single")
+            }
+        }
+        .padding(3)
+        .frame(maxWidth: 210)
+        .background(ChalNaColor.surface, in: RoundedRectangle(cornerRadius: ChalNaRadius.sm))
+        .disabled(isSaving)
+    }
 
     private var formats: some View {
         HStack(spacing: 2) {
@@ -113,6 +144,15 @@ public struct FilmStillView: View {
                     Button("다시 시도") { store.send(.retryTapped) }
                         .buttonStyle(.chalNa(.secondary, size: .md))
                 }
+            } else if store.isStrip {
+                ZStack {
+                    if let image = previewImage {
+                        Image(uiImage: image).resizable().scaledToFit().accessibilityHidden(true)
+                    }
+                    FilmStripOverlay(store: store)
+                        .disabled(isSaving)
+                }
+                .aspectRatio(CGFloat(store.format.width) / CGFloat(store.format.height), contentMode: .fit)
             } else if let image = previewImage {
                 Image(uiImage: image)
                     .resizable()
@@ -121,11 +161,12 @@ public struct FilmStillView: View {
                     .accessibilityLabel("선택한 장면")
                     .accessibilityIdentifier("filmStill.preview")
             }
-            if store.isRendering {
+            if store.isRendering && (previewImage == nil || !store.isStrip) {
                 ProgressView()
                     .padding(12)
                     .background(ChalNaColor.bg, in: Circle())
                     .accessibilityLabel("사진 만드는 중")
+                    .allowsHitTesting(false)
             }
         }
         .frame(maxWidth: .infinity)
@@ -134,11 +175,28 @@ public struct FilmStillView: View {
 
     private var controls: some View {
         VStack(spacing: 12) {
-            StillScrubber(seconds: store.seconds, duration: store.duration, thumbnails: store.thumbnails) {
+            if store.isStrip {
+                Text("위아래로 밀어 구도를 바꿔 보세요")
+                    .font(ChalNaTypography.label)
+                    .foregroundStyle(ChalNaColor.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .accessibilityHidden(true)
+            }
+            StillScrubber(seconds: store.activeSeconds, duration: store.duration, thumbnails: store.thumbnails,
+                          stripIndex: store.isStrip ? store.selectedIndex : nil) {
                 store.send(.seek($0))
             }
             .disabled(isSaving)
-            status
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    status
+                    if store.isStrip { Spacer(minLength: 0); papers }
+                }
+                VStack(spacing: 6) {
+                    status
+                    if store.isStrip { papers }
+                }
+            }
                 .font(ChalNaTypography.label)
                 .foregroundStyle(ChalNaColor.textSecondary)
                 .multilineTextAlignment(.center)
@@ -148,6 +206,33 @@ public struct FilmStillView: View {
                 VStack(spacing: 8) { actionButtons }
             }
         }
+    }
+
+    private var papers: some View {
+        HStack(spacing: 4) {
+            ForEach(FilmStripPaper.allCases, id: \.self) { paper in
+                let selected = store.strip?.paper == paper
+                Button { store.send(.paperChanged(paper)) } label: {
+                    HStack(spacing: 8) {
+                        RoundedRectangle(cornerRadius: ChalNaRadius.xxs)
+                            .fill(paper.color)
+                            .overlay(RoundedRectangle(cornerRadius: ChalNaRadius.xxs).stroke(ChalNaColor.border))
+                            .frame(width: 18, height: 18)
+                        Text(paper == .light ? LocalizedStringKey("흰색") : "검정")
+                            .foregroundStyle(selected ? ChalNaColor.accent : ChalNaColor.textPrimary)
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(minWidth: 78, minHeight: 44)
+                    .background(selected ? ChalNaColor.selection : .clear,
+                                in: RoundedRectangle(cornerRadius: ChalNaRadius.sm))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier("filmStill.paper.\(paper.rawValue)")
+            }
+        }
+        .disabled(isSaving)
     }
 
     @ViewBuilder private var actionButtons: some View {

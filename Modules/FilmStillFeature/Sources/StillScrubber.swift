@@ -6,12 +6,22 @@ struct StillScrubber: View {
     let seconds: Double
     let duration: Double
     let thumbnails: [Data]
+    var stripIndex: Int? = nil
     let seek: (Double) -> Void
+
+    static func title(for index: Int?) -> LocalizedStringKey {
+        switch index {
+        case 0: "첫 번째 사진"
+        case 1: "두 번째 사진"
+        case 2: "세 번째 사진"
+        default: "장면 고르기"
+        }
+    }
 
     var body: some View {
         VStack(spacing: 10) {
             HStack {
-                Text("장면 고르기").font(ChalNaTypography.headline)
+                Text(Self.title(for: stripIndex)).font(ChalNaTypography.headline)
                 Spacer(minLength: 8)
                 Text(verbatim: "\(Self.timestamp(seconds)) / \(Self.timestamp(duration))")
                     .font(ChalNaTypography.label)
@@ -49,7 +59,7 @@ struct StillScrubber: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityIdentifier("filmStill.timeline")
-        .accessibilityLabel("장면 고르기")
+        .accessibilityLabel(Text(Self.title(for: stripIndex)))
         .accessibilityValue(Text(verbatim: "\(Self.timestamp(seconds)) / \(Self.timestamp(duration))"))
         .accessibilityAdjustableAction { direction in
             let frame = 1.0 / 30
