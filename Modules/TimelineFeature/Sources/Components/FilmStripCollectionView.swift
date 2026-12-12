@@ -138,7 +138,9 @@ final class FilmStripVC: UIViewController,
         let isCurrent = clipID == currentClipID
         let flatIndex = clips.firstIndex(where: { $0.id == clipID }) ?? 0
         let mode = layout
-        let name = clip.locationNote ?? LabelText.timeString(clip.capturedAt)
+        let name = clip.locationNote ?? (clip.hasCaptureDate
+            ? LabelText.timeString(clip.capturedAt)
+            : String(localized: "시간 정보 없음", bundle: AppLocalization.bundle, locale: AppLocalization.locale))
         cell.contentConfiguration = UIHostingConfiguration {
             if mode == .strip {
                 VStack(alignment: .leading, spacing: 3) {
@@ -222,7 +224,7 @@ final class FilmStripVC: UIViewController,
 
     private func highlightedDayKey() -> String? {
         guard isPlaying, let id = currentClipID,
-              let clip = clips.first(where: { $0.id == id }) else { return nil }
+              let clip = clips.first(where: { $0.id == id }), clip.hasCaptureDate else { return nil }
         let df = DateFormatter()
         df.dateFormat = "MM.dd"
         return df.string(from: clip.capturedAt)
@@ -301,6 +303,10 @@ final class FilmStripVC: UIViewController,
     }
 
     static func items(for clips: [Clip]) -> [FilmStripItem] {
+        // 촬영일을 모르는 장면이 있으면 전체가 특정 날짜에 속하는 것처럼 묶지 않는다.
+        if clips.contains(where: { !$0.hasCaptureDate }) {
+            return clips.map { .clip($0.id) }
+        }
         if let first = clips.first,
            clips.allSatisfy({ Calendar.current.isDate($0.capturedAt, inSameDayAs: first.capturedAt) }) {
             return clips.map { .clip($0.id) }
@@ -524,7 +530,11 @@ final class FilmStripVC: UIViewController,
     }
 
     private func accessibilityLabel(for clip: Clip, index: Int, isCurrent: Bool) -> String {
-        let kind = clip.kind == .live ? String(localized: "라이브 포토", bundle: AppLocalization.bundle, locale: AppLocalization.locale) : String(localized: "비디오", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+        let kind: String = switch clip.kind {
+        case .live: String(localized: "라이브 포토", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+        case .video: String(localized: "비디오", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+        case .photo: String(localized: "사진", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+        }
         let selected = isCurrent ? String(localized: ", 선택됨", bundle: AppLocalization.bundle, locale: AppLocalization.locale) : ""
         return String(localized: "\(index + 1)번째 클립, \(kind), \(clip.durationSecondsLabel)\(selected)", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
     }

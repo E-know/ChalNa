@@ -7,8 +7,7 @@ import DesignSystem
 import PhotosService
 import Models
 
-/// 선택된 미디어(Live Photo paired video / 일반 영상)를 하단 바텀시트에서
-/// 확대해 보여주고 탭으로 play/pause 하는 미리보기 시트.
+/// 정지 사진은 고정된 화면으로, Live Photo와 동영상은 반복 재생으로 보여준다.
 struct MediaPreviewSheet: View {
     let asset: PhotoLibraryAsset
     let store: StoreOf<MediaPickerFeature>
@@ -51,10 +50,12 @@ struct MediaPreviewSheet: View {
             switch media.kind {
             case .livePhoto: ChalNaTag("LIVE", variant: .live)
             case .video:     ChalNaTag("VIDEO", variant: .video, icon: .video)
-            case .image, .unknown: EmptyView()
+            case .image:
+                ChalNaTag(String(localized: "사진", bundle: AppLocalization.bundle, locale: AppLocalization.locale))
+            case .unknown: EmptyView()
             }
 
-            if let duration = media.duration, duration > 0 {
+            if let duration = media.duration, duration.isFinite, duration > 0 {
                 // 문자열에 한글 '초'(ja 는 '秒')가 들어가므로 mono 를 쓸 수 없다 —
                 // SF Mono 에 해당 글리프가 없어 폴백되며 자간·베이스라인이 어긋난다.
                 // 이것이 감사 #11 이 지적한 바로 그 증상이고, mono 토큰의 문서 계약도
@@ -68,33 +69,34 @@ struct MediaPreviewSheet: View {
         }
     }
 
-    // MARK: - Video stage
+    // MARK: - Preview
 
     private var stage: some View {
         ZStack {
             ChalNaColor.canvas
 
-            if media.videoURL != nil {
-                PreviewPlayerLayerView(player: controller.player)
-                if !controller.isPlaying {
-                    pausedOverlay
-                }
-            } else if media.videoFailed {
+            if media.didFailTimelinePreparation {
                 failureContent
-            } else {
+            } else if media.isLoading {
                 loadingContent
+            } else if media.kind == .image {
+                thumbnailImage
+                    .accessibilityLabel("사진")
+            } else {
+                Button { controller.toggle() } label: {
+                    ZStack {
+                        PreviewPlayerLayerView(player: controller.player)
+                        if !controller.isPlaying { pausedOverlay }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(controller.isPlaying ? LocalizedStringKey("재생 중. 탭하면 멈춰요") : LocalizedStringKey("일시정지. 탭하면 재생돼요"))
             }
         }
         .aspectRatio(stageAspectRatio, contentMode: .fit)
         .frame(maxWidth: .infinity, maxHeight: 380)
         .clipShape(RoundedRectangle(cornerRadius: ChalNaRadius.md, style: .continuous))
-        .contentShape(Rectangle())
-        .onTapGesture {
-            guard media.videoURL != nil else { return }
-            controller.toggle()
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(controller.isPlaying ? LocalizedStringKey("재생 중. 탭하면 멈춰요") : LocalizedStringKey("일시정지. 탭하면 재생돼요"))
     }
 
     private var pausedOverlay: some View {
@@ -107,7 +109,7 @@ struct MediaPreviewSheet: View {
     private var failureContent: some View {
         VStack(spacing: 10) {
             thumbnailImage
-            Text("영상을 불러오지 못했어요")
+            Text("장면을 불러오지 못했어요")
                 .font(ChalNaTypography.label)
                 .foregroundColor(ChalNaColor.textPrimary)
         }
@@ -130,10 +132,13 @@ struct MediaPreviewSheet: View {
         }
     }
 
+    @ViewBuilder
     private var hint: some View {
-        Text(media.videoURL != nil ? LocalizedStringKey("영상을 탭하면 재생/일시정지돼요.") : LocalizedStringKey("원본 영상이 없는 미디어예요."))
-            .font(ChalNaTypography.caption)
-            .foregroundColor(ChalNaColor.textSecondary)
+        if media.isReadyForTimeline {
+            Text(media.kind == .image ? LocalizedStringKey("사진 한 장은 소리 없이 3초 동안 보여요.") : LocalizedStringKey("영상을 탭하면 재생/일시정지돼요."))
+                .font(ChalNaTypography.caption)
+                .foregroundColor(ChalNaColor.textSecondary)
+        }
     }
 
     // MARK: - Derived
@@ -146,9 +151,11 @@ struct MediaPreviewSheet: View {
     }
 
     private func startIfPossible() {
-        if let url = media.videoURL {
-            controller.start(url: url)
+        guard media.kind.hasMotion, media.isReadyForTimeline, let url = media.videoURL else {
+            controller.stop()
+            return
         }
+        controller.start(url: url)
     }
 }
 

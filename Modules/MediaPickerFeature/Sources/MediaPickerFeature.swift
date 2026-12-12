@@ -4,7 +4,7 @@ import Models
 import PhotosService
 import AnalyticsService
 
-/// 사진 보관함에서 Live Photo / 영상을 선택해 Timeline 으로 넘기는 화면의 Reducer.
+/// 시스템 선택기에서 고른 사진, Live Photo, 동영상을 장면으로 준비한다.
 @Reducer
 public struct MediaPickerFeature {
     public init() {}
@@ -21,7 +21,6 @@ public struct MediaPickerFeature {
         public var assetThumbnails: [String: Data] = [:]
         public var media: [String: MediaLoadState] = [:]
         public var selectedAssetIDs: [String] = []
-        public var isPhotoPermissionAlertPresented: Bool = false
         public var isSystemPhotoPickerPresented: Bool = false
         public var isPreparingPickedMedia: Bool { preparingPickedMediaProgress != nil }
         public var preparingPickedMediaProgress: PreparingPickedMediaProgress?
@@ -54,16 +53,8 @@ public struct MediaPickerFeature {
         case task
         case titleChanged(String)
 
-        // Header / navigation
-
-        // Permission / library launcher
+        // Library launcher
         case photoLauncherTapped
-        case authorizationStatusUpdated(PhotoLibraryAccess)
-        case permissionRequestCompleted(PhotoLibraryAccess)
-        case permissionAlertConfirmTapped
-        case permissionAlertDismissed
-        case permissionAlertPresentedChanged(Bool)
-        case openSystemPhotoPicker
         case systemPhotoPickerPresentedChanged(Bool)
 
         // Library data
@@ -154,46 +145,9 @@ public struct MediaPickerFeature {
                 return .none
 
             case .photoLauncherTapped:
-                let current = photoLibraryClient.authorizationStatus()
-                state.photoAuthorizationStatus = current
-                switch current {
-                case .authorized, .limited:
-                    return .send(.openSystemPhotoPicker)
-                case .notDetermined:
-                    return .run { send in
-                        let status = await photoLibraryClient.requestAuthorization()
-                        await send(.permissionRequestCompleted(status))
-                    }
-                default:
-                    state.isPhotoPermissionAlertPresented = true
-                    return .none
-                }
-
-            case let .authorizationStatusUpdated(status):
-                state.photoAuthorizationStatus = status
-                return .none
-
-            case let .permissionRequestCompleted(status):
-                state.photoAuthorizationStatus = status
-                if status == .authorized || status == .limited {
-                    return .send(.openSystemPhotoPicker)
-                }
-                state.isPhotoPermissionAlertPresented = true
-                return .none
-
-            case .permissionAlertConfirmTapped:
-                state.isPhotoPermissionAlertPresented = false
-                return .none
-
-            case .permissionAlertDismissed:
-                state.isPhotoPermissionAlertPresented = false
-                return .none
-
-            case let .permissionAlertPresentedChanged(value):
-                state.isPhotoPermissionAlertPresented = value
-                return .none
-
-            case .openSystemPhotoPicker:
+                // PHPicker는 사용자가 고른 항목만 전달하므로 별도의 보관함 읽기 권한이 필요 없다.
+                guard !state.isPreparingPickedMedia, !state.isSystemPhotoPickerPresented else { return .none }
+                state.photoAuthorizationStatus = photoLibraryClient.authorizationStatus()
                 state.isSystemPhotoPickerPresented = true
                 return .none
 
@@ -266,7 +220,7 @@ public struct MediaPickerFeature {
             case .cancelPreparingPickedMedia:
                 guard let progress = state.preparingPickedMediaProgress,
                       progress.done < progress.total else { return .none }
-                storePickedMedia(progress.orderedMedia.filter { $0.thumbnailData != nil && $0.videoURL != nil }, in: &state)
+                storePickedMedia(progress.orderedMedia, in: &state, onlyReady: true)
                 state.preparingPickedMediaProgress = nil
                 return .cancel(id: CancelID.importing(progress.id))
 
@@ -328,7 +282,7 @@ public struct MediaPickerFeature {
                 }
 
             case let .mediaLoaded(id, payload):
-                guard var ms = state.media[id] else { return .none }
+                guard var ms = state.media[id], ms.isLoading else { return .none }
                 ms.thumbnail = payload.thumbnail ?? state.assetThumbnails[id]
                 if let t = payload.thumbnail {
                     state.assetThumbnails[id] = t
@@ -384,11 +338,13 @@ public struct MediaPickerFeature {
         }
     }
 
-    private func storePickedMedia(_ media: [PickedMedia], in state: inout State) {
+    private func storePickedMedia(_ media: [PickedMedia], in state: inout State, onlyReady: Bool = false) {
         for item in media {
-            // 재선택한 원본을 읽지 못해도 이미 준비된 동일 클립은 그대로 사용할 수 있다.
-            if state.media[item.id]?.isReadyForTimeline == true,
-               item.thumbnailData == nil || item.videoURL == nil { continue }
+            let loaded = MediaLoadState(item)
+            // 취소 시에는 준비된 항목만 남기고, 재선택 실패 시 이미 준비된 원본은 유지한다.
+            if !loaded.isReadyForTimeline && (onlyReady || state.media[item.id]?.isReadyForTimeline == true) {
+                continue
+            }
             let asset = PhotoLibraryAsset(
                 id: item.id, kind: item.kind, capturedAt: item.capturedAt,
                 pixelSize: item.displaySize ?? .zero
@@ -402,14 +358,6 @@ public struct MediaPickerFeature {
                 state.selectedAssetIDs.append(item.id)
             }
             state.assetThumbnails[item.id] = item.thumbnailData
-
-            var loaded = MediaLoadState(kind: item.kind, thumbnail: item.thumbnailData)
-            loaded.thumbnailFailed = (item.thumbnailData == nil)
-            loaded.videoURL = item.videoURL
-            loaded.videoFailed = (item.videoURL == nil)
-            loaded.duration = item.duration
-            loaded.capturedAt = item.capturedAt
-            loaded.displaySize = item.displaySize
             state.media[item.id] = loaded
         }
     }
@@ -417,31 +365,8 @@ public struct MediaPickerFeature {
     // MARK: - Confirm helpers
 
     private func confirmPhotoLibrary(state: inout State) -> Effect<Action> {
-        let ids = state.selectedAssetIDs
-        guard state.canProceed else { return .none }
-
-        let presetPool: [ThumbnailPreset] = [
-            .jejuSea, .jejuOrange, .hallasan, .seoulSun,
-            .field, .forest, .sunset, .cafe,
-        ]
-        let fallback = Date()
-        let mediaSnapshot = state.media
-
-        let clips: [Clip] = ids.enumerated().map { idx, id in
-            let s = mediaSnapshot[id] ?? MediaLoadState()
-            let kind: ClipKind = (s.kind == .video) ? .video : .live
-            return Clip(
-                kind: kind,
-                capturedAt: s.capturedAt ?? fallback.addingTimeInterval(TimeInterval(idx) * 60),
-                duration: s.duration,
-                preset: presetPool[idx % presetPool.count],
-                thumbnailData: s.thumbnail,
-                videoURL: s.videoURL,
-                locationNote: nil,
-                displaySize: s.displaySize
-            )
-        }
-        let ordered = clips.sorted { $0.capturedAt < $1.capturedAt }
+        let ordered = state.timelineClips()
+        guard !ordered.isEmpty else { return .none }
         let trimmed = state.titleInput.trimmingCharacters(in: .whitespacesAndNewlines)
         analyticsTracker.log(.clipsConfirmed(count: ordered.count))
         return .send(.delegate(.selectionConfirmed(clips: ordered, title: trimmed)))
@@ -490,10 +415,22 @@ public struct PreparingPickedMediaProgress: Equatable, Sendable {
     }
 }
 
+private extension PhotoLibraryAssetKind {
+    var clipKind: ClipKind? {
+        switch self {
+        case .image: .photo
+        case .livePhoto: .live
+        case .video: .video
+        case .unknown: nil
+        }
+    }
+}
+
 public struct MediaLoadState: Equatable {
     public var kind: PhotoLibraryAssetKind = .unknown
     public var thumbnail: Data? = nil
     public var videoURL: URL? = nil
+    public var lease: ClipSourceLease?
     public var duration: TimeInterval? = nil
     public var capturedAt: Date? = nil
     public var displaySize: CGSize? = nil
@@ -511,16 +448,27 @@ public struct MediaLoadState: Equatable {
         self.isLoading = isLoading
     }
 
+    init(_ item: PickedMedia) {
+        self.init(kind: item.kind, thumbnail: item.thumbnailData)
+        thumbnailFailed = item.thumbnailData == nil
+        videoURL = item.videoURL
+        videoFailed = item.videoURL == nil
+        lease = item.lease
+        duration = item.duration
+        capturedAt = item.capturedAt
+        displaySize = item.displaySize
+    }
+
     public var isFullyLoaded: Bool {
         !isLoading && (thumbnail != nil || thumbnailFailed) && (videoURL != nil || videoFailed)
     }
 
     public var isReadyForTimeline: Bool {
-        !isLoading && thumbnail != nil && (!kind.hasMotion || videoURL != nil)
+        !isLoading && kind.clipKind != nil && thumbnail != nil && videoURL != nil
     }
 
     public var didFailTimelinePreparation: Bool {
-        !isLoading && (thumbnail == nil || (kind.hasMotion && videoURL == nil))
+        !isLoading && !isReadyForTimeline
     }
 }
 
@@ -537,8 +485,38 @@ extension MediaPickerFeature.State {
         return selectedAssetIDs.compactMap { byID[$0] }
     }
 
+    var photoCount: Int { selectedAssetIDs.filter { media[$0]?.kind == .image }.count }
+    var hasUndatedMedia: Bool { selectedAssetIDs.contains { media[$0]?.capturedAt == nil } }
     var liveCount: Int { selectedAssetIDs.filter { media[$0]?.kind == .livePhoto }.count }
     var videoCount: Int { selectedAssetIDs.filter { media[$0]?.kind == .video }.count }
+
+    func timelineClips() -> [Clip] {
+        guard canProceed else { return [] }
+        let presetPool: [ThumbnailPreset] = [
+            .jejuSea, .jejuOrange, .hallasan, .seoulSun,
+            .field, .forest, .sunset, .cafe,
+        ]
+        var clips = [Clip]()
+        for (index, id) in selectedAssetIDs.enumerated() {
+            guard let item = media[id], let kind = item.kind.clipKind else { return [] }
+            clips.append(Clip(
+                kind: kind,
+                capturedAt: item.capturedAt ?? .distantPast,
+                duration: item.duration,
+                preset: presetPool[index % presetPool.count],
+                thumbnailData: item.thumbnail,
+                videoURL: item.videoURL,
+                displaySize: item.displaySize,
+                hasCaptureDate: item.capturedAt != nil,
+                lease: item.lease
+            ))
+        }
+        // Swift의 안정 정렬로 시각이 같거나 없는 장면끼리는 선택 순서를 보존한다.
+        return clips.sorted {
+            if $0.hasCaptureDate != $1.hasCaptureDate { return $0.hasCaptureDate }
+            return $0.hasCaptureDate && $0.capturedAt < $1.capturedAt
+        }
+    }
 
     var hasUnavailableMedia: Bool {
         selectedAssetIDs.contains { media[$0]?.didFailTimelinePreparation == true }
@@ -547,7 +525,8 @@ extension MediaPickerFeature.State {
     var canProceed: Bool {
         switch source {
         case .photoLibrary:
-            return !selectedAssetIDs.isEmpty && selectedAssetIDs.allSatisfy { media[$0]?.isReadyForTimeline == true }
+            return !isPreparingPickedMedia && !selectedAssetIDs.isEmpty
+                && selectedAssetIDs.allSatisfy { media[$0]?.isReadyForTimeline == true }
         case .devFixtures:
             return !selectedDevAssetIDs.isEmpty
         }

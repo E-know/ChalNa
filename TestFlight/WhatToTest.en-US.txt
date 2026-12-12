@@ -1,5 +1,5 @@
-Choose how much of the original sound to keep
+Make a six-second film from two photos
 
-After editing your clips, open Original audio on the export screen. Keep full volume, reduce it to 50% or 25%, or choose Mute. Try leaving a little surf in the background when you add music in Instagram.
+Start a film and pick two photos. Each photo starts at three seconds. Reorder or trim the scenes, add captions and color, then export in 9:16 for Stories or 4:5 for a feed post.
 
-Use a short clip with sound. Play the finished film and check audio and caption timing. Mute should create a video with no audio track. If export fails, Back to export settings keeps your aspect ratio, color and sound choices so you can try again.
+Mix photos with videos and Live Photos. Check that scenes play in capture order and still photos stay silent. Undated scenes go last in selection order, with no date stamp. Check the photo count in the saved film’s menu.

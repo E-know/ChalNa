@@ -107,7 +107,7 @@ public struct HomeView: View {
         ScrollView {
             VStack(spacing: 16) {
                 ChalNaEmptyState(icon: .film, title: "아직 완성한 필름이 없어요",
-                                 message: "Live Photo와 동영상으로 필름을 만들거나\n사진을 한 장에서 세 장까지 인화해 보세요.")
+                                 message: "사진과 동영상으로 필름을 만들거나\n사진을 한 장에서 세 장까지 인화해 보세요.")
                 if !languageStore.isKoreanUI {
                     Text("'찰나'는 아주 짧은 순간이라는 뜻이에요.")
                         .font(ChalNaTypography.label)

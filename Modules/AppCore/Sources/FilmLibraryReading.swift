@@ -12,10 +12,12 @@ public struct ArchivedFilm: Identifiable, Equatable, Sendable {
     public let clipCount: Int
     public let liveCount: Int
     public let totalDurationSeconds: Double
+    public let photoCount: Int
+    public var videoCount: Int { max(0, clipCount - liveCount - photoCount) }
 
     public init(id: UUID, title: String, createdAt: Date, photoAssetIdentifier: String? = nil, appMovieURL: URL? = nil,
                 thumbnailData: Data?,
-                clipCount: Int, liveCount: Int, totalDurationSeconds: Double) {
+                clipCount: Int, liveCount: Int, totalDurationSeconds: Double, photoCount: Int = 0) {
         self.id = id
         self.title = title
         self.createdAt = createdAt
@@ -25,6 +27,7 @@ public struct ArchivedFilm: Identifiable, Equatable, Sendable {
         self.clipCount = clipCount
         self.liveCount = liveCount
         self.totalDurationSeconds = totalDurationSeconds
+        self.photoCount = max(0, photoCount)
     }
 
     public var metaLabel: String {

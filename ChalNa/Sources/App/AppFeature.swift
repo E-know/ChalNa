@@ -76,6 +76,14 @@ public struct AppFeature {
                 }
                 return .none
 
+            case let .path(.popFrom(id)):
+                // 타임라인을 떠나도 선택 목록은 원본의 수명을 별도로 관리한다.
+                switch state.path[id: id] {
+                case .timeline?, .mediaPicker?: editSession.clear()
+                default: break
+                }
+                return .none
+
             // MARK: MediaPicker delegate
 
             case let .path(.element(id: _, action: .mediaPicker(.delegate(delegateAction)))):
@@ -108,6 +116,7 @@ public struct AppFeature {
                 } else { nil }
                 switch delegateAction {
                 case .homeRequested:
+                    editSession.clear()
                     state.path.removeAll()
                 case .newFilmRequested:
                     guard canStartFilm(state: &state) else { return .none }
@@ -164,7 +173,16 @@ public struct AppFeature {
     private var mediaPickerSource: MediaPickerSource {
         switch AppMode.current {
         case .real:    .photoLibrary
-        case .devMock: .devFixtures(BundledDevMediaSource())
+        case .devMock:
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["CHALNA_UI_TEST_SYSTEM_PICKER"] == "1" {
+                MediaPickerSource.photoLibrary
+            } else {
+                MediaPickerSource.devFixtures(BundledDevMediaSource())
+            }
+            #else
+            .devFixtures(BundledDevMediaSource())
+            #endif
         }
     }
 }

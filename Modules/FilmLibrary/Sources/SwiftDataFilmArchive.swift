@@ -81,7 +81,8 @@ public struct SwiftDataFilmArchive: FilmArchiving, FilmRemoving {
             context.insert(Film(
                 id: entry.id, title: entry.title, createdAt: entry.createdAt, movieFilename: movieFilename,
                 photoAssetIdentifier: photoAssetIdentifier, thumbnailData: cover,
-                clipCount: entry.clipCount, liveCount: entry.liveCount, totalDurationSeconds: entry.duration
+                clipCount: entry.clipCount, liveCount: entry.liveCount, totalDurationSeconds: entry.duration,
+                photoCount: entry.photoCount
             ))
         }
         do { try context.save() }

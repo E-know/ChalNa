@@ -310,6 +310,38 @@ struct CompositorLabelTests {
         }
     }
 
+    @Test(.serialized, arguments: FilmOutputAspect.allCases)
+    func photoWithoutDateOmitsOnlyItsAutomaticStamp(aspect: FilmOutputAspect) async throws {
+        let source = try await makeSolidGrayVideo(width: 320, height: 180, seconds: 0.5, fps: 30)
+        defer { try? FileManager.default.removeItem(at: source) }
+        let photo = Clip(kind: .photo, capturedAt: .distantPast, duration: 0.5, preset: .jejuSea,
+                         videoURL: source, hasCaptureDate: false)
+        let video = Clip(kind: .video, capturedAt: .now, duration: 0.5, preset: .jejuSea, videoURL: source)
+        let labels = [photo.id: ClipLabel(text: "BOX")]
+        let track = try #require(LyricsTrack(id: 1, title: "Test", artist: "Test", album: "",
+                                              duration: 2, syncedLyrics: "[00:00.00] FILM"))
+        let lyrics = try #require(FilmLyrics(track: track, startSeconds: 0))
+        let grade = FilmGrade(style: .tide, intensity: 70)
+        let hidden = FilmVideoOutput(resolution: .hd, aspect: aspect, grade: grade, stamp: .hidden)
+        let dated = FilmVideoOutput(resolution: .hd, aspect: aspect, grade: grade)
+        let preview = await CompositionClient.liveValue.firstFrame(clip: photo, rotations: [:], transforms: [:],
+            clipLabels: labels, lyrics: lyrics, aspect: aspect, grade: grade, stamp: .dateAndTime)
+        let data = try #require(preview)
+        let jpeg = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+        try verifyStamp(try #require(CGImageSourceCreateImageAtIndex(jpeg, 0, nil)),
+                        clip: photo, hasCaption: true, output: hidden)
+        let output = try await export(clips: [photo, video], clipLabels: labels, lyrics: lyrics, aspect: aspect,
+                                      resolution: .hd, grade: grade, stamp: .dateAndTime)
+        defer { try? FileManager.default.removeItem(at: output) }
+        let reader = AVAssetImageGenerator(asset: AVURLAsset(url: output))
+        reader.requestedTimeToleranceAfter = .zero
+        reader.requestedTimeToleranceBefore = .zero
+        let first = try await reader.image(at: .zero).image
+        let second = try await reader.image(at: CMTime(seconds: 0.8, preferredTimescale: 600)).image
+        try verifyStamp(first, clip: photo, hasCaption: true, output: hidden)
+        try verifyStamp(second, clip: video, hasCaption: false, output: dated)
+    }
+
     private func verifyStamp(_ image: CGImage, clip: Clip, hasCaption: Bool, output: FilmVideoOutput) throws {
         let canvas = output.resolution.renderSize
         let size = output.resolution.outputSize(for: output.aspect)

@@ -7,6 +7,12 @@ import Models
 
 @MainActor
 struct TimelineReorderTests {
+    @Test func unknownDateDoesNotShowAnInventedDaySeparator() {
+        let photo = Clip(kind: .photo, capturedAt: .distantFuture, duration: 3, preset: .cafe, hasCaptureDate: false)
+        let movie = Clip(kind: .video, capturedAt: .distantPast, duration: 3, preset: .field)
+        #expect(FilmStripVC.items(for: [movie, photo]) == [.clip(movie.id), .clip(photo.id)])
+    }
+
 
     /// 4번째 클립(idx=3)을 6번째 위치로 이동.
     @Test func testMove_Forward() async {

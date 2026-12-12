@@ -4,12 +4,28 @@ import Foundation
 public enum ClipKind: String, Hashable, Sendable {
     case live
     case video
+    case photo
+}
+
+/// 불러온 장면과 그 복제본이 모두 사라질 때까지 로컬 작업 파일을 보관한다.
+/// 원본의 위치를 해석하지 않고 생성자가 소유한 파일의 정리 동작만 실행한다.
+public final class ClipSourceLease: Hashable, Sendable {
+    private let cleanup: @Sendable () -> Void
+
+    public init(cleanup: @escaping @Sendable () -> Void) { self.cleanup = cleanup }
+    deinit { cleanup() }
+
+    public static func == (lhs: ClipSourceLease, rhs: ClipSourceLease) -> Bool { lhs === rhs }
+    public func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
 }
 
 public struct Clip: Identifiable, Hashable, Sendable {
     public let id: UUID
     public let kind: ClipKind
     public let capturedAt: Date
+    /// 촬영 정보가 없으면 정렬용 시각을 사진이나 영상에 인쇄하지 않는다.
+    public let hasCaptureDate: Bool
+    public let lease: ClipSourceLease?
     public let sourceDuration: TimeInterval
     public private(set) var trimRange: ClosedRange<TimeInterval>
     public var duration: TimeInterval { trimRange.upperBound - trimRange.lowerBound }
@@ -33,11 +49,15 @@ public struct Clip: Identifiable, Hashable, Sendable {
         thumbnailData: Data? = nil,
         videoURL: URL? = nil,
         locationNote: String? = nil,
-        displaySize: CGSize? = nil
+        displaySize: CGSize? = nil,
+        hasCaptureDate: Bool = true,
+        lease: ClipSourceLease? = nil
     ) {
         self.id = id
         self.kind = kind
         self.capturedAt = capturedAt
+        self.hasCaptureDate = hasCaptureDate
+        self.lease = lease
         // 길이 미상 클립의 기존 타임라인 재생값은 실제 편집 가능한 원본 길이와 구분한다.
         let seconds = duration ?? 0
         self.sourceDuration = seconds.isFinite ? max(0, seconds) : 0

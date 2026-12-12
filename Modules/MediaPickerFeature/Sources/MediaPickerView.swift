@@ -6,7 +6,6 @@ import PhotosUI
 import Models
 
 public struct MediaPickerView: View {
-    @Environment(\.openURL) private var openURL
     @Environment(\.locale) private var locale
     @Environment(\.scenePhase) private var scenePhase
     @Bindable var store: StoreOf<MediaPickerFeature>
@@ -42,9 +41,9 @@ public struct MediaPickerView: View {
                                         titleField
                                         if photoLibrary {
                                             Divider()
-                                            Text("Live Photo \(store.state.liveCount)개 · 동영상 \(store.state.videoCount)개")
+                                            Text("사진 \(store.state.photoCount)장 · Live Photo \(store.state.liveCount)개 · 동영상 \(store.state.videoCount)개")
                                                 .font(ChalNaTypography.body)
-                                            orderNote
+                                            if store.state.canProceed { orderNote }
                                             addButton
                                         }
                                     }
@@ -81,16 +80,6 @@ public struct MediaPickerView: View {
         .navigationBarBackButtonHidden(store.isPreparingPickedMedia)
         .disabled(store.isPreparingPickedMedia)
         .accessibilityHidden(store.isPreparingPickedMedia)
-        .alert("Live Photo 권한이 필요해요",
-               isPresented: $store.isPhotoPermissionAlertPresented.sending(\.permissionAlertPresentedChanged)) {
-            Button("앱 설정 열기") {
-                store.send(.permissionAlertConfirmTapped)
-                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-            }
-            Button("취소", role: .cancel) { store.send(.permissionAlertDismissed) }
-        } message: {
-            Text("Live Photo를 영상으로 사용하려면 사진 보관함 접근 권한이 필요해요.")
-        }
         .fullScreenCover(isPresented: $store.isSystemPhotoPickerPresented.sending(\.systemPhotoPickerPresentedChanged)) {
             SystemPhotoPicker { results in store.send(.systemPickerFinished(results)) }
                 .ignoresSafeArea()
@@ -122,7 +111,7 @@ public struct MediaPickerView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("장면을 준비하는 중").font(ChalNaTypography.screenTitle)
                                 .accessibilityAddTraits(.isHeader)
-                            Text("Live Photo와 동영상 원본을 불러오고 있어요.")
+                            Text("사진과 동영상을 불러오고 있어요.")
                                 .font(ChalNaTypography.body)
                                 .foregroundStyle(ChalNaColor.textSecondary)
                         }
@@ -171,21 +160,17 @@ public struct MediaPickerView: View {
 
     private var isEmptyLibrary: Bool { photoLibrary && store.selectedAssetIDs.isEmpty }
 
-    private var denied: Bool {
-        store.photoAuthorizationStatus == .denied || store.photoAuthorizationStatus == .restricted
-    }
-
     private var emptySelection: some View {
         VStack(alignment: .leading, spacing: 16) {
-            ChalNaIcon(.film, size: 28)
+            Image(systemName: "photo")
+                .resizable().scaledToFit().frame(width: 28, height: 28)
+                .accessibilityHidden(true)
                 .foregroundStyle(ChalNaColor.accent)
                 .frame(width: 60, height: 60)
                 .background(ChalNaColor.surface, in: RoundedRectangle(cornerRadius: ChalNaRadius.sm))
-            Text(denied ? "사진 접근이 꺼져 있어요" : "어떤 장면을 담을까요?")
+            Text("어떤 장면을 담을까요?")
                 .font(ChalNaTypography.title).foregroundStyle(ChalNaColor.textPrimary)
-            Text(denied
-                 ? "설정에서 찰나의 사진 접근을 허용하면 Live Photo와 동영상을 선택할 수 있어요."
-                 : "사진 보관함에서 Live Photo와 동영상을 골라 한 편의 필름으로 만들어요.")
+            Text("사진, Live Photo와 동영상을 골라 한 편의 필름으로 만들어요. 사진 한 장은 3초로 시작해요.")
                 .font(ChalNaTypography.body).foregroundStyle(ChalNaColor.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -201,9 +186,18 @@ public struct MediaPickerView: View {
     }
 
     private var orderNote: some View {
-        Text("타임라인에서 촬영한 순서대로 이어져요.")
-            .font(ChalNaTypography.label).foregroundStyle(ChalNaColor.textSecondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 4) {
+            if store.state.photoCount > 0 {
+                Text("촬영순으로 이어져요. 사진은 3초로 시작하고 순서와 길이는 바꿀 수 있어요.")
+            } else if !store.state.hasUndatedMedia {
+                Text("타임라인에서 촬영한 순서대로 이어져요.")
+            }
+            if store.state.hasUndatedMedia {
+                Text("촬영 시간이 없는 장면은 선택한 순서대로 뒤에 이어져요.")
+            }
+        }
+        .font(ChalNaTypography.label).foregroundStyle(ChalNaColor.textSecondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var addButton: some View {
@@ -243,11 +237,12 @@ public struct MediaPickerView: View {
                                         thumbnail(asset).frame(width: 58, height: 58)
                                         VStack(alignment: .leading, spacing: 4) {
                                             capturedTime(asset)
-                                            metadata(asset, includeDuration: true)
+                                            metadata(asset)
                                         }
                                         Spacer()
                                     }.contentShape(Rectangle())
                                 }.buttonStyle(.plain)
+                                .accessibilityLabel(Text("\(assetDescription(asset)) 미리보기"))
                                 removeButton(asset)
                             }
                         }
@@ -264,11 +259,11 @@ public struct MediaPickerView: View {
                                     .accessibilityLabel(Text("\(assetDescription(asset)) 미리보기"))
                                     removeButton(asset)
                                 }
-                                HStack {
+                                VStack(alignment: .leading, spacing: 3) {
                                     capturedTime(asset)
-                                    Spacer(minLength: 2)
-                                    metadata(asset, includeDuration: false)
+                                    metadata(asset)
                                 }
+                                .accessibilityHidden(true)
                             }
                         }
                     }
@@ -317,13 +312,20 @@ public struct MediaPickerView: View {
 
     private func assetDescription(_ asset: PhotoLibraryAsset) -> String {
         let time = asset.capturedAt?.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(locale))
-        return [kindName(asset), time].compactMap { $0 }.joined(separator: ", ")
+        let missing = String(localized: "시간 정보 없음", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+        return [metadataText(asset), time ?? missing].joined(separator: ", ")
     }
 
-    private func metadata(_ asset: PhotoLibraryAsset, includeDuration: Bool) -> some View {
-        let duration = includeDuration ? store.media[asset.id]?.duration : nil
-        let suffix = duration.map { " · " + String(format: String(localized: "%.1f초", bundle: AppLocalization.bundle, locale: AppLocalization.locale), $0) } ?? ""
-        return Text(verbatim: kindName(asset) + suffix)
+    private func metadataText(_ asset: PhotoLibraryAsset) -> String {
+        guard let duration = store.media[asset.id]?.duration, duration.isFinite, duration > 0 else {
+            return kindName(asset)
+        }
+        let format = String(localized: "%.1f초", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+        return kindName(asset) + " · " + String(format: format, locale: locale, duration)
+    }
+
+    private func metadata(_ asset: PhotoLibraryAsset) -> some View {
+        Text(verbatim: metadataText(asset))
             .font(ChalNaTypography.caption).foregroundStyle(ChalNaColor.textSecondary)
     }
 
@@ -388,7 +390,7 @@ public struct MediaPickerView: View {
     }
 
     private var actionTitle: String {
-        if isEmptyLibrary { return denied ? String(localized: "앱 설정 열기", bundle: AppLocalization.bundle, locale: AppLocalization.locale) : String(localized: "사진 보관함 열기", bundle: AppLocalization.bundle, locale: AppLocalization.locale) }
+        if isEmptyLibrary { return String(localized: "사진 보관함 열기", bundle: AppLocalization.bundle, locale: AppLocalization.locale) }
         if store.state.hasUnavailableMedia { return String(localized: "원본 확인 필요", bundle: AppLocalization.bundle, locale: AppLocalization.locale) }
         if store.state.selectedCount == 0 { return String(localized: "선택 후 다음", bundle: AppLocalization.bundle, locale: AppLocalization.locale) }
         if !store.state.canProceed || store.isResolving { return String(localized: "장면을 준비하는 중", bundle: AppLocalization.bundle, locale: AppLocalization.locale) }
@@ -401,7 +403,8 @@ private struct SystemPhotoPicker: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> PHPickerViewController {
         var config = PHPickerConfiguration(photoLibrary: .shared())
-        config.filter = .any(of: [.livePhotos, .videos])
+        config.filter = .any(of: [.images, .livePhotos, .videos])
+        config.selection = .ordered
         config.selectionLimit = 0
         config.preferredAssetRepresentationMode = .current
         let picker = PHPickerViewController(configuration: config)

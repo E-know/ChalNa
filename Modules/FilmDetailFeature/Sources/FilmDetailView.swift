@@ -44,7 +44,11 @@ public struct FilmDetailView: View {
                     Menu("필름 관리", systemImage: "ellipsis.circle") {
                         Section("필름 정보") {
                             Text(film.createdAt, format: .dateTime.year().month().day())
-                            Text("Live Photo \(film.liveCount)개 · 동영상 \(max(0, film.clipCount - film.liveCount))개")
+                            if film.photoCount > 0 {
+                                Text("사진 \(film.photoCount)장 · Live Photo \(film.liveCount)개 · 동영상 \(film.videoCount)개")
+                            } else {
+                                Text("Live Photo \(film.liveCount)개 · 동영상 \(film.videoCount)개")
+                            }
                         }
                         Button("필름 삭제", role: .destructive) { store.send(.deleteAlertPresentedChanged(true)) }
                     }

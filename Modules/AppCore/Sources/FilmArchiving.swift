@@ -10,8 +10,10 @@ public struct FilmArchiveEntry: Equatable, Sendable {
     public let clipCount: Int
     public let liveCount: Int
     public let duration: TimeInterval
+    public let photoCount: Int
 
-    public init(id: UUID, title: String, createdAt: Date, thumbnail: Data?, clipCount: Int, liveCount: Int, duration: TimeInterval) {
+    public init(id: UUID, title: String, createdAt: Date, thumbnail: Data?, clipCount: Int, liveCount: Int,
+                duration: TimeInterval, photoCount: Int = 0) {
         self.id = id
         self.title = title
         self.createdAt = createdAt
@@ -19,6 +21,7 @@ public struct FilmArchiveEntry: Equatable, Sendable {
         self.clipCount = clipCount
         self.liveCount = liveCount
         self.duration = duration
+        self.photoCount = max(0, photoCount)
     }
 }
 

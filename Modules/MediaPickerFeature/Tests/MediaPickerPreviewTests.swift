@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import ComposableArchitecture
 import PhotosService
+import Models
 @testable import MediaPickerFeature
 
 struct MediaPickerPreviewTests {
@@ -59,11 +60,11 @@ extension MediaPickerPreviewTests {
 
 extension MediaPickerPreviewTests {
     @MainActor
-    @Test(arguments: [PhotoLibraryAccess.limited, .authorized, .denied, .restricted])
-    func permissionResultControlsSystemPicker(access: PhotoLibraryAccess) async {
+    @Test(arguments: [PhotoLibraryAccess.notDetermined, .limited, .authorized, .denied, .restricted])
+    func systemPickerOpensWithoutAskingForLibraryAccess(access: PhotoLibraryAccess) async {
         let requested = LockIsolated(0)
         let store = Store(initialState: MediaPickerFeature.State()) { MediaPickerFeature() } withDependencies: {
-            $0.photoLibraryClient.authorizationStatus = { .notDetermined }
+            $0.photoLibraryClient.authorizationStatus = { access }
             $0.photoLibraryClient.requestAuthorization = {
                 requested.withValue { $0 += 1 }
                 return access
@@ -71,11 +72,12 @@ extension MediaPickerPreviewTests {
         }
         #expect(store.photoAuthorizationStatus == .notDetermined)
         await store.send(.photoLauncherTapped).finish()
-        let permitted = access == .limited || access == .authorized
-        #expect(requested.value == 1)
+        #expect(requested.value == 0)
         #expect(store.photoAuthorizationStatus == access)
-        #expect(store.isSystemPhotoPickerPresented == permitted)
-        #expect(store.isPhotoPermissionAlertPresented == !permitted)
+        #expect(store.isSystemPhotoPickerPresented)
+        await store.send(.systemPickerFinished([])).finish()
+        #expect(!store.isSystemPhotoPickerPresented)
+        #expect(!store.state.canProceed)
     }
 
     @MainActor
@@ -233,5 +235,128 @@ extension MediaPickerPreviewTests {
             try await clock.sleep(for: .milliseconds(5))
         }
         try #require(condition())
+    }
+}
+
+extension MediaPickerPreviewTests {
+    @MainActor
+    @Test func mixedSelectionSortsByCaptureDateThenStableSelectionOrder() async throws {
+        let confirmed = LockIsolated<[Clip]>([])
+        let store = Store(initialState: MediaPickerFeature.State()) {
+            MediaPickerFeature()
+            Reduce<MediaPickerFeature.State, MediaPickerFeature.Action> { _, action in
+                if case let .delegate(.selectionConfirmed(clips, _)) = action {
+                    confirmed.setValue(clips)
+                }
+                return .none
+            }
+        } withDependencies: {
+            $0.uuid = .incrementing
+        }
+        let day = Date(timeIntervalSince1970: 1_700_000_000)
+        let items = [
+            Self.scene("no-date-photo", .image),
+            Self.scene("late", .video, date: day.addingTimeInterval(60)),
+            Self.scene("early-live", .livePhoto, date: day),
+            Self.scene("no-date-video", .video),
+            Self.scene("early-photo", .image, date: day),
+            Self.scene("no-date-live", .livePhoto),
+        ]
+        await store.send(.systemPickerFinished(items.map { SelectedItem(id: $0.id, media: $0) })).finish()
+        #expect(store.selectedAssetIDs == items.map(\.id))
+        #expect(store.state.photoCount == 2)
+        #expect(store.state.videoCount == 2)
+        #expect(store.state.liveCount == 2)
+        #expect(store.state.hasUndatedMedia)
+        #expect(store.state.canProceed)
+        await store.send(.primaryActionTapped).finish()
+        let clips = confirmed.value
+        #expect(clips.map(\.videoURL) == [2, 4, 1, 0, 3, 5].map { items[$0].videoURL })
+        #expect(clips.map(\.kind) == [.live, .photo, .video, .photo, .video, .live])
+        #expect(clips.map(\.hasCaptureDate) == [true, true, true, false, false, false])
+        let firstPhoto = try #require(clips.first { $0.kind == .photo })
+        #expect(firstPhoto.capturedAt == day)
+        #expect(firstPhoto.duration == 3)
+        #expect(firstPhoto.canTrim)
+        #expect(firstPhoto.displaySize == items[4].displaySize)
+    }
+
+    @MainActor
+    @Test func thumbnailWithoutConvertedMovieCannotProceedUntilRetry() async {
+        let store = Store(initialState: MediaPickerFeature.State()) { MediaPickerFeature() } withDependencies: {
+            $0.uuid = .incrementing
+        }
+        let thumbnailOnly = PickedMedia(
+            id: "still", kind: .image, thumbnailData: Data([1]), videoURL: nil,
+            capturedAt: nil, duration: 3, displaySize: nil
+        )
+        let failed = SelectedItem(id: thumbnailOnly.id, media: thumbnailOnly)
+        await store.send(.systemPickerFinished([failed])).finish()
+        #expect(store.state.hasUnavailableMedia)
+        #expect(!store.state.canProceed)
+        #expect(store.state.timelineClips().isEmpty)
+
+        let still = Self.scene("still", .image)
+        await store.send(.systemPickerFinished([SelectedItem(id: still.id, media: still)])).finish()
+        await store.send(.systemPickerFinished([failed])).finish()
+        #expect(!store.state.hasUnavailableMedia)
+        #expect(store.state.canProceed)
+        #expect(store.selectedAssetIDs == ["still"])
+        #expect(store.state.timelineClips().map(\.kind) == [.photo])
+        #expect(store.state.timelineClips().first?.videoURL == still.videoURL)
+    }
+
+    @Test func cancelledImportOnlyKeepsFinishedPhotoScenes() {
+        let id = UUID()
+        var state = MediaPickerFeature.State()
+        let incomplete = PickedMedia(
+            id: "incomplete", kind: .image, thumbnailData: Data([2]), videoURL: nil,
+            capturedAt: nil, duration: 3, displaySize: nil
+        )
+        state.preparingPickedMediaProgress = .init(
+            id: id, total: 5, completed: [
+                3: Self.scene("second", .image), 2: incomplete,
+                1: Self.scene("bad-source", .unknown), 0: Self.scene("first", .image),
+            ]
+        )
+        #expect(!state.canProceed)
+        _ = MediaPickerFeature().reduce(into: &state, action: .cancelPreparingPickedMedia)
+        #expect(state.selectedAssetIDs == ["first", "second"])
+        #expect(state.canProceed)
+        #expect(state.timelineClips().map(\.hasCaptureDate) == [false, false])
+    }
+
+    @Test(arguments: [PhotoLibraryAssetKind.image, .livePhoto, .video])
+    func preparedSourceSurvivesPickerRemovalUntilLastClipIsReleased(kind: PhotoLibraryAssetKind) {
+        let cleanups = LockIsolated(0)
+        func importAndRemoveSource() -> [Clip] {
+            var state = MediaPickerFeature.State()
+            let id = UUID()
+            var item = Self.scene("leased", kind)
+            item.lease = ClipSourceLease { cleanups.withValue { $0 += 1 } }
+            state.preparingPickedMediaProgress = .init(id: id, total: 1, completed: [0: item])
+            let feature = MediaPickerFeature()
+            _ = feature.reduce(into: &state, action: .pickedMediaImportFinished(importID: id))
+            #expect(state.media[item.id]?.lease === item.lease)
+            let clips = state.timelineClips()
+            #expect(clips.first?.lease === item.lease)
+            if let asset = state.selectedAssets.first {
+                _ = feature.reduce(into: &state, action: .photoAssetTapped(asset))
+            }
+            #expect(state.media.isEmpty)
+            return clips
+        }
+
+        var clips = importAndRemoveSource()
+        #expect(clips.count == 1)
+        #expect(cleanups.value == 0)
+        clips.removeAll()
+        #expect(cleanups.value == 1)
+    }
+
+    private static func scene(_ id: String, _ kind: PhotoLibraryAssetKind, date: Date? = nil) -> PickedMedia {
+        PickedMedia(id: id, kind: kind, thumbnailData: Data([1]),
+                    videoURL: URL(fileURLWithPath: "/tmp/\(id).mov"), capturedAt: date,
+                    duration: kind == .image ? 3 : 2, displaySize: CGSize(width: 1440, height: 960))
     }
 }

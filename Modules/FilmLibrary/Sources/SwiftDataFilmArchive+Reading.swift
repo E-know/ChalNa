@@ -30,7 +30,7 @@ extension SwiftDataFilmArchive: FilmLibraryReading {
                                          appMovieURL: FilmStorage.appMovieURL(id: $0.id, filename: $0.movieFilename, in: documents),
                                          thumbnailData: $0.thumbnailData,
                                          clipCount: $0.clipCount, liveCount: $0.liveCount,
-                                         totalDurationSeconds: $0.totalDurationSeconds)
+                                         totalDurationSeconds: $0.totalDurationSeconds, photoCount: $0.photoCount)
                         }
                         output.yield(snapshot)
                     }

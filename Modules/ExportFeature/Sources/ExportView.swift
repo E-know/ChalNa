@@ -237,7 +237,7 @@ public struct ExportView: View {
                 .rotationEffect(.degrees(rotation.degrees))
                 .position(x: rect.midX, y: rect.midY)
             if showLabels {
-                if store.stamp != .hidden {
+                if clip.hasCaptureDate, store.stamp != .hidden {
                     VStack(alignment: .trailing, spacing: size.width * LabelLayout.stackGapFraction) {
                         if store.stamp == .dateAndTime {
                             Text(verbatim: LabelText.timeString(clip.capturedAt))

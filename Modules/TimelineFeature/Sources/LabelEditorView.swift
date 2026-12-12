@@ -86,7 +86,7 @@ struct LabelEditorView: View {
             clipContent(box: box)
         } overlay: { box in
             ZStack {
-                AutoLabelsOverlay(box: box, capturedAt: clip.capturedAt)
+                if clip.hasCaptureDate { AutoLabelsOverlay(box: box, capturedAt: clip.capturedAt) }
                 labelLayer(box: box)
             }
             .onAppear { reflow(to: box) }

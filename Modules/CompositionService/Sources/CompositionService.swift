@@ -252,7 +252,7 @@ public actor AVFoundationCompositionService: CompositionServicing {
         // 2) 시간순으로 트랙을 채우면서 클립별 layerInstruction 누적.
         //    cursor = "지금까지 채운 시간"(빨래집게). 클립 하나 붙일 때마다 그 길이만큼 전진.
         var cursor = CMTime.zero
-        var layerInstructions: [(timeRange: CMTimeRange, transform: CGAffineTransform, capturedAt: Date, clipID: Clip.ID)] = []
+        var layerInstructions: [(timeRange: CMTimeRange, transform: CGAffineTransform, capturedAt: Date, stamp: FilmStamp, clipID: Clip.ID)] = []
 
         let frameDuration = CMTime(value: 1, timescale: 30)
         for (index, clip) in clips.enumerated() {
@@ -322,7 +322,8 @@ public actor AVFoundationCompositionService: CompositionServicing {
 
             // 한 클립 구간의 합성 재료를 모아둔다(컴포지터가 나중에 읽음).
             let placedRange = CMTimeRange(start: cursor, duration: clipDuration)
-            layerInstructions.append((placedRange, transform, clip.capturedAt, clip.id))
+            let stamp = clip.hasCaptureDate ? output.stamp : .hidden
+            layerInstructions.append((placedRange, transform, clip.capturedAt, stamp, clip.id))
 
             cursor = CMTimeAdd(cursor, clipDuration)   // 집게를 오른쪽으로 전진.
         }
@@ -344,7 +345,7 @@ public actor AVFoundationCompositionService: CompositionServicing {
             var overlay: (image: CGImage, origin: CGPoint)?
             #if canImport(UIKit)
             let clipLabel = clipLabels[entry.clipID] ?? .default
-            let key = OverlayKey(capturedAt: entry.capturedAt, stamp: output.stamp, label: clipLabel)
+            let key = OverlayKey(capturedAt: entry.capturedAt, stamp: entry.stamp, label: clipLabel)
             if let cached = overlayCache[key] {
                 overlay = cached
             } else {

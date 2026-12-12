@@ -138,7 +138,7 @@ let project = Project(
                         "UIColorName": "",
                         "UIImageName": "",
                     ],
-                    "NSPhotoLibraryUsageDescription": "사진 보관함에서 편집할 Live Photo와 동영상을 불러오고, 완성한 필름을 재생합니다.",
+                    "NSPhotoLibraryUsageDescription": "사진 보관함에서 편집할 사진, Live Photo와 동영상을 불러오고, 완성한 필름을 재생합니다.",
                     "NSPhotoLibraryAddUsageDescription": "완성한 필름과 인화한 사진을 사진 앱에 저장합니다.",
                     "UIUserInterfaceStyle": "Light",
                     "UISupportedInterfaceOrientations": [
@@ -177,7 +177,7 @@ let project = Project(
             settings: .settings(base: [
                 "CODE_SIGN_STYLE": "Automatic",
                 "MARKETING_VERSION": "1.4.1",
-                "CURRENT_PROJECT_VERSION": "42",
+                "CURRENT_PROJECT_VERSION": "43",
                 "DEVELOPMENT_TEAM": "P2UJWPTGRX",
                 "OTHER_LDFLAGS": "$(inherited) -ObjC",
             ])

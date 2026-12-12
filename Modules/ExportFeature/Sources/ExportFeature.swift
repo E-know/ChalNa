@@ -161,7 +161,8 @@ public struct ExportFeature {
                     id: id, title: title.isEmpty ? "ChalNa" : title, createdAt: now,
                     thumbnail: clips.first?.thumbnailData, clipCount: clips.count,
                     liveCount: clips.filter { $0.kind == .live }.count,
-                    duration: clips.reduce(0) { $0 + $1.duration }
+                    duration: clips.reduce(0) { $0 + $1.duration },
+                    photoCount: clips.filter { $0.kind == .photo }.count
                 )
                 state.phase = .exporting
                 analyticsTracker.log(.exportStarted(clipCount: clips.count))

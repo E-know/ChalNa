@@ -140,6 +140,74 @@ final class PhotoPrintUITests: XCTestCase {
         XCTAssertTrue(app.buttons["home.printPhotos"].firstMatch.waitForExistence(timeout: 6))
     }
 
+    func testTwoStillPhotosBecomeASixSecondFeedFilm() throws {
+        continueAfterFailure = false
+        let simulator = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] ?? ""
+        try XCTSkipUnless(simulator.hasPrefix("ChalNa-") && simulator.hasSuffix("-Studio") &&
+                          PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized,
+                          "사진을 준비한 전용 시뮬레이터에서만 실행합니다.")
+        let app = XCUIApplication()
+        app.launchEnvironment["CHALNA_APP_MODE"] = "devMock"
+        app.launchEnvironment["CHALNA_UI_TEST_ISOLATE_EXPORT_QUOTA"] = "1"
+        app.launchEnvironment["CHALNA_UI_TEST_SYSTEM_PICKER"] = "1"
+        app.launchArguments = ["-AppleLanguages", "(ko)", "-appLanguage", "ko", "-filmStorageMode", "appAndPhotos"]
+        app.launch()
+        let open = app.buttons["home.newFilm"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 15))
+        open.tap()
+        let library = app.buttons["picker.openLibrary"].firstMatch
+        XCTAssertTrue(library.waitForExistence(timeout: 8))
+        library.tap()
+        let images = app.otherElements["PXGGridLayout-Group"].firstMatch.images
+        XCTAssertTrue(images.element(boundBy: 1).waitForExistence(timeout: 10))
+        let grid = images.matching(NSPredicate(format: "(label BEGINSWITH %@ OR label BEGINSWITH %@) AND NOT (label CONTAINS %@)", "사진", "Photo", "Live"))
+        XCTAssertTrue(grid.element(boundBy: 1).waitForExistence(timeout: 10))
+        grid.element(boundBy: 0).tap()
+        grid.element(boundBy: 1).tap()
+        let done = app.buttons.matching(NSPredicate(format: "label IN %@", ["추가", "완료", "Add", "Done"])).firstMatch
+        XCTAssertTrue(done.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        done.tap()
+        let edit = app.buttons["picker.confirm"].firstMatch
+        XCTAssertTrue(edit.waitForExistence(timeout: 35))
+        XCTAssertTrue(edit.wait(for: \.isEnabled, toEqual: true, timeout: 20))
+        XCTAssertTrue(edit.label.contains("2"))
+        let selection = XCTAttachment(screenshot: app.screenshot())
+        selection.name = "still-film-selection"
+        selection.lifetime = .keepAlways
+        add(selection)
+        edit.tap()
+        let export = app.buttons["timeline.export"].firstMatch
+        XCTAssertTrue(export.waitForExistence(timeout: 10))
+        let timeline = XCTAttachment(screenshot: app.screenshot())
+        timeline.name = "still-film-timeline"
+        timeline.lifetime = .keepAlways
+        add(timeline)
+        export.tap()
+        let feed = app.buttons["export.aspect.feed"].firstMatch
+        XCTAssertTrue(feed.waitForExistence(timeout: 8))
+        feed.tap()
+        app.buttons["필름 만들기"].firstMatch.tap()
+        let archived = app.staticTexts["앱에 영상을 저장했어요"].firstMatch
+        XCTAssertTrue(archived.waitForExistence(timeout: 90))
+        let home = app.buttons["내 필름으로"].firstMatch
+        XCTAssertTrue(home.wait(for: \.isEnabled, toEqual: true, timeout: 20))
+        home.tap()
+        let poster = app.buttons["home.latestFilm"].firstMatch
+        XCTAssertTrue(poster.waitForExistence(timeout: 10))
+        XCTAssertTrue(poster.label.contains("00:06"))
+        poster.tap()
+        let manage = app.buttons["필름 관리"].firstMatch
+        XCTAssertTrue(manage.waitForExistence(timeout: 10))
+        manage.tap()
+        let stats = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "사진 2장")).firstMatch
+        XCTAssertTrue(stats.waitForExistence(timeout: 9))
+        XCTAssertTrue(stats.label.contains("동영상 0개"))
+        let cover = XCTAttachment(screenshot: app.screenshot())
+        cover.name = "still-film-cover"
+        cover.lifetime = .keepAlways
+        add(cover)
+    }
+
     func testPanoramaSavesAllThreePagesWhenSecondPageIsEnlarged() throws {
         let app = XCUIApplication()
         try selectPhotos(1, in: app)

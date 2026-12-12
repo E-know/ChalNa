@@ -73,7 +73,7 @@ public struct ClipAdjustView: View {
             .frame(width: rrect.width * factor, height: rrect.height * factor)
             .position(x: rrect.midX * factor, y: rrect.midY * factor)
 
-            if let clip { AutoLabelsOverlay(box: box, capturedAt: clip.capturedAt) }
+            if let clip, clip.hasCaptureDate { AutoLabelsOverlay(box: box, capturedAt: clip.capturedAt) }
             thirdsGrid(box: box)
                 .opacity(rawFraming == nil ? 0.55 : 1)
                 .animation(ChalNaMotion.fast, value: rawFraming != nil)

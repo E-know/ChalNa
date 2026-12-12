@@ -20,6 +20,10 @@ public final class Film {
     public var liveCount: Int
     public var totalDurationSeconds: Double
 
+    /// 사진 장면이 없던 기존 보관함에는 값이 없다. 새 열을 선택형으로 유지해 이전 행을 그대로 읽는다.
+    private var storedPhotoCount: Int?
+    public var photoCount: Int { storedPhotoCount ?? 0 }
+
     public init(
         id: UUID = UUID(),
         title: String,
@@ -29,7 +33,8 @@ public final class Film {
         thumbnailData: Data? = nil,
         clipCount: Int,
         liveCount: Int,
-        totalDurationSeconds: Double
+        totalDurationSeconds: Double,
+        photoCount: Int = 0
     ) {
         self.id = id
         self.title = title
@@ -40,5 +45,6 @@ public final class Film {
         self.clipCount = clipCount
         self.liveCount = liveCount
         self.totalDurationSeconds = totalDurationSeconds
+        self.storedPhotoCount = photoCount > 0 ? photoCount : nil
     }
 }

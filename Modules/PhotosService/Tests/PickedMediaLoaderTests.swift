@@ -15,7 +15,8 @@ struct PickedMediaLoaderTests {
             fractions.withLock { $0.append(fraction) }
         })
         let url = try #require(item.videoURL)
-        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        defer { withExtendedLifetime(item) {} }
+        #expect(item.lease != nil)
         #expect(url != source)
         #expect(try Data(contentsOf: url) == Data(contentsOf: source))
         #expect(item.kind == .video)
@@ -31,7 +32,8 @@ struct PickedMediaLoaderTests {
         let loader = PickedMediaLoader(assetID: nil, provider: provider, idleTimeout: .seconds(1))
         let item = try #require(await loader.load())
         let url = try #require(item.videoURL)
-        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        defer { withExtendedLifetime(item) {} }
+        #expect(item.lease != nil)
         #expect(provider.liveRequest.isCancelled)
         provider.finishLiveRequest()
         #expect(item.kind == .livePhoto)
@@ -58,13 +60,51 @@ struct PickedMediaLoaderTests {
         #expect(movieLoads.withLock { $0 } == 0)
     }
 
-    @Test func stillImageIsOutsideTheMotionImport() async {
+    @Test func emptyStillImageDoesNotCreateAClip() async {
         let provider = NSItemProvider()
         provider.registerDataRepresentation(forTypeIdentifier: UTType.jpeg.identifier, visibility: .all) { complete in
             complete(Data(), nil)
             return nil
         }
         #expect(await PickedMediaLoader(assetID: nil, provider: provider).load() == nil)
+    }
+
+    @Test func brokenLivePhotoAndMovieDoNotImportTheirStillPreviews() async {
+        let live = StalledLivePhotoProvider()
+        let movie = NSItemProvider()
+        movie.registerFileRepresentation(forTypeIdentifier: UTType.mpeg4Movie.identifier,
+                                         fileOptions: [], visibility: .all) { complete in
+            complete(nil, false, CocoaError(.fileReadCorruptFile))
+            return nil
+        }
+        let previews = OSAllocatedUnfairLock(initialState: 0)
+        for provider in [live, movie] {
+            provider.registerFileRepresentation(forTypeIdentifier: UTType.jpeg.identifier,
+                                                fileOptions: [], visibility: .all) { complete in
+                previews.withLock { $0 += 1 }
+                complete(nil, false, CocoaError(.fileReadNoSuchFile))
+                return nil
+            }
+            let loader = PickedMediaLoader(assetID: nil, provider: provider, idleTimeout: .milliseconds(100))
+            #expect(await loader.load() == nil)
+        }
+        live.finishLiveRequest()
+        #expect(previews.withLock { $0 } == 0)
+    }
+
+    @Test func lastOwnerReleasesOnlyTheImportedFolder() async throws {
+        let source = try await fixtureURL()
+        let provider = NSItemProvider()
+        registerMovie(at: source, on: provider)
+        var item = await PickedMediaLoader(assetID: nil, provider: provider).load()
+        let url = try #require(item?.videoURL)
+        var duplicate = item
+        item = nil
+        #expect(FileManager.default.fileExists(atPath: url.path))
+        #expect(duplicate?.lease != nil)
+        duplicate = nil
+        try await waitUntil { !FileManager.default.fileExists(atPath: url.deletingLastPathComponent().path) }
+        #expect(FileManager.default.fileExists(atPath: source.path))
     }
 
     private func fixtureURL() async throws -> URL {

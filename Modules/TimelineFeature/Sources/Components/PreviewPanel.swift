@@ -79,7 +79,7 @@ struct PreviewPanel: View {
     /// 늘 캔버스 전체인 것과 같은 이유) — 그래서 캔버스 박스를 그대로 renderSize 로 넘긴다.
     @ViewBuilder
     private func autoLabelsOverlay(box: CGSize) -> some View {
-        if let clip = store.currentClip {
+        if let clip = store.currentClip, clip.hasCaptureDate {
             AutoLabelsOverlay(box: box, capturedAt: clip.capturedAt)
                 .frame(width: box.width, height: box.height)
                 .allowsHitTesting(false)

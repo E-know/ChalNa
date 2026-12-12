@@ -4,13 +4,14 @@ import AVFoundation
 import UIKit
 import UniformTypeIdentifiers
 import ImageIO
+import Models
 import os
 
 /// PHPicker 결과에서 직접 추출한 미디어 한 건.
 ///
 /// `.limited` 사진 권한에서 picker 가 보여주는 사진은 권한 범위 밖일 수 있어서
 /// `PHAsset.fetchAssets(withLocalIdentifiers:)` 로 재조회하면 빠진다. 그래서
-/// picker 의 `NSItemProvider` 단계에서 paired video / movie 파일을 임시 디렉토리에
+/// picker 의 `NSItemProvider` 단계에서 영상 파일과 일반 사진 장면을 임시 디렉토리에
 /// 미리 꺼내 두고, 이후 파이프라인은 이 값 타입만 보고 동작하도록 한다.
 public struct PickedMedia: Sendable, Identifiable, Hashable {
     public let id: String
@@ -20,6 +21,7 @@ public struct PickedMedia: Sendable, Identifiable, Hashable {
     public let capturedAt: Date?
     public let duration: TimeInterval?
     public let displaySize: CGSize?
+    public var lease: ClipSourceLease? = nil
 
     public init(
         id: String,
@@ -28,7 +30,8 @@ public struct PickedMedia: Sendable, Identifiable, Hashable {
         videoURL: URL?,
         capturedAt: Date?,
         duration: TimeInterval?,
-        displaySize: CGSize?
+        displaySize: CGSize?,
+        lease: ClipSourceLease? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -37,6 +40,7 @@ public struct PickedMedia: Sendable, Identifiable, Hashable {
         self.capturedAt = capturedAt
         self.duration = duration
         self.displaySize = displaySize
+        self.lease = lease
     }
 }
 
@@ -75,9 +79,11 @@ public actor PickedMediaLoader: PickedMediaLoading {
 
     public func load(progress: @escaping @Sendable (Double) -> Void) async -> PickedMedia? {
         guard !Task.isCancelled else { return nil }
-        let asset = accessibleMotionAsset()
-        let isSharedAlbum = asset?.sourceType.contains(.typeCloudShared) == true
+        let asset = accessibleAsset()
+        let isMotion = asset?.mediaType == .video || asset?.mediaSubtypes.contains(.photoLive) == true
+        let isSharedAlbum = isMotion && asset?.sourceType.contains(.typeCloudShared) == true
         let offersLivePhoto = provider.canLoadObject(ofClass: PHLivePhoto.self)
+        let types = provider.registeredTypeIdentifiers.compactMap { UTType($0) }
         let highest = OSAllocatedUnfairLock(initialState: 0.0)
         let report: @Sendable (Double) -> Void = { value in
             let advanced = highest.withLock { previous in
@@ -97,16 +103,25 @@ public actor PickedMediaLoader: PickedMediaLoading {
             await self.readLivePhoto(in: folder, transfer: transfer, capturedAt: asset?.creationDate)
         }) { return item }
 
-        if let movieType = provider.registeredTypeIdentifiers.first(where: { UTType($0)?.conforms(to: .movie) == true }) {
+        if let movieType = types.first(where: { $0.conforms(to: .movie) })?.identifier {
             let kind: PhotoLibraryAssetKind = offersLivePhoto || asset?.mediaSubtypes.contains(.photoLive) == true ? .livePhoto : .video
             if let item = await attempt(progress: report, { folder, transfer in
                 await self.readMovie(type: movieType, kind: kind, capturedAt: asset?.creationDate, in: folder, transfer: transfer)
             }) { return item }
         }
 
-        guard !isSharedAlbum, let asset else { return nil }
+        if isMotion, !isSharedAlbum, let asset {
+            return await attempt(progress: report) { folder, transfer in
+                await self.read(asset: asset, in: folder, transfer: transfer)
+            }
+        }
+
+        // 실패한 Live Photo나 동영상의 정지 썸네일을 새 장면으로 오인하지 않는다.
+        guard !isMotion, !offersLivePhoto,
+              !types.contains(where: { $0.conforms(to: .movie) || $0.conforms(to: .video) || $0.conforms(to: .livePhoto) }),
+              let type = types.first(where: { $0.conforms(to: .image) }) else { return nil }
         return await attempt(progress: report) { folder, transfer in
-            await self.read(asset: asset, in: folder, transfer: transfer)
+            await self.readPhoto(type: type.identifier, capturedAt: asset?.creationDate, in: folder, transfer: transfer)
         }
     }
 
@@ -121,12 +136,13 @@ public actor PickedMediaLoader: PickedMediaLoading {
         let transfer = PickedMediaTransfer(idleTimeout: idleTimeout, onProgress: progress)
         let item = await transfer.run { await read(folder, transfer) }
         // 폴더는 여기에서만 만든다. 취소 뒤 공급자 콜백이 늦게 와도 새 파일을 만들 수 없다.
-        guard let item, !Task.isCancelled else {
+        guard var item, !Task.isCancelled else {
             try? FileManager.default.removeItem(at: folder)
             return nil
         }
+        item.lease = ClipSourceLease { try? FileManager.default.removeItem(at: folder) }
         progress(1)
-        return item
+        return Task.isCancelled ? nil : item
     }
 
     private func readLivePhoto(in folder: URL, transfer: PickedMediaTransfer, capturedAt: Date?) async -> PickedMedia? {
@@ -137,11 +153,11 @@ public actor PickedMediaLoader: PickedMediaLoading {
                           capturedAt: capturedAt, in: folder, transfer: transfer)
     }
 
-    private func readMovie(type: String, kind: PhotoLibraryAssetKind, capturedAt: Date?,
-                           in folder: URL, transfer: PickedMediaTransfer) async -> PickedMedia? {
-        let url: URL? = await loadFromProvider(progress: transfer.progress(upTo: 0.95)) { complete in
+    private func copyRepresentation(type: String, in folder: URL,
+                                    progress: @escaping @Sendable (Double) -> Void) async -> URL? {
+        await loadFromProvider(progress: progress) { complete in
             provider.loadFileRepresentation(forTypeIdentifier: type) { source, _ in
-                guard let source else { complete(nil); return }
+                guard let source, source.isFileURL else { complete(nil); return }
                 // 이 URL은 공급자의 콜백이 반환되면 만료된다.
                 let destination = Self.makeURL(in: folder, extension: source.pathExtension)
                 do {
@@ -152,18 +168,38 @@ public actor PickedMediaLoader: PickedMediaLoading {
                 }
             }
         }
-        guard let url else { return nil }
+    }
+
+    private func readMovie(type: String, kind: PhotoLibraryAssetKind, capturedAt: Date?,
+                           in folder: URL, transfer: PickedMediaTransfer) async -> PickedMedia? {
+        guard let url = await copyRepresentation(type: type, in: folder, progress: transfer.progress(upTo: 0.95))
+        else { return nil }
         return await makeMedia(url: url, kind: kind, capturedAt: capturedAt, resources: [], transfer: transfer)
     }
 
-    private func accessibleMotionAsset() -> PHAsset? {
+    private func readPhoto(type: String, capturedAt: Date?, in folder: URL,
+                           transfer: PickedMediaTransfer) async -> PickedMedia? {
+        guard let copy = await copyRepresentation(type: type, in: folder, progress: transfer.progress(upTo: 0.5))
+        else { return nil }
+        defer { try? FileManager.default.removeItem(at: copy) }
+        transfer.receivedBytes()
+        let url = Self.makeURL(in: folder, extension: "mov")
+        guard !Task.isCancelled,
+              let scene = try? await StillPhotoMovie.shared.make(from: copy, to: url, progress: transfer.progress(upTo: 0.98)),
+              !Task.isCancelled else { return nil }
+        return PickedMedia(id: id, kind: .image, thumbnailData: scene.thumbnail, videoURL: url,
+                           capturedAt: capturedAt ?? scene.capturedAt, duration: StillPhotoMovie.duration,
+                           displaySize: scene.size)
+    }
+
+    private func accessibleAsset() -> PHAsset? {
         guard let assetID else { return nil }
         let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         guard status == .authorized || status == .limited else { return nil }
         let options = PHFetchOptions()
         options.includeAssetSourceTypes = [.typeUserLibrary, .typeCloudShared, .typeiTunesSynced]
         guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [assetID], options: options).firstObject,
-              asset.mediaType == .video || asset.mediaSubtypes.contains(.photoLive) else { return nil }
+              asset.mediaType == .video || asset.mediaType == .image else { return nil }
         return asset
     }
 

@@ -8013,6 +8013,142 @@
           }
         }
       }
+    },
+    "사진과 동영상으로 필름을 만들거나\n사진을 한 장에서 세 장까지 인화해 보세요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Make a film with photos and videos,\nor print one to three photos."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写真と動画でフィルムを作るか、\n写真を1〜3枚プリントしてみましょう。"
+          }
+        }
+      }
+    },
+    "사진, Live Photo와 동영상을 골라 한 편의 필름으로 만들어요. 사진 한 장은 3초로 시작해요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose photos, Live Photos and videos for your film. Each still photo starts at 3 seconds."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写真、Live Photos、動画を選んでフィルムを作ります。写真1枚の長さは最初は3秒です。"
+          }
+        }
+      }
+    },
+    "사진과 동영상을 불러오고 있어요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading photos and videos."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写真と動画を読み込んでいます。"
+          }
+        }
+      }
+    },
+    "사진 %lld장 · Live Photo %lld개 · 동영상 %lld개" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photos %lld · Live Photos %lld · Videos %lld"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写真%lld枚 · Live Photos %lld枚 · 動画%lld本"
+          }
+        }
+      }
+    },
+    "촬영순으로 이어져요. 사진은 3초로 시작하고 순서와 길이는 바꿀 수 있어요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clips start in capture order, with 3 seconds per photo. You can change the order and length."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "撮影順に並び、写真は1枚3秒で始まります。順番と長さは変更できます。"
+          }
+        }
+      }
+    },
+    "촬영 시간이 없는 장면은 선택한 순서대로 뒤에 이어져요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clips without a date come last, in the order you picked them."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "撮影日時のないシーンは、選択した順に最後に並びます。"
+          }
+        }
+      }
+    },
+    "사진 한 장은 소리 없이 3초 동안 보여요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A still photo plays for 3 seconds without sound."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写真は音声なしで3秒間表示されます。"
+          }
+        }
+      }
+    },
+    "장면을 불러오지 못했어요" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load this clip"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "シーンを読み込めませんでした"
+          }
+        }
+      }
     }
   },
   "version" : "1.1"
