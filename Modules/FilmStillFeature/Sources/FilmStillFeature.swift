@@ -11,7 +11,7 @@ public struct FilmStillFeature {
     }
 
     enum Mode: Equatable, Sendable { case single, strip, series, panorama }
-    enum Editor: Equatable, Sendable { case scene, grading, cover }
+    enum Editor: Equatable, Sendable { case scene, framing, grading, cover }
     fileprivate enum Input: Equatable, Sendable {
         case movie(URL)
         case photos(PrintPhotoSet)
@@ -51,6 +51,19 @@ public struct FilmStillFeature {
         fileprivate var singleEditor: Editor = .grading
         public var strip: FilmStripSelection?
         public var selectedIndex = 0
+        // 원본 선택 순서에 맞춰 한 컷과 낱장 인화에서만 공유한다. 합본의 칸 위치와는 독립적이다.
+        fileprivate var framings: [PrintFraming] = []
+        public var canFramePhoto: Bool {
+            (mode == .single || mode == .series) && framings.indices.contains(selectedIndex)
+        }
+        public var isFraming: Bool { editor == .framing }
+        public var activeFraming: PrintFraming {
+            canFramePhoto ? framings[selectedIndex] : PrintFraming()
+        }
+        public var framingAxis: PrintFraming.Axis? {
+            guard canFramePhoto, let photos else { return nil }
+            return activeFraming.axis(aspect: photos.aspects[selectedIndex], format: format, paper: cover.paper)
+        }
         public var activeSeconds: Double {
             guard photos == nil, mode != .single, let strip, strip.frames.indices.contains(selectedIndex) else { return seconds }
             return strip.frames[selectedIndex].seconds
@@ -100,6 +113,7 @@ public struct FilmStillFeature {
         init(photos: PrintPhotoSet) {
             self.init(input: .photos(photos))
             thumbnails = photos.thumbnails
+            framings = Array(repeating: PrintFraming(), count: photos.images.count)
             let frames = photos.images.indices.map { FilmStripFrame(seconds: Double($0)) }
             strip = FilmStripSelection(frames: frames, paper: .light)
             if frames.count == 1 {
@@ -128,6 +142,10 @@ public struct FilmStillFeature {
         case panoramaCountChanged(Int)
         case panoramaPositionChanged(Double)
         case panoramaPageSelected(Int?)
+        case framingTapped
+        case fillChanged(Bool)
+        case framingPositionChanged(Double)
+        case framingCentered
         case gradingChanged(Bool)
         case coverEditorChanged(Bool)
         case coverPaperSelected(PrintPaper)
@@ -255,6 +273,21 @@ public struct FilmStillFeature {
                 // 확대는 미리보기만 바꾼다. 저장과 공유에는 항상 모든 페이지를 쓴다.
                 state.panoramaPage = page
                 return .none
+
+            case .framingTapped:
+                guard state.canFramePhoto else { return .none }
+                return changeEditor(.framing, state: &state)
+
+            case let .fillChanged(fill):
+                guard state.canEdit, state.canFramePhoto, state.isFraming, state.activeFraming.fill != fill else { return .none }
+                state.framings[state.selectedIndex].fill = fill
+                return render(&state)
+
+            case let .framingPositionChanged(position):
+                return movePhoto(to: position, state: &state)
+
+            case .framingCentered:
+                return movePhoto(to: 0.5, state: &state)
 
             case let .gradingChanged(enabled):
                 return changeEditor(enabled ? .grading : .scene, state: &state)
@@ -411,6 +444,20 @@ public struct FilmStillFeature {
         return .none
     }
 
+    private func movePhoto(to position: Double, state: inout State) -> Effect<Action> {
+        guard state.canEdit, state.isFraming, position.isFinite, let axis = state.framingAxis else { return .none }
+        var framing = state.activeFraming
+        let clamped = min(max(position, 0), 1)
+        // 비율이나 표지를 바꿔 자르는 방향이 달라져도 반대쪽 위치는 보존한다.
+        switch axis {
+        case .horizontal: framing.horizontal = clamped
+        case .vertical: framing.vertical = clamped
+        }
+        guard framing != state.activeFraming else { return .none }
+        state.framings[state.selectedIndex] = framing
+        return render(&state, delay: .milliseconds(16))
+    }
+
     private func changeEditor(_ requested: Editor, state: inout State) -> Effect<Action> {
         let editor: Editor = state.photoCount == 1 && !state.isPanorama && requested == .scene ? .grading : requested
         guard state.canEdit, state.editor != editor else { return .none }
@@ -425,6 +472,7 @@ public struct FilmStillFeature {
             state.strip = FilmStripSelection(duration: state.duration)
         }
         state.mode = mode
+        if state.isFraming && !state.canFramePhoto { state.editor = .scene }
         let frame = render(&state)
         return state.isGrading ? .merge(frame, refreshSwatches(&state)) : frame
     }
@@ -480,12 +528,13 @@ public struct FilmStillFeature {
         state.renderedJPEGs = []
         let effect = Effect<Action>.run { [id = state.requestID, key = state.frameKey, mode = state.mode, strip = state.strip,
                                            count = state.panoramaCount, position = state.panoramaPosition,
+                                           framing = state.activeFraming, framings = state.framings,
                                            format = state.format, grade = state.grade, cover = state.cover] send in
             if let delay { try await clock.sleep(for: delay) }
             try Task.checkCancellation()
             switch mode {
             case .single:
-                let data = try? await source.jpeg(key, format, grade, cover)
+                let data = try? await source.jpeg(key, format, grade, cover, framing)
                 await send(.frameRendered(id, data))
             case .strip:
                 guard let strip else { await send(.frameRendered(id, nil)); return }
@@ -493,7 +542,7 @@ public struct FilmStillFeature {
                 await send(.frameRendered(id, data))
             case .series:
                 guard let strip else { await send(.seriesRendered(id, nil)); return }
-                let images = try? await source.seriesJPEGs(strip, format, grade, cover)
+                let images = try? await source.seriesJPEGs(strip, format, grade, cover, framings)
                 await send(.seriesRendered(id, images))
             case .panorama:
                 let images = try? await source.panoramaJPEGs(count, position, grade)
@@ -526,9 +575,9 @@ struct FilmStillSource: Equatable, Sendable {
     let url: URL?
     var photoID: UUID? = nil
     let duration: @Sendable () async throws -> Double
-    let jpeg: @Sendable (Double, FilmStillFormat, FilmGrade, PrintCover) async throws -> Data
+    let jpeg: @Sendable (Double, FilmStillFormat, FilmGrade, PrintCover, PrintFraming) async throws -> Data
     let stripJPEG: @Sendable (FilmStripSelection, FilmStillFormat, FilmGrade, PrintCover) async throws -> Data
-    let seriesJPEGs: @Sendable (FilmStripSelection, FilmStillFormat, FilmGrade, PrintCover) async throws -> [Data]
+    let seriesJPEGs: @Sendable (FilmStripSelection, FilmStillFormat, FilmGrade, PrintCover, [PrintFraming]) async throws -> [Data]
     var panoramaJPEGs: @Sendable (Int, Double, FilmGrade) async throws -> [Data] = { _, _, _ in
         throw CocoaError(.featureUnsupported)
     }
@@ -545,9 +594,9 @@ private extension FilmStillSource {
         self.init(
             url: url, photoID: photoID,
             duration: { try await renderer.duration() },
-            jpeg: { try await renderer.jpeg(at: $0, format: $1, grade: $2, cover: $3) },
+            jpeg: { try await renderer.jpeg(at: $0, format: $1, grade: $2, cover: $3, framing: $4) },
             stripJPEG: { try await renderer.stripJPEG($0, format: $1, grade: $2, cover: $3) },
-            seriesJPEGs: { try await renderer.seriesJPEGs($0, format: $1, grade: $2, cover: $3) },
+            seriesJPEGs: { try await renderer.seriesJPEGs($0, format: $1, grade: $2, cover: $3, framing: $4) },
             panoramaJPEGs: { try await renderer.panoramaJPEGs(count: $0, position: $1, grade: $2) },
             swatches: { try await renderer.swatches(at: $0) },
             thumbnails: { try await renderer.thumbnails(count: $0) }

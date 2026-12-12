@@ -1,5 +1,5 @@
-Keep lyrics in sync across short cuts
+Frame each print your way
 
-Repeat a video where the audio starts earlier or ends later than the picture. Timing now follows the visible video. Trim and duplicate a middle section and add a photo at the end. Compare the first and last scenes, sound, titles and total length with the preview.
+From Home, choose a photo or a series of separate prints and open Crop. Fit keeps the full photo. Fill removes the blurred margins. Move the slider horizontally or vertically, then use Center crop. When the photo already fits, there is no slider.
 
-Set a photo to 0.5 seconds, then choose lyrics. The first line shown in the preview should appear in at least one frame of the finished film. Try a line that changes just before the film ends.
+Use a different crop on each page. Switch back to check your edits, add a Palette cover, and see if its colors match the part you kept. Compare the previews with the prints saved to Photos.

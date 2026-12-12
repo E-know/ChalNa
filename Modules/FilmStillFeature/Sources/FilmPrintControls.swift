@@ -22,8 +22,11 @@ struct StillTools: View {
             if store.isPanorama {
                 tab("구도", selected: !store.isGrading, id: "composition", action: .gradingChanged(false))
             } else if store.photoCount != 1 {
-                tab(store.photoCount == 0 ? "장면" : "사진", selected: !store.isGrading && !store.isDesigningCover,
+                tab(store.photoCount == 0 ? "장면" : "사진", selected: !store.isGrading && !store.isDesigningCover && !store.isFraming,
                     id: "scene", action: .gradingChanged(false))
+            }
+            if store.canFramePhoto {
+                tab("구도", selected: store.isFraming, id: "framing", action: .framingTapped)
             }
             tab("색감", selected: store.isGrading, id: "color", action: .gradingChanged(true))
             if !store.isPanorama {
@@ -40,7 +43,7 @@ struct StillTools: View {
         } label: {
             HStack(spacing: 4) {
                 Text(title)
-                if id == "color" && store.grade.style != .original {
+                if id == "color" && store.grade.style != .original && !(store.canFramePhoto && store.photoCount > 1) {
                     Text(verbatim: "·")
                     Text(store.grade.style.title)
                 }

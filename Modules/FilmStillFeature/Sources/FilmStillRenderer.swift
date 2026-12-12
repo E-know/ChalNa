@@ -43,9 +43,9 @@ public actor FilmStillRenderer {
     }
 
     func jpeg(at seconds: Double, format: FilmStillFormat, grade: FilmGrade,
-              cover: PrintCover = .init()) async throws -> Data {
+              cover: PrintCover = .init(), framing: PrintFraming = .init()) async throws -> Data {
         guard let frame = try await frames(at: [seconds])[seconds] else { throw CocoaError(.fileReadCorruptFile) }
-        return try fullFrameJPEG(frame, format: format, grade: grade, cover: cover)
+        return try fullFrameJPEG(frame, format: format, grade: grade, cover: cover, framing: framing)
     }
 
     /// 같은 구도와 색감의 한 사진에서 4:5 페이지를 왼쪽부터 잘라 낸다.
@@ -87,8 +87,12 @@ public actor FilmStillRenderer {
 
     /// 칸의 순서를 지키고 합본 구도는 적용하지 않는다. 표지가 있으면 각 사진의 순번을 새긴다.
     func seriesJPEGs(_ strip: FilmStripSelection, format: FilmStillFormat, grade: FilmGrade = .init(),
-                     cover: PrintCover = .init()) async throws -> [Data] {
+                     cover: PrintCover = .init(), framing: [PrintFraming] = []) async throws -> [Data] {
         try Task.checkCancellation()
+        if case let .photos(set) = input, !framing.isEmpty {
+            guard framing.count == set.images.count, framing.allSatisfy(\.isValid)
+            else { throw CocoaError(.coderInvalidValue) }
+        }
         let times = strip.frames.map(\.seconds)
         let sources = try await frames(for: strip)
         var photos: [Data] = []
@@ -99,8 +103,15 @@ public actor FilmStillRenderer {
                 continue
             }
             guard let frame = sources[time] else { throw CocoaError(.fileReadCorruptFile) }
+            // 구도는 연작의 쪽 번호가 아닌 선택 당시의 사진 인덱스에 귀속된다.
+            var layout = PrintFraming()
+            if case .photos = input, !framing.isEmpty {
+                guard let sourceIndex = Int(exactly: time), framing.indices.contains(sourceIndex)
+                else { throw CocoaError(.coderInvalidValue) }
+                layout = framing[sourceIndex]
+            }
             photos.append(try fullFrameJPEG(frame, format: format, grade: grade, cover: cover,
-                                            page: index + 1, pageCount: times.count))
+                                            framing: layout, page: index + 1, pageCount: times.count))
         }
         try Task.checkCancellation()
         return photos
@@ -108,16 +119,26 @@ public actor FilmStillRenderer {
 
     /// 한 장씩 압축하고 다음 장을 시작하기 전에 중간 렌더링 자원을 해제한다.
     private func fullFrameJPEG(_ frame: CGImage, format: FilmStillFormat, grade: FilmGrade,
-                               cover: PrintCover, page: Int? = nil, pageCount: Int = 3) throws -> Data {
+                               cover: PrintCover, framing: PrintFraming, page: Int? = nil, pageCount: Int = 3) throws -> Data {
         try Task.checkCancellation()
         let data = try autoreleasepool {
             // 같은 원본에 먼저 색감을 적용해야 피드의 흐린 여백도 같은 톤이 된다.
             let canvas = PrintCoverGeometry(format: format, paper: cover.paper).photoInCoreImage
-            // 한 장 인화의 선명한 사진은 전체가 보인다. 흐린 복제 여백은 다시 집계하지 않는다.
             let source = grade.apply(to: sourceImage(frame))
-            let image = compose(source, canvas: canvas)
+            var crop: CIImage?
+            // 필름에서 뽑은 장면은 이미 구도와 글자가 확정되어 있다.
+            if case .photos = input, framing.fill {
+                guard framing.isValid else { throw CocoaError(.coderInvalidValue) }
+                if let transform = framing.fillTransform(from: source.extent, to: canvas) {
+                    crop = source.clampedToExtent()
+                        .transformed(by: transform, highQualityDownsample: true)
+                        .cropped(to: canvas)
+                }
+            }
+            let image = crop ?? compose(source, canvas: canvas)
+            // 잘린 바깥 부분과 전체 보기의 흐린 복제 여백은 색 표본에 포함하지 않는다.
             let palette = cover.paper == .palette
-                ? try PrintPalette(photos: [source], context: context, colorSpace: colorSpace) : nil
+                ? try PrintPalette(photos: [crop ?? source], context: context, colorSpace: colorSpace) : nil
             let sheet = try cover.background(format: format, page: page, pageCount: pageCount, palette: palette)
             try Task.checkCancellation()
             return try context.filmJPEG(sheet.map { image.composited(over: $0) } ?? image,

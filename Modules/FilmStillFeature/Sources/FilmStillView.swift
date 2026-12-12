@@ -201,6 +201,7 @@ public struct FilmStillView: View {
 
     private var controlsHeight: CGFloat {
         if store.isPanorama { return store.isGrading ? 424 : 360 }
+        if store.isFraming { return store.photoCount > 1 ? 444 : 374 }
         if store.photoCount > 0, !store.isGrading, !store.isDesigningCover {
             return store.isSeries ? 356 : 312
         }
@@ -212,10 +213,14 @@ public struct FilmStillView: View {
             if store.isPanorama { PanoramaPagePicker(store: store) }
             StillTools(store: store)
                 .disabled(isSaving)
-            if store.photoCount > 1, !store.isStrip, store.isGrading || store.isDesigningCover {
+            if store.photoCount > 1, !store.isStrip, store.isGrading || store.isDesigningCover || store.isFraming {
                 PhotoStripSelector(store: store)
             }
-            if store.isDesigningCover {
+            if store.isFraming {
+                PrintFramingControls(store: store)
+                    .disabled(isSaving)
+                if store.saveStatus != .idle { status.font(ChalNaTypography.label) }
+            } else if store.isDesigningCover {
                 PrintCoverControls(store: store)
                     .disabled(isSaving)
                 if store.saveStatus != .idle { status.font(ChalNaTypography.label) }

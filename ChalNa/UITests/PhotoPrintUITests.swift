@@ -106,6 +106,86 @@ final class PhotoPrintUITests: XCTestCase {
         XCTAssertTrue(app.buttons["home.printPhotos"].firstMatch.waitForExistence(timeout: 8))
     }
 
+    func testThreeFeedPhotosKeepIndependentFramingAndSaveCenteredPrints() throws {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        try selectPhotos(3, in: app)
+        let scroll = app.scrollViews.firstMatch
+        let save = app.buttons["filmStill.save"].firstMatch
+        let slider = app.sliders["framing.position"].firstMatch
+        let center = app.buttons["framing.center"].firstMatch
+        let fit = app.buttons["framing.fit"].firstMatch
+        let fill = app.buttons["framing.fill"].firstMatch
+
+        // 작은 기기에서는 채우기 선택 후 슬라이더와 저장 버튼이 화면 아래로 내려간다.
+        func reveal(_ element: XCUIElement) {
+            XCTAssertTrue(element.waitForExistence(timeout: 10))
+            if !element.isHittable || element.frame.maxY > scroll.frame.maxY {
+                if element.frame.midY < scroll.frame.midY { scroll.swipeDown() }
+                else { scroll.swipeUp() }
+            }
+            XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        }
+
+        func choose(_ id: String) {
+            let button = app.buttons[id].firstMatch
+            reveal(button)
+            tap(button)
+            XCTAssertTrue(button.wait(for: \.isSelected, toEqual: true, timeout: 8), id)
+        }
+
+        choose("filmStill.feed")
+        choose("filmStill.series")
+        // 이전 테스트에서 저장된 4:5 사진도 백지의 사진 영역에는 맞지 않아 구도를 조절할 수 있다.
+        choose("filmStill.cover")
+        choose("filmStill.cover.white")
+        choose("filmStill.framing")
+        choose("photoPrint.slot.0")
+        XCTAssertTrue(fit.isSelected)
+        XCTAssertFalse(slider.exists)
+        choose("framing.fill")
+        reveal(slider)
+        XCTAssertEqual(slider.value as? String, "50%")
+        XCTAssertTrue(center.waitForExistence(timeout: 6))
+        XCTAssertFalse(center.isEnabled)
+        slider.adjust(toNormalizedSliderPosition: 0.8)
+        XCTAssertTrue(center.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 20))
+        let moved = try XCTUnwrap(slider.value as? String)
+        XCTAssertNotEqual(moved, "50%")
+        saveScreenshot("photo-framing-first-moved", in: app)
+
+        choose("photoPrint.slot.1")
+        XCTAssertTrue(fit.wait(for: \.isSelected, toEqual: true, timeout: 6))
+        XCTAssertFalse(fill.isSelected)
+        XCTAssertTrue(slider.waitForNonExistence(timeout: 6))
+        XCTAssertFalse(center.exists)
+        saveScreenshot("photo-framing-second-fit", in: app)
+
+        choose("photoPrint.slot.0")
+        XCTAssertTrue(fill.wait(for: \.isSelected, toEqual: true, timeout: 6))
+        reveal(slider)
+        XCTAssertEqual(slider.value as? String, moved)
+        tap(center)
+        XCTAssertTrue(center.wait(for: \.isEnabled, toEqual: false, timeout: 6))
+        XCTAssertEqual(slider.value as? String, "50%")
+        XCTAssertTrue(fill.isSelected)
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 20))
+        XCTAssertTrue(save.label.contains("세 장"), save.label)
+        reveal(save)
+        saveScreenshot("photo-framing-first-centered", in: app)
+
+        let before = feedPrints()
+        tap(save)
+        XCTAssertTrue(app.staticTexts["filmStill.saved"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertFalse(save.isEnabled)
+        saveScreenshot("photo-framing-saved", in: app)
+        let additions = feedPrints().filter { before[$0.key] == nil }
+        XCTAssertEqual(additions.values.sorted(), ["ChalNa-01.jpg", "ChalNa-02.jpg", "ChalNa-03.jpg"])
+        tap(app.buttons["filmStill.close"].firstMatch)
+        XCTAssertTrue(app.buttons["home.printPhotos"].firstMatch.waitForExistence(timeout: 8))
+    }
+
     func testPaletteUsesTwoRowsForLargeTypeAndLocalizedTitle() throws {
         let app = XCUIApplication()
         for (language, label) in [("ja", "パレット"), ("en", "Palette")] {
@@ -126,6 +206,42 @@ final class PhotoPrintUITests: XCTestCase {
             XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 12))
             XCTAssertTrue(save.wait(for: \.isHittable, toEqual: true, timeout: 8))
             saveScreenshot("photo-palette-large-\(language)", in: app)
+            app.terminate()
+        }
+    }
+
+    func testSinglePrintFramingReadsWellInEnglishAndJapaneseWithLargeType() throws {
+        let app = XCUIApplication()
+        for (language, cropLabel, fillLabel) in [("en", "Crop", "Fill"), ("ja", "構図", "全面に表示")] {
+            try selectPhotos(1, in: app, language: language, largeType: true)
+            let crop = app.buttons["filmStill.framing"].firstMatch
+            let fit = app.buttons["framing.fit"].firstMatch
+            let fill = app.buttons["framing.fill"].firstMatch
+            let slider = app.sliders["framing.position"].firstMatch
+            let save = app.buttons["filmStill.save"].firstMatch
+            tap(crop)
+            XCTAssertEqual(crop.label, cropLabel)
+            XCTAssertTrue(fit.wait(for: \.isSelected, toEqual: true, timeout: 6))
+            XCTAssertFalse(slider.exists)
+            XCTAssertEqual(fill.label, fillLabel)
+            if !fill.isHittable { app.scrollViews.firstMatch.swipeUp() }
+            tap(fill)
+            XCTAssertTrue(fill.wait(for: \.isSelected, toEqual: true, timeout: 6))
+            XCTAssertTrue(slider.waitForExistence(timeout: 8))
+            if !save.isHittable { app.scrollViews.firstMatch.swipeUp() }
+            XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 15))
+            XCTAssertTrue(save.wait(for: \.isHittable, toEqual: true, timeout: 8))
+            XCTAssertTrue(slider.isHittable)
+            XCTAssertEqual(slider.value as? String, "50%")
+            saveScreenshot("photo-framing-large-\(language)", in: app)
+
+            tap(app.buttons["filmStill.panorama"].firstMatch)
+            XCTAssertFalse(crop.exists)
+            tap(app.buttons["filmStill.single"].firstMatch)
+            tap(crop)
+            XCTAssertTrue(fill.wait(for: \.isSelected, toEqual: true, timeout: 8))
+            tap(fit)
+            XCTAssertTrue(slider.waitForNonExistence(timeout: 8))
             app.terminate()
         }
     }
