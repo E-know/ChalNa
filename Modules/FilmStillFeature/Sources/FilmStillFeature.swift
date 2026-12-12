@@ -10,7 +10,7 @@ public struct FilmStillFeature {
         case idle, saving, saved, denied, failed
     }
 
-    enum Mode: Equatable, Sendable { case single, strip, series }
+    enum Mode: Equatable, Sendable { case single, strip, series, panorama }
     enum Editor: Equatable, Sendable { case scene, grading, cover }
     fileprivate enum Input: Equatable, Sendable {
         case movie(URL)
@@ -37,6 +37,18 @@ public struct FilmStillFeature {
         var mode: Mode = .single
         public var isStrip: Bool { mode == .strip }
         public var isSeries: Bool { mode == .series }
+        public var isPanorama: Bool { mode == .panorama }
+        public var panoramaCount = 2
+        public var panoramaPosition: Double = 0.5
+        public var panoramaPage: Int?
+        public var outputCount: Int {
+            switch mode {
+            case .single, .strip: 1
+            case .series: frameCount
+            case .panorama: panoramaCount
+            }
+        }
+        fileprivate var singleEditor: Editor = .grading
         public var strip: FilmStripSelection?
         public var selectedIndex = 0
         public var activeSeconds: Double {
@@ -61,9 +73,13 @@ public struct FilmStillFeature {
         public var thumbnails: [Data] = []
         // 모든 페이지의 렌더링에 성공한 결과만 게시한다.
         var renderedJPEGs: [Data] = []
-        public var seriesJPEGs: [Data] { isSeries ? renderedJPEGs : [] }
+        public var seriesJPEGs: [Data] { outputCount > 1 ? renderedJPEGs : [] }
         public var jpeg: Data? {
-            let index = isSeries ? selectedIndex : 0
+            let index = switch mode {
+            case .single, .strip: 0
+            case .series: selectedIndex
+            case .panorama: panoramaPage ?? 0
+            }
             return renderedJPEGs.indices.contains(index) ? renderedJPEGs[index] : nil
         }
         public var isRendering = false
@@ -108,6 +124,10 @@ public struct FilmStillFeature {
         case formatSelected(FilmStillFormat)
         case stripModeChanged(Bool)
         case seriesModeChanged(Bool)
+        case panoramaChanged(Bool)
+        case panoramaCountChanged(Int)
+        case panoramaPositionChanged(Double)
+        case panoramaPageSelected(Int?)
         case gradingChanged(Bool)
         case coverEditorChanged(Bool)
         case coverPaperSelected(PrintPaper)
@@ -144,8 +164,10 @@ public struct FilmStillFeature {
             switch action {
             case .task, .refreshStyle:
                 guard state.saveStatus != .saving else { return .none }
-                state.savedStyle = styles.read()
-                state.styleWriteFailed = false
+                if !state.isPanorama {
+                    state.savedStyle = styles.read()
+                    state.styleWriteFailed = false
+                }
                 guard case .task = action, state.source == nil, !state.isRendering, !state.loadFailed else { return .none }
                 return load(&state)
 
@@ -156,7 +178,7 @@ public struct FilmStillFeature {
                 return writeStyle(nil, state: &state)
 
             case .applyStyle:
-                guard state.canEdit, let style = state.savedStyle else { return .none }
+                guard state.canEdit, !state.isPanorama, let style = state.savedStyle else { return .none }
                 let previous = state.currentStyle
                 guard style != previous else { return .none }
                 state.format = style.format
@@ -192,7 +214,7 @@ public struct FilmStillFeature {
                 return .none
 
             case let .formatSelected(format):
-                guard state.canEdit, state.format != format else { return .none }
+                guard state.canEdit, !state.isPanorama, state.format != format else { return .none }
                 state.format = format
                 return render(&state)
 
@@ -203,10 +225,42 @@ public struct FilmStillFeature {
                 guard enabled || state.isSeries else { return .none }
                 return changeMode(enabled ? .series : .strip, state: &state)
 
+            case let .panoramaChanged(enabled):
+                guard state.canEdit, state.photoCount == 1, state.isPanorama != enabled else { return .none }
+                // 이어 보기에는 색감만 공유한다. 한 컷의 비율, 표지와 마지막 도구를 보존한다.
+                if enabled { state.singleEditor = state.editor }
+                state.mode = enabled ? .panorama : .single
+                state.editor = enabled ? .scene : state.singleEditor
+                state.panoramaPage = nil
+                let frame = render(&state)
+                return .merge(frame, refreshSwatches(&state))
+
+            case let .panoramaCountChanged(count):
+                guard state.canEdit, state.isPanorama, (2...3).contains(count),
+                      state.panoramaCount != count else { return .none }
+                state.panoramaCount = count
+                state.panoramaPage = nil
+                return render(&state)
+
+            case let .panoramaPositionChanged(position):
+                guard state.canEdit, state.isPanorama, state.editor == .scene, position.isFinite else { return .none }
+                let clamped = min(max(position, 0), 1)
+                guard clamped != state.panoramaPosition else { return .none }
+                state.panoramaPosition = clamped
+                return render(&state, delay: .milliseconds(16))
+
+            case let .panoramaPageSelected(page):
+                guard state.canEdit, state.isPanorama else { return .none }
+                if let page, !(0..<state.panoramaCount).contains(page) { return .none }
+                // 확대는 미리보기만 바꾼다. 저장과 공유에는 항상 모든 페이지를 쓴다.
+                state.panoramaPage = page
+                return .none
+
             case let .gradingChanged(enabled):
                 return changeEditor(enabled ? .grading : .scene, state: &state)
 
             case let .coverEditorChanged(enabled):
+                guard !state.isPanorama else { return .none }
                 return changeEditor(enabled ? .cover : .scene, state: &state)
 
             case let .coverPaperSelected(paper):
@@ -285,7 +339,7 @@ public struct FilmStillFeature {
                 return render(&state, delay: .milliseconds(80))
 
             case let .frameRendered(id, data):
-                guard !state.isSeries, state.requestID == id, state.isRendering else { return .none }
+                guard state.outputCount == 1, state.requestID == id, state.isRendering else { return .none }
                 state.isRendering = false
                 guard let data, !data.isEmpty else {
                     state.loadFailed = true
@@ -295,9 +349,9 @@ public struct FilmStillFeature {
                 return .none
 
             case let .seriesRendered(id, images):
-                guard state.isSeries, state.requestID == id, state.isRendering else { return .none }
+                guard state.outputCount > 1, state.requestID == id, state.isRendering else { return .none }
                 state.isRendering = false
-                guard let images, images.count == state.frameCount, images.allSatisfy({ !$0.isEmpty }) else {
+                guard let images, images.count == state.outputCount, images.allSatisfy({ !$0.isEmpty }) else {
                     state.loadFailed = true
                     return .none
                 }
@@ -314,7 +368,7 @@ public struct FilmStillFeature {
                 return save(&state)
 
             case let .saveFinished(id, result):
-                guard !state.isSeries, state.requestID == id, state.saveStatus == .saving else { return .none }
+                guard state.outputCount == 1, state.requestID == id, state.saveStatus == .saving else { return .none }
                 switch result {
                 case .ok: state.saveStatus = .saved
                 case .denied: state.saveStatus = .denied
@@ -323,7 +377,7 @@ public struct FilmStillFeature {
                 return .none
 
             case let .seriesSaveFinished(id, result):
-                guard state.isSeries, state.requestID == id, state.saveStatus == .saving else { return .none }
+                guard state.outputCount > 1, state.requestID == id, state.saveStatus == .saving else { return .none }
                 switch result {
                 case .saved: state.saveStatus = .saved
                 case .denied: state.saveStatus = .denied
@@ -346,7 +400,7 @@ public struct FilmStillFeature {
     }
 
     private func writeStyle(_ style: SavedPrintStyle?, state: inout State) -> Effect<Action> {
-        guard state.canEdit else { return .none }
+        guard state.canEdit, !state.isPanorama else { return .none }
         state.styleWriteFailed = false
         guard style != state.savedStyle else { return .none }
         guard styles.write(style) else {
@@ -358,7 +412,7 @@ public struct FilmStillFeature {
     }
 
     private func changeEditor(_ requested: Editor, state: inout State) -> Effect<Action> {
-        let editor: Editor = state.photoCount == 1 && requested == .scene ? .grading : requested
+        let editor: Editor = state.photoCount == 1 && !state.isPanorama && requested == .scene ? .grading : requested
         guard state.canEdit, state.editor != editor else { return .none }
         let wasGrading = state.isGrading
         state.editor = editor
@@ -425,6 +479,7 @@ public struct FilmStillFeature {
         // 새 장면을 고른 즉시 이전 JPEG의 공유·저장을 차단한다.
         state.renderedJPEGs = []
         let effect = Effect<Action>.run { [id = state.requestID, key = state.frameKey, mode = state.mode, strip = state.strip,
+                                           count = state.panoramaCount, position = state.panoramaPosition,
                                            format = state.format, grade = state.grade, cover = state.cover] send in
             if let delay { try await clock.sleep(for: delay) }
             try Task.checkCancellation()
@@ -440,6 +495,9 @@ public struct FilmStillFeature {
                 guard let strip else { await send(.seriesRendered(id, nil)); return }
                 let images = try? await source.seriesJPEGs(strip, format, grade, cover)
                 await send(.seriesRendered(id, images))
+            case .panorama:
+                let images = try? await source.panoramaJPEGs(count, position, grade)
+                await send(.seriesRendered(id, images))
             }
         }
         .cancellable(id: CancelID.frame(state.requestID))
@@ -449,10 +507,10 @@ public struct FilmStillFeature {
     private func save(_ state: inout State) -> Effect<Action> {
         guard let data = state.jpeg, !state.isRendering, !state.loadFailed,
               state.saveStatus != .saving, state.saveStatus != .saved else { return .none }
-        guard !state.isSeries || state.seriesJPEGs.count == state.frameCount else { return .none }
+        guard state.renderedJPEGs.count == state.outputCount else { return .none }
         state.saveStatus = .saving
         state.requestID &+= 1
-        if state.isSeries {
+        if state.outputCount > 1 {
             return .run { [id = state.requestID, images = state.seriesJPEGs] send in
                 await send(.seriesSaveFinished(id, seriesWriter(images)))
             }
@@ -471,6 +529,9 @@ struct FilmStillSource: Equatable, Sendable {
     let jpeg: @Sendable (Double, FilmStillFormat, FilmGrade, PrintCover) async throws -> Data
     let stripJPEG: @Sendable (FilmStripSelection, FilmStillFormat, FilmGrade, PrintCover) async throws -> Data
     let seriesJPEGs: @Sendable (FilmStripSelection, FilmStillFormat, FilmGrade, PrintCover) async throws -> [Data]
+    var panoramaJPEGs: @Sendable (Int, Double, FilmGrade) async throws -> [Data] = { _, _, _ in
+        throw CocoaError(.featureUnsupported)
+    }
     let swatches: @Sendable (Double) async throws -> [Data]
     let thumbnails: @Sendable (Int) async throws -> [Data]
 
@@ -487,6 +548,7 @@ private extension FilmStillSource {
             jpeg: { try await renderer.jpeg(at: $0, format: $1, grade: $2, cover: $3) },
             stripJPEG: { try await renderer.stripJPEG($0, format: $1, grade: $2, cover: $3) },
             seriesJPEGs: { try await renderer.seriesJPEGs($0, format: $1, grade: $2, cover: $3) },
+            panoramaJPEGs: { try await renderer.panoramaJPEGs(count: $0, position: $1, grade: $2) },
             swatches: { try await renderer.swatches(at: $0) },
             thumbnails: { try await renderer.thumbnails(count: $0) }
         )

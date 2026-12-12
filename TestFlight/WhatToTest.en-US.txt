@@ -1,5 +1,5 @@
-Make prints from photos on your phone
+Turn one landscape into a swipeable feed post
 
-Tap Photo prints on the home screen and pick one to three photos. Try a color and a cover with one photo, or drag each photo in a strip to adjust its crop.
+Open Photo prints, pick one landscape photo and tap Panorama. Choose two or three 4:5 photos. Drag to move your subject away from a seam, then tap each number to inspect that photo.
 
-Choose Feed 4:5 and save two or three photos separately. Tap each numbered thumbnail to check the cover. Make sure the order matches your selection and all the photos are saved. Printing photos does not use a film export.
+Try a different color and save while looking at one page. All pages should be saved at 1080 × 1350 without the guides or numbers. In Instagram, select them in order starting with 1 and check how they line up. You can stop at the preview.

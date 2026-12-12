@@ -48,6 +48,43 @@ struct PrintPhotoSetTests {
         #expect((after[kCGImagePropertyPixelHeight] as? Int) == 240)
     }
 
+    @Test func onlyOneLandscapePhotoCanUseTheFullThreePageWidth() throws {
+        // 파일에 저장된 가로·세로와 화면에 보이는 방향이 다를 수 있다.
+        for (width, height, orientation, expected) in [(3840, 1920, 1, "ABCD"), (1920, 3840, 7, "DBCA")] {
+            try autoreleasepool {
+                let url = try fixture(width: width, height: height, orientation: orientation)
+                defer { try? FileManager.default.removeItem(at: url) }
+                let single = try PrintPhotoInput(contentsOf: url, single: true)
+                let batch = try PrintPhotoInput(contentsOf: url)
+                #expect(single.image.width == 3240 && single.image.height == 1620)
+                #expect(try corners(single.image) == expected)
+                let thumbnail = try preview(single.thumbnail)
+                #expect(thumbnail.width == 240 && thumbnail.height == 120)
+                #expect(try corners(thumbnail) == expected)
+                #expect(batch.image.width == 1920 && batch.image.height == 960)
+                _ = try PrintPhotoSet(images: [single.image], thumbnails: [single.thumbnail])
+                #expect(throws: CocoaError.self) {
+                    try PrintPhotoSet(images: [single.image, batch.image], thumbnails: [single.thumbnail, batch.thumbnail])
+                }
+            }
+        }
+    }
+
+    @Test func portraitAndSquareStayBoundedAndSmallImagesAreNotUpscaled() throws {
+        for (width, height, orientation, expectedWidth, expectedHeight) in [
+            (3072, 1536, 6, 960, 1920), (2048, 2048, 1, 1920, 1920),
+            (900, 1800, 1, 900, 1800), (400, 200, 1, 400, 200),
+        ] {
+            try autoreleasepool {
+                let url = try fixture(width: width, height: height, orientation: orientation)
+                defer { try? FileManager.default.removeItem(at: url) }
+                let photo = try PrintPhotoInput(contentsOf: url, single: true)
+                #expect(photo.image.width == expectedWidth)
+                #expect(photo.image.height == expectedHeight)
+            }
+        }
+    }
+
     @Test(arguments: [1, 2, 3])
     func selectionOrderAspectProgressAndIdentity(count: Int) async throws {
         let urls = try [

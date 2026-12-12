@@ -139,5 +139,59 @@ final class PhotoPrintUITests: XCTestCase {
         app.buttons["filmStill.close"].firstMatch.tap()
         XCTAssertTrue(app.buttons["home.printPhotos"].firstMatch.waitForExistence(timeout: 6))
     }
+
+    func testPanoramaSavesAllThreePagesWhenSecondPageIsEnlarged() throws {
+        let app = XCUIApplication()
+        try selectPhotos(1, in: app)
+        app.buttons["filmStill.cover"].firstMatch.tap()
+        app.buttons["filmStill.cover.ink"].firstMatch.tap()
+        app.buttons["filmStill.panorama"].firstMatch.tap()
+        let save = app.buttons["filmStill.save"].firstMatch
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        XCTAssertTrue(save.label.contains("두 장"))
+        XCTAssertFalse(app.buttons["filmStill.cover"].exists)
+        XCTAssertFalse(app.buttons["filmStill.style"].exists)
+        let two = XCTAttachment(screenshot: app.screenshot())
+        two.name = "panorama-pair"
+        two.lifetime = .keepAlways
+        add(two)
+        app.buttons["panorama.count.3"].firstMatch.tap()
+        let crop = app.descendants(matching: .any)["panorama.crop"].firstMatch
+        XCTAssertTrue(crop.waitForExistence(timeout: 10))
+        let start = crop.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+        let end = crop.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15))
+        start.press(forDuration: 0.1, thenDragTo: end)
+        let center = app.buttons["panorama.center"].firstMatch
+        XCTAssertTrue(center.wait(for: \.isEnabled, toEqual: true, timeout: 4))
+        center.tap()
+        XCTAssertFalse(center.isEnabled)
+        app.buttons["panorama.page.2"].firstMatch.tap()
+        app.buttons["filmStill.color"].firstMatch.tap()
+        app.buttons["filmStill.print.sunset"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["panorama.page.2"].firstMatch.isSelected)
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 12))
+        XCTAssertTrue(save.label.contains("세 장"))
+        let zoom = XCTAttachment(screenshot: app.screenshot())
+        zoom.name = "panorama-color-zoom"
+        zoom.lifetime = .keepAlways
+        add(zoom)
+        let before = feedPrints()
+        if !save.isHittable { app.swipeUp() }
+        save.tap()
+        XCTAssertTrue(app.staticTexts["filmStill.saved"].firstMatch.waitForExistence(timeout: 12))
+        let additions = feedPrints().filter { before[$0.key] == nil }
+        XCTAssertEqual(additions.values.sorted(), ["ChalNa-01.jpg", "ChalNa-02.jpg", "ChalNa-03.jpg"])
+        app.buttons["filmStill.composition"].firstMatch.tap()
+        app.buttons["panorama.page.0"].firstMatch.tap()
+        let pages = XCTAttachment(screenshot: app.screenshot())
+        pages.name = "panorama-saved"
+        pages.lifetime = .keepAlways
+        add(pages)
+        XCTAssertFalse(save.isEnabled)
+        app.buttons["filmStill.single"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["filmStill.cover.ink"].firstMatch.isSelected)
+        XCTAssertTrue(app.buttons["filmStill.story"].firstMatch.isSelected)
+        app.buttons["filmStill.close"].firstMatch.tap()
+    }
 }
 #endif

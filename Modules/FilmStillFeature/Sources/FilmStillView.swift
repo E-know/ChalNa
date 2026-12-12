@@ -67,9 +67,9 @@ public struct FilmStillView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if store.isReady {
-                    if store.photoCount != 1 {
-                        ToolbarItem(placement: .principal) { modeSelector }
-                    }
+                    ToolbarItem(placement: .principal) { modeSelector }
+                }
+                if store.isReady && !store.isPanorama {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("내 사진 스타일", systemImage: store.savedStyle == nil ? "bookmark" : "bookmark.fill") {
                             store.send(.refreshStyle)
@@ -106,12 +106,17 @@ public struct FilmStillView: View {
 
     private var modeSelector: some View {
         HStack(spacing: 2) {
-            modeButton(.single, title: "한 컷", id: "single", action: .stripModeChanged(false))
-            modeButton(.strip, title: store.frameCount == 2 ? "두 컷" : "세 컷", id: "strip", action: .stripModeChanged(true))
-            modeButton(.series, title: store.frameCount == 2 ? "두 장 따로" : "세 장 따로", id: "series", action: .seriesModeChanged(true))
+            if store.photoCount == 1 {
+                modeButton(.single, title: "한 컷", id: "single", action: .panoramaChanged(false))
+                modeButton(.panorama, title: "이어 보기", id: "panorama", action: .panoramaChanged(true))
+            } else {
+                modeButton(.single, title: "한 컷", id: "single", action: .stripModeChanged(false))
+                modeButton(.strip, title: store.frameCount == 2 ? "두 컷" : "세 컷", id: "strip", action: .stripModeChanged(true))
+                modeButton(.series, title: store.frameCount == 2 ? "두 장 따로" : "세 장 따로", id: "series", action: .seriesModeChanged(true))
+            }
         }
         .padding(3)
-        .frame(minWidth: 218, idealWidth: 258, maxWidth: 258)
+        .frame(minWidth: store.photoCount == 1 ? 154 : 218, maxWidth: store.photoCount == 1 ? 206 : 258)
         .background(ChalNaColor.surface, in: RoundedRectangle(cornerRadius: ChalNaRadius.sm))
         .disabled(isSaving)
     }
@@ -136,11 +141,15 @@ public struct FilmStillView: View {
         .accessibilityIdentifier("filmStill.\(id)")
     }
 
-    private var formats: some View {
-        FilmAspectSelector(selection: store.format == .story ? .story : .feed, idPrefix: "filmStill") {
-            store.send(.formatSelected($0 == .story ? .story : .feed))
+    @ViewBuilder private var formats: some View {
+        if store.isPanorama {
+            PanoramaCountPicker(store: store)
+        } else {
+            FilmAspectSelector(selection: store.format == .story ? .story : .feed, idPrefix: "filmStill") {
+                store.send(.formatSelected($0 == .story ? .story : .feed))
+            }
+            .disabled(isSaving)
         }
-        .disabled(isSaving)
     }
 
     private func preview(height: CGFloat) -> some View {
@@ -155,6 +164,8 @@ public struct FilmStillView: View {
                     Button("다시 시도") { store.send(.retryTapped) }
                         .buttonStyle(.chalNa(.secondary, size: .md))
                 }
+            } else if store.isPanorama {
+                PanoramaPreview(store: store)
             } else if store.isSeries && store.photoCount == 0 {
                 FilmSeriesPreview(store: store, image: previewImage)
             } else if store.isStrip {
@@ -176,7 +187,7 @@ public struct FilmStillView: View {
                     .accessibilityLabel("선택한 장면")
                     .accessibilityIdentifier("filmStill.preview")
             }
-            if store.isRendering && (previewImage == nil || !store.isStrip) {
+            if store.isRendering && !store.isPanorama && (previewImage == nil || !store.isStrip) {
                 ProgressView()
                     .padding(12)
                     .background(ChalNaColor.bg, in: Circle())
@@ -189,6 +200,7 @@ public struct FilmStillView: View {
     }
 
     private var controlsHeight: CGFloat {
+        if store.isPanorama { return store.isGrading ? 424 : 360 }
         if store.photoCount > 0, !store.isGrading, !store.isDesigningCover {
             return store.isSeries ? 356 : 312
         }
@@ -197,6 +209,7 @@ public struct FilmStillView: View {
 
     private var controls: some View {
         VStack(spacing: 12) {
+            if store.isPanorama { PanoramaPagePicker(store: store) }
             StillTools(store: store)
                 .disabled(isSaving)
             if store.photoCount > 1, !store.isStrip, store.isGrading || store.isDesigningCover {
@@ -211,10 +224,23 @@ public struct FilmStillView: View {
                     .disabled(isSaving)
                 if store.saveStatus != .idle {
                     status.font(ChalNaTypography.label)
-                } else if store.mode != .single {
+                } else if store.isSeries || store.isStrip {
                     Text(store.frameCount == 2 ? LocalizedStringKey("두 컷에 같은 색감을 적용해요") : "세 컷에 같은 색감을 적용해요")
                         .font(ChalNaTypography.label)
                         .foregroundStyle(ChalNaColor.textSecondary)
+                }
+            } else if store.isPanorama {
+                Button("가운데 맞추기") { store.send(.panoramaPositionChanged(0.5)) }
+                    .buttonStyle(.chalNa(.ghost, size: .md))
+                    .accessibilityIdentifier("panorama.center")
+                    .disabled(isSaving || store.panoramaPosition == 0.5)
+                if store.saveStatus == .idle {
+                    Text("왼쪽부터 한 장씩 나눠 저장해요")
+                        .font(ChalNaTypography.label)
+                        .foregroundStyle(ChalNaColor.textSecondary)
+                        .multilineTextAlignment(.center)
+                } else {
+                    status.font(ChalNaTypography.label)
                 }
             } else {
                 sceneControls
@@ -292,29 +318,30 @@ public struct FilmStillView: View {
     }
 
     private var shareTitle: LocalizedStringKey {
-        guard store.isSeries else { return "사진 공유" }
-        return store.frameCount == 2 ? "두 장 공유" : "세 장 공유"
+        guard store.outputCount > 1 else { return "사진 공유" }
+        return store.outputCount == 2 ? "두 장 공유" : "세 장 공유"
     }
 
     private var saveTitle: LocalizedStringKey {
-        guard store.isSeries else { return "사진 저장" }
-        return store.frameCount == 2 ? "두 장 저장" : "세 장 저장"
+        guard store.outputCount > 1 else { return "사진 저장" }
+        return store.outputCount == 2 ? "두 장 저장" : "세 장 저장"
     }
 
     private var savedMessage: LocalizedStringKey {
+        if store.isPanorama { return "인스타그램에서 1번부터 선택해 주세요." }
         guard store.isSeries else { return "사진 앱에 저장했어요" }
         return store.frameCount == 2 ? "사진 앱에 두 장을 저장했어요" : "사진 앱에 세 장을 저장했어요"
     }
 
     @ViewBuilder private var actionButtons: some View {
         Group {
-            if store.isSeries, store.seriesJPEGs.count == store.frameCount, !store.isRendering {
+            if store.outputCount > 1, store.seriesJPEGs.count == store.outputCount, !store.isRendering {
                 ShareLink(items: SharedStill.numbered(store.seriesJPEGs)) { item in
                     SharePreview(item.filename, image: Image(uiImage: UIImage(data: item.data) ?? UIImage()))
                 } label: {
                     Text(shareTitle).frame(maxWidth: .infinity)
                 }
-            } else if !store.isSeries, let jpeg = store.jpeg, let image = previewImage, !store.isRendering {
+            } else if store.outputCount == 1, let jpeg = store.jpeg, let image = previewImage, !store.isRendering {
                 ShareLink(item: SharedStill(data: jpeg),
                           preview: SharePreview("찰나", image: Image(uiImage: image))) {
                     Text("사진 공유").frame(maxWidth: .infinity)
@@ -345,10 +372,11 @@ public struct FilmStillView: View {
     @ViewBuilder private var status: some View {
         switch store.saveStatus {
         case .idle, .saving:
+            let format: FilmStillFormat = store.isPanorama ? .feed : store.format
             HStack(spacing: 4) {
-                Text(verbatim: "\(store.format.width) × \(store.format.height)")
+                Text(verbatim: "\(format.width) × \(format.height)")
                     .monospacedDigit()
-                if store.isSeries { Text(store.frameCount == 2 ? LocalizedStringKey("· 2장") : "· 3장") }
+                if store.outputCount > 1 { Text(store.outputCount == 2 ? LocalizedStringKey("· 2장") : "· 3장") }
             }
         case .saved:
             Text(savedMessage)

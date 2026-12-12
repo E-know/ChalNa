@@ -48,6 +48,43 @@ public actor FilmStillRenderer {
         return try fullFrameJPEG(frame, format: format, grade: grade, cover: cover)
     }
 
+    /// 같은 구도와 색감의 한 사진에서 4:5 페이지를 왼쪽부터 잘라 낸다.
+    func panoramaJPEGs(count: Int, position: Double, grade: FilmGrade) async throws -> [Data] {
+        try Task.checkCancellation()
+        guard case let .photos(photos) = input, photos.images.count == 1,
+              (2...3).contains(count), position.isFinite, (0...1).contains(position)
+        else { throw CocoaError(.coderInvalidValue) }
+
+        let source = grade.apply(to: sourceImage(photos.images[0]))
+        let format = FilmStillFormat.feed
+        let page = CGRect(x: 0, y: 0, width: format.width, height: format.height)
+        let width = page.width * CGFloat(count)
+        let scale = max(width / source.extent.width, page.height / source.extent.height)
+        let extraX = max(0, source.extent.width * scale - width)
+        let extraY = max(0, source.extent.height * scale - page.height)
+        // Core Image의 원점은 좌하단이다. 위치 0에서 왼쪽이나 위쪽이 보이도록 한다.
+        let transform = CGAffineTransform(
+            a: scale, b: 0, c: 0, d: scale,
+            tx: -extraX * CGFloat(position), ty: -extraY * CGFloat(1 - position)
+        )
+        let panorama = source.clampedToExtent().transformed(by: transform, highQualityDownsample: true)
+        var pages: [Data] = []
+        for index in 0..<count {
+            try Task.checkCancellation()
+            // 원본에서 각 경계를 반올림하면 이어지는 픽셀이 어긋난다. 출력 좌표에서만 자른다.
+            let data = try autoreleasepool {
+                let rect = page.offsetBy(dx: page.width * CGFloat(index), dy: 0)
+                let tile = panorama.cropped(to: rect)
+                    .transformed(by: CGAffineTransform(translationX: -rect.minX, y: 0))
+                return try context.filmJPEG(tile, colorSpace: colorSpace, quality: 0.95)
+            }
+            guard !data.isEmpty else { throw CocoaError(.fileWriteUnknown) }
+            pages.append(data)
+        }
+        try Task.checkCancellation()
+        return pages
+    }
+
     /// 칸의 순서를 지키고 합본 구도는 적용하지 않는다. 표지가 있으면 각 사진의 순번을 새긴다.
     func seriesJPEGs(_ strip: FilmStripSelection, format: FilmStillFormat, grade: FilmGrade = .init(),
                      cover: PrintCover = .init()) async throws -> [Data] {

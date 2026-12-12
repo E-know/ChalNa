@@ -16,8 +16,9 @@ struct PrintPhotoSet: Equatable, Sendable {
 
     init(images: [CGImage], thumbnails: [Data]) throws {
         guard (1...3).contains(images.count), images.count == thumbnails.count,
-            images.allSatisfy({
-                min($0.width, $0.height) > 0 && max($0.width, $0.height) <= PrintPhotoInput.maxSide
+            images.allSatisfy({ image in
+                let limit = PrintPhotoInput.maxSide(single: images.count == 1, landscape: image.width > image.height)
+                return min(image.width, image.height) > 0 && max(image.width, image.height) <= limit
             }),
             thumbnails.allSatisfy({ !$0.isEmpty })
         else { throw CocoaError(.coderInvalidValue) }
@@ -31,7 +32,12 @@ struct PrintPhotoSet: Equatable, Sendable {
     ) async throws -> Self {
         try await load(count: items.count, photoAt: { index in
             try await PrintPhotoInput.receive { completion in
-                items[index].loadTransferable(type: PrintPhotoInput.self, completionHandler: completion)
+                if items.count == 1 {
+                    return items[index].loadTransferable(type: SinglePhotoTransfer.self) { result in
+                        completion(result.map { $0?.photo })
+                    }
+                }
+                return items[index].loadTransferable(type: PrintPhotoInput.self, completionHandler: completion)
             }
         }, progress: progress)
     }
@@ -57,10 +63,25 @@ struct PrintPhotoSet: Equatable, Sendable {
     }
 }
 
+/// 선택기 요청마다 별도 타입을 지정해 단일 사진의 해상도 설정이 다른 요청에 섞이지 않도록 한다.
+private struct SinglePhotoTransfer: Transferable {
+    let photo: PrintPhotoInput
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .image) { file in
+            SinglePhotoTransfer(photo: try PrintPhotoInput(contentsOf: file.file, single: true))
+        }
+    }
+}
+
 struct PrintPhotoInput: Transferable {
-    static let maxSide = 1920
     let image: CGImage
     let thumbnail: Data
+
+    // 가로 한 장의 최대 픽셀 수는 기존 세 장(1920² × 3)보다 작다.
+    fileprivate static func maxSide(single: Bool, landscape: Bool) -> Int {
+        single && landscape ? 3 * FilmStillFormat.feed.width : 1920
+    }
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(importedContentType: .image) { file in
@@ -93,7 +114,7 @@ struct PrintPhotoInput: Transferable {
         }
     }
 
-    init(contentsOf url: URL) throws {
+    init(contentsOf url: URL, single: Bool = false) throws {
         self.image = try autoreleasepool {
             try Task.checkCancellation()
             guard url.isFileURL,
@@ -111,20 +132,25 @@ struct PrintPhotoInput: Transferable {
                 let height = properties[kCGImagePropertyPixelHeight] as? Int,
                 min(width, height) > 0
             else { throw CocoaError(.fileReadCorruptFile) }
+            // EXIF 방향 5~8은 회전·반전을 적용한 뒤 너비와 높이가 바뀐다.
+            let orientation = properties[kCGImagePropertyOrientation] as? Int ?? 1
+            let landscape = (5...8).contains(orientation) ? height > width : width > height
+            let limit = Self.maxSide(single: single, landscape: landscape)
             let options: [CFString: Any] = [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
                 kCGImageSourceShouldCacheImmediately: true,
-                kCGImageSourceThumbnailMaxPixelSize: min(max(width, height), Self.maxSide),
+                kCGImageSourceThumbnailMaxPixelSize: min(max(width, height), limit),
                 kCGImageSourceDecodeRequest: kCGImageSourceDecodeToSDR,
             ]
             guard let decoded = CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary),
                 CGImageSourceGetStatusAtIndex(source, index) == .statusComplete,
-                max(decoded.width, decoded.height) <= Self.maxSide
+                max(decoded.width, decoded.height) <= limit
             else { throw CocoaError(.fileReadCorruptFile) }
             try Task.checkCancellation()
             // 원본 데이터 공급자나 메타데이터를 참조하지 않는 비트맵만 남긴다.
-            return try Self.bitmap(decoded, maxSide: Self.maxSide)
+            let finalLimit = Self.maxSide(single: single, landscape: decoded.width > decoded.height)
+            return try Self.bitmap(decoded, maxSide: finalLimit)
         }
         try Task.checkCancellation()
         let preview = try Self.bitmap(image, maxSide: 240)

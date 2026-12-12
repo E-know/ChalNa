@@ -167,6 +167,126 @@ struct PhotoPrintRendererTests {
         #expect(recovered.count == 2)
     }
 
+    @Test(arguments: [2, 3])
+    func panoramaKeepsEveryColumnAroundEachSeamInLeftToRightOrder(count: Int) async throws {
+        let context = try #require(CGContext(
+            data: nil, width: 1080 * count, height: 1350, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ))
+        func stripe(_ x: Int, width: Int, brightness: Int) {
+            let value = CGFloat(brightness) / 255
+            context.setFillColor(red: value, green: value, blue: value, alpha: 1)
+            context.fill(CGRect(x: x, y: 0, width: width, height: 1350))
+        }
+        let levels = [54, 130, 202]
+        for index in 0..<count {
+            stripe(1080 * index, width: 1080, brightness: levels[index])
+        }
+        // 이음새 양쪽의 한 픽셀 단위 명암 부호로 경계 중복과 누락을 구별한다.
+        let pattern = [52, 174, 32, 224, 68, 200, 40, 146]
+        for seam in 1..<count {
+            for (offset, tone) in pattern.enumerated() {
+                stripe(1080 * seam - 4 + offset, width: 1, brightness: tone)
+            }
+        }
+        let original = try #require(context.makeImage())
+        let renderer = FilmStillRenderer(photos: try PrintPhotoSet(images: [original], thumbnails: [Data([1])]))
+        let result = try await renderer.panoramaJPEGs(count: count, position: 0.5, grade: .init())
+        try #require(result.count == count)
+        let pages = try result.map(decode)
+        for (index, page) in pages.enumerated() {
+            #expect(page.width == 1080 && page.height == 1350)
+            for y in [0, 675, 1349] {
+                let sample = try pixel(page, x: 540, y: y)
+                #expect(abs(sample.g - levels[index]) < 12)
+            }
+        }
+        for seam in 1..<count {
+            for (offset, tone) in pattern.enumerated() {
+                let x = 1080 * seam - 4 + offset
+                let sample = try pixel(pages[x / 1080], x: x % 1080, y: 675)
+                #expect(abs(sample.g - tone) < 18)
+            }
+        }
+    }
+
+    @Test(arguments: [2, 3])
+    func panoramaCropUsesLeftOrTopAtZeroAndRightOrBottomAtOne(count: Int) async throws {
+        for horizontal in [true, false] {
+            let width = horizontal ? 960 : 150
+            let height = horizontal ? 150 : 960
+            let context = try #require(CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+            ))
+            for index in 0..<3 {
+                context.setFillColor(red: index == 0 ? 1 : 0, green: index == 1 ? 1 : 0,
+                                     blue: index == 2 ? 1 : 0, alpha: 1)
+                context.fill(horizontal
+                    ? CGRect(x: index * 320, y: 0, width: 320, height: height)
+                    : CGRect(x: 0, y: (2 - index) * 320, width: width, height: 320))
+            }
+            let original = try #require(context.makeImage())
+            let renderer = FilmStillRenderer(photos: try PrintPhotoSet(images: [original], thumbnails: [Data([1])]))
+            for position: Double in [0, 0.5, 1] {
+                let pages = try await renderer.panoramaJPEGs(count: count, position: position, grade: .init())
+                try #require(pages.count == count)
+                for bytes in pages {
+                    let value = try pixel(decode(bytes), x: 540, y: 675)
+                    #expect(position == 0 ? value.isRed : position == 1 ? value.isBlue : value.isGreen)
+                }
+            }
+        }
+    }
+
+    @Test func panoramaGradeReachesBothSidesWithoutSourceMetadata() async throws {
+        let tagged = try jpeg(fixture(0), tagged: true)
+        let input = try metadata(tagged)
+        try #require(input[kCGImagePropertyGPSDictionary] != nil)
+        let set = try PrintPhotoSet(images: [decode(tagged)], thumbnails: [tagged])
+        let renderer = FilmStillRenderer(photos: set)
+        let neutral = try await renderer.panoramaJPEGs(count: 2, position: 0.5, grade: .init())
+        let zero = try await renderer.panoramaJPEGs(count: 2, position: 0.5, grade: .init(style: .silver, intensity: 0))
+        #expect(neutral == zero)
+        let graded = try await renderer.panoramaJPEGs(count: 2, position: 0.5, grade: .init(style: .silver))
+        try #require(graded.count == 2 && neutral.count == 2)
+        for (index, bytes) in graded.enumerated() {
+            let output = try metadata(bytes)
+            #expect(output[kCGImagePropertyGPSDictionary] == nil)
+            let exif = output[kCGImagePropertyExifDictionary] as? [CFString: Any]
+            #expect(exif?[kCGImagePropertyExifDateTimeOriginal] == nil)
+            #expect(try pixel(decode(bytes), x: 540, y: 675).chroma < 10)
+            #expect(try pixel(decode(neutral[index]), x: 540, y: 675).chroma > 160)
+        }
+    }
+
+    @Test func panoramaRejectsInvalidRequestsAndRecoversAfterCancellation() async throws {
+        let renderer = FilmStillRenderer(photos: try photos(1))
+        for invalid in [FilmStillRenderer(url: URL(fileURLWithPath: "/unused.mov")),
+                        FilmStillRenderer(photos: try photos(2)), FilmStillRenderer(photos: try photos(3))] {
+            await #expect(throws: CocoaError.self) {
+                try await invalid.panoramaJPEGs(count: 2, position: 0.5, grade: .init())
+            }
+        }
+        for invalid in [Int.min, 0, 1, 4, Int.max] {
+            await #expect(throws: CocoaError.self) {
+                try await renderer.panoramaJPEGs(count: invalid, position: 0.5, grade: .init())
+            }
+        }
+        for invalid: Double in [-0.01, 1.01, .nan, .infinity, -.infinity] {
+            await #expect(throws: CocoaError.self) {
+                try await renderer.panoramaJPEGs(count: 3, position: invalid, grade: .init())
+            }
+        }
+        let cancelled = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await renderer.panoramaJPEGs(count: 2, position: 0.5, grade: .init())
+        }
+        await #expect(throws: CancellationError.self) { try await cancelled.value }
+        let retry = try await renderer.panoramaJPEGs(count: 3, position: 0.5, grade: .init())
+        #expect(retry.count == 3)
+    }
+
     private func strip(_ indices: [Int], position: Double = 0.5) -> FilmStripSelection {
         FilmStripSelection(frames: indices.map { FilmStripFrame(seconds: Double($0), position: position) }, paper: .ink)
     }
