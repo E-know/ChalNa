@@ -78,8 +78,10 @@ check "cornerRadius 리터럴" 'cornerRadius *[:=(] *[0-9]' \
 #    아래 8개였던 예외 중 LabelEditorView.swift·ClipLabel.swift·ThumbnailPreset.swift·
 #    MediaThumb.swift 는 실제 매치가 없어(죽은 예외) 제거했다 — 죽은 예외는 그 파일에
 #    새로 들어오는 진짜 위반을 영구히 가린다.
+#    PrintPaper.white는 저장된 표지 종류다. 해당 switch의 이름 한 줄만 제외한다.
 check "흰색 하드코딩" '(Color\.white|\.white\b|Color\(white:|UIColor\(white:)' \
   'DesignSystem/Sources/Tokens/' \
+  'FilmStillFeature/Sources/PrintCoverControls.swift:.*case PrintPaper\.white: "백지"$' \
   'Models/Sources/LyricsStamp.swift:.*\.foregroundColor: UIColor\.white' \
   'CompositionService/Sources/CompositionService.swift' \
   'TimelineFeature/Sources/Components/ClipLabelText.swift' \

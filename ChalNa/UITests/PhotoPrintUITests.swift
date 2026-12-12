@@ -4,7 +4,8 @@ import XCTest
 
 @MainActor
 final class PhotoPrintUITests: XCTestCase {
-    private func selectPhotos(_ count: Int, in app: XCUIApplication) throws {
+    private func selectPhotos(_ count: Int, in app: XCUIApplication, language: String = "ko",
+                              largeType: Bool = false) throws {
         continueAfterFailure = false
         let simulator = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] ?? ""
         try XCTSkipUnless(simulator.hasPrefix("ChalNa-") && simulator.hasSuffix("-Studio"),
@@ -13,7 +14,10 @@ final class PhotoPrintUITests: XCTestCase {
                           "테스트 사진을 설치한 전용 시뮬레이터에서만 실행합니다.")
         app.launchEnvironment["CHALNA_APP_MODE"] = "devMock"
         app.launchEnvironment["CHALNA_UI_TEST_ISOLATE_EXPORT_QUOTA"] = "1"
-        app.launchArguments = ["-AppleLanguages", "(ko)", "-appLanguage", "ko"]
+        app.launchArguments = ["-AppleLanguages", "(ko)", "-appLanguage", language]
+        if largeType {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"]
+        }
         app.launch()
         let open = app.buttons["home.printPhotos"].firstMatch
         XCTAssertTrue(open.waitForExistence(timeout: 12))
@@ -63,6 +67,67 @@ final class PhotoPrintUITests: XCTestCase {
         XCTAssertEqual(additions.values.sorted(), ["ChalNa-01.jpg", "ChalNa-02.jpg"])
         app.buttons["filmStill.close"].firstMatch.tap()
         XCTAssertTrue(app.buttons["home.newFilm"].firstMatch.waitForExistence(timeout: 6))
+    }
+
+    func testPaletteFromThreePhotosSurvivesSwitchToNumberedFeedSeries() throws {
+        let app = XCUIApplication()
+        try selectPhotos(3, in: app)
+        let save = app.buttons["filmStill.save"].firstMatch
+        tap(app.buttons["filmStill.feed"].firstMatch)
+        tap(app.buttons["filmStill.cover"].firstMatch)
+        let palette = app.buttons["filmStill.cover.palette"].firstMatch
+        tap(palette)
+        XCTAssertTrue(palette.wait(for: \.isSelected, toEqual: true, timeout: 8))
+        let title = app.textFields["filmStill.coverTitle"].firstMatch
+        tap(title)
+        title.typeText("Jeju, late summer\n")
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 12))
+        XCTAssertTrue(save.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        saveScreenshot("photo-palette-strip", in: app)
+
+        tap(app.buttons["filmStill.series"].firstMatch)
+        XCTAssertTrue(palette.wait(for: \.isSelected, toEqual: true, timeout: 8))
+        XCTAssertEqual(title.value as? String, "Jeju, late summer")
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 15))
+        XCTAssertTrue(save.label.contains("세 장"), save.label)
+        for index in 0..<3 {
+            let page = app.buttons["photoPrint.slot.\(index)"].firstMatch
+            tap(page)
+            XCTAssertTrue(page.wait(for: \.isSelected, toEqual: true, timeout: 6))
+            saveScreenshot("photo-palette-page-\(index + 1)", in: app)
+        }
+
+        let before = feedPrints()
+        tap(save)
+        XCTAssertTrue(app.staticTexts["filmStill.saved"].firstMatch.waitForExistence(timeout: 12))
+        let added = feedPrints().filter { before[$0.key] == nil }
+        XCTAssertEqual(added.values.sorted(), ["ChalNa-01.jpg", "ChalNa-02.jpg", "ChalNa-03.jpg"])
+        tap(app.buttons["filmStill.close"].firstMatch)
+        XCTAssertTrue(app.buttons["home.printPhotos"].firstMatch.waitForExistence(timeout: 8))
+    }
+
+    func testPaletteUsesTwoRowsForLargeTypeAndLocalizedTitle() throws {
+        let app = XCUIApplication()
+        for (language, label) in [("ja", "パレット"), ("en", "Palette")] {
+            try selectPhotos(1, in: app, language: language, largeType: true)
+            tap(app.buttons["filmStill.cover"].firstMatch)
+            let palette = app.buttons["filmStill.cover.palette"].firstMatch
+            let none = app.buttons["filmStill.cover.none"].firstMatch
+            XCTAssertTrue(palette.waitForExistence(timeout: 8))
+            XCTAssertEqual(palette.label, label)
+            XCTAssertGreaterThan(palette.frame.minY, none.frame.midY)
+            XCTAssertGreaterThanOrEqual(palette.frame.height, 44)
+            if !palette.isHittable { app.scrollViews.firstMatch.swipeUp() }
+            tap(palette)
+            XCTAssertTrue(palette.wait(for: \.isSelected, toEqual: true, timeout: 6))
+            XCTAssertTrue(app.textFields["filmStill.coverTitle"].firstMatch.waitForExistence(timeout: 5))
+            let save = app.buttons["filmStill.save"].firstMatch
+            if !save.isHittable { app.scrollViews.firstMatch.swipeUp() }
+            XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 12))
+            XCTAssertTrue(save.wait(for: \.isHittable, toEqual: true, timeout: 8))
+            saveScreenshot("photo-palette-large-\(language)", in: app)
+            app.terminate()
+        }
     }
 
     private func feedPrints() -> [String: String] {

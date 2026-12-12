@@ -1,5 +1,5 @@
-Make a 4.5-second Story with three photos
+Make a Palette cover from the colors in your photos
 
-Select three photos for a film. Open Photo timing and choose 1.5 seconds. Check that the total changes from 9 to 4.5 seconds in the preview, then apply and compare the finished film with the video saved to Photos.
+Pick three photos with different colors. Under Cover, choose Palette. Look for tinted paper and a thin color strip beneath the image. A three-frame print shows one color from each frame, starting with the top photo. Reframe one photo and check how its color changes.
 
-Try all five timings from 0.5 to 3 seconds. Apply Restore previous timing to check that your earlier trims return. Mix in a video and a Live Photo and make sure only still photos change length.
+For a 4:5 feed post, enter a title and switch to three separate prints. Each page has its own three shades and a page number. Compare the saved photos with the previews. Apply the saved style to a different photo and check that its colors come from the new image.

@@ -4,13 +4,20 @@ import SwiftUI
 
 struct PrintCoverControls: View {
     let store: StoreOf<FilmStillFeature>
+    @Environment(\.dynamicTypeSize) private var typeSize
     @FocusState private var focused: Bool
 
     var body: some View {
         VStack(spacing: 10) {
-            HStack(spacing: 6) {
-                ForEach(PrintPaper.allCases, id: \.self) { paper in
-                    choice(paper)
+            if typeSize >= .xxLarge {
+                twoRows
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        ForEach(PrintPaper.allCases, id: \.self) { choice($0) }
+                    }
+                    .frame(minWidth: 302)
+                    twoRows
                 }
             }
             if store.cover.paper == .none {
@@ -30,14 +37,25 @@ struct PrintCoverControls: View {
         }
     }
 
+    private var twoRows: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 2), spacing: 6) {
+            ForEach(PrintPaper.allCases, id: \.self) { choice($0) }
+        }
+    }
+
     private func choice(_ paper: PrintPaper) -> some View {
         let selected = paper == store.cover.paper
-        let title: LocalizedStringKey = paper == .none ? "없음" : (paper == .ink ? "먹지" : "백지")
+        let title: LocalizedStringKey = switch paper {
+        case .none: "없음"
+        case PrintPaper.white: "백지"
+        case .ink: "먹지"
+        case .palette: "팔레트"
+        }
         return Button {
             store.send(.coverPaperSelected(paper))
         } label: {
             HStack(spacing: 6) {
-                if paper != .none {
+                if paper != .none && paper != .palette {
                     RoundedRectangle(cornerRadius: ChalNaRadius.xxs)
                         .fill(paper == .ink ? ChalNaColor.textPrimary : ChalNaColor.surfaceRaised)
                         .overlay(RoundedRectangle(cornerRadius: ChalNaRadius.xxs).stroke(ChalNaColor.border))
@@ -56,6 +74,7 @@ struct PrintCoverControls: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(title))
+        .accessibilityHint(paper == .palette ? Text("사진에서 뽑은 색으로 종이와 색 띠를 만들어요") : Text(""))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("filmStill.cover.\(paper.rawValue)")
     }

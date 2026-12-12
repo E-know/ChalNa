@@ -154,6 +154,7 @@ struct PrintStyleSheet: View {
         if style.coverPaper == .none {
             return Text(style.stripPaper == .light ? LocalizedStringKey("흰색 인화지") : "검정 인화지")
         }
+        if style.coverPaper == .palette { return Text("팔레트 표지") }
         return Text(style.coverPaper == .ink ? LocalizedStringKey("먹지 표지") : "백지 표지")
     }
 }

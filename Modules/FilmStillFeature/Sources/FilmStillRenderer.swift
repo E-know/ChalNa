@@ -113,8 +113,13 @@ public actor FilmStillRenderer {
         let data = try autoreleasepool {
             // 같은 원본에 먼저 색감을 적용해야 피드의 흐린 여백도 같은 톤이 된다.
             let canvas = PrintCoverGeometry(format: format, paper: cover.paper).photoInCoreImage
-            let image = compose(grade.apply(to: sourceImage(frame)), canvas: canvas)
-            let sheet = try cover.background(format: format, page: page, pageCount: pageCount)
+            // 한 장 인화의 선명한 사진은 전체가 보인다. 흐린 복제 여백은 다시 집계하지 않는다.
+            let source = grade.apply(to: sourceImage(frame))
+            let image = compose(source, canvas: canvas)
+            let palette = cover.paper == .palette
+                ? try PrintPalette(photos: [source], context: context, colorSpace: colorSpace) : nil
+            let sheet = try cover.background(format: format, page: page, pageCount: pageCount, palette: palette)
+            try Task.checkCancellation()
             return try context.filmJPEG(sheet.map { image.composited(over: $0) } ?? image,
                                         colorSpace: colorSpace, quality: 0.95)
         }
@@ -133,8 +138,7 @@ public actor FilmStillRenderer {
         let data = try autoreleasepool {
             let geometry = FilmStripGeometry(format: format, paper: cover.paper, count: strip.frames.count)
             let canvas = CGRect(x: 0, y: 0, width: format.width, height: format.height)
-            let paper = CIColor(cgColor: UIColor(strip.paper.color).cgColor)
-            var output = try cover.background(format: format) ?? CIImage(color: paper).cropped(to: canvas)
+            var rows: [CIImage] = []
             for (index, selection) in strip.frames.enumerated() {
                 try Task.checkCancellation()
                 guard let frame = frames[selection.seconds] else { throw CocoaError(.fileReadCorruptFile) }
@@ -158,8 +162,15 @@ public actor FilmStillRenderer {
                 let row = source.clampedToExtent()
                     .transformed(by: transform, highQualityDownsample: true)
                     .cropped(to: cell)
-                output = row.composited(over: output)
+                rows.append(row)
             }
+            // 실제 칸에 남긴 영역만 위에서 아래 순서로 읽는다. CIImage는 압축 전의 연산을 공유한다.
+            let palette = cover.paper == .palette
+                ? try PrintPalette(photos: rows, context: context, colorSpace: colorSpace) : nil
+            let paper = CIColor(cgColor: UIColor(strip.paper.color).cgColor)
+            var output = try cover.background(format: format, palette: palette) ?? CIImage(color: paper).cropped(to: canvas)
+            for row in rows { output = row.composited(over: output) }
+            try Task.checkCancellation()
             return try context.filmJPEG(output.cropped(to: canvas), colorSpace: colorSpace, quality: 0.95)
         }
         try Task.checkCancellation()

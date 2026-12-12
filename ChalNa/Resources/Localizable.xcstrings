@@ -8523,6 +8523,57 @@
           }
         }
       }
+    },
+    "팔레트" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Palette"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "パレット"
+          }
+        }
+      }
+    },
+    "사진에서 뽑은 색으로 종이와 색 띠를 만들어요" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uses colors from your photo to tint the paper and make a color strip."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写真から抽出した色で用紙とカラーバーを作ります"
+          }
+        }
+      }
+    },
+    "팔레트 표지" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Palette cover"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "パレット表紙"
+          }
+        }
+      }
     }
   },
   "version" : "1.1"
