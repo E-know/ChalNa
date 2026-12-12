@@ -45,6 +45,53 @@ final class HomeLibraryCoverUITests: XCTestCase {
         XCTAssertTrue(newVlog.isHittable, "한도에 도달하면 홈에 남아 있어야 한다")
     }
 
+    func testStillFromCompletedFilmAndLibrary() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["CHALNA_APP_MODE"] = "devMock"
+        app.launchEnvironment["CHALNA_UI_TEST_ISOLATE_EXPORT_QUOTA"] = "1"
+        app.launchArguments += ["-AppleLanguages", "(ko)", "-filmStorageMode", "appAndPhotos"]
+        app.launch()
+        let title = "한 장 " + UUID().uuidString.prefix(8)
+        let home = createFilm(in: app, title: title, keepAppCopy: true)
+        let entry = app.buttons["filmStill.open"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        entry.tap()
+        let share = app.buttons["filmStill.share"].firstMatch
+        let save = app.buttons["filmStill.save"].firstMatch
+        let feed = app.buttons["filmStill.feed"].firstMatch
+        let close = app.buttons["filmStill.close"].firstMatch
+        XCTAssertTrue(feed.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["1080 × 1920"].waitForExistence(timeout: 5))
+        feed.tap()
+        XCTAssertTrue(app.staticTexts["1080 × 1350"].waitForExistence(timeout: 5))
+        let scrubber = app.descendants(matching: .any)["filmStill.timeline"].firstMatch
+        XCTAssertTrue(scrubber.waitForExistence(timeout: 5))
+        let initial = scrubber.value as? String
+        scrubber.coordinate(withNormalizedOffset: CGVector(dx: 0.78, dy: 0.8)).tap()
+        XCTAssertNotEqual(scrubber.value as? String, initial)
+        XCTAssertTrue(share.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        XCTAssertTrue(save.isEnabled && save.isHittable)
+        save.tap()
+        XCTAssertTrue(app.staticTexts["filmStill.saved"].waitForExistence(timeout: 12))
+        XCTAssertFalse(save.isEnabled)
+        XCTAssertTrue(share.isEnabled)
+        close.tap()
+        XCTAssertTrue(home.waitForExistence(timeout: 5))
+        home.tap()
+        let poster = app.buttons["home.latestFilm"].firstMatch
+        XCTAssertTrue(poster.waitForExistence(timeout: 10))
+        XCTAssertTrue(poster.label.contains(title))
+        poster.tap()
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        if !entry.isHittable { app.swipeUp() }
+        entry.tap()
+        XCTAssertTrue(feed.waitForExistence(timeout: 10))
+        XCTAssertTrue(share.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        XCTAssertTrue(save.isEnabled)
+        close.tap()
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+    }
+
     #if targetEnvironment(simulator)
     func testDeletingExportFromPhotosKeepsFilmRecordAndDisablesPlayback() throws {
         try checkPlaybackAfterDeletingFromPhotos(keepAppCopy: false)

@@ -3,6 +3,7 @@ import AVFoundation
 import AVKit
 import ComposableArchitecture
 import DesignSystem
+import FilmStillFeature
 import Models
 import SwiftUI
 
@@ -10,6 +11,7 @@ public struct ExportView: View {
     @Environment(EditSession.self) private var session
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
+    @State private var showsStillEditor = false
     @State private var returningFromSettings = false
     @Bindable var store: StoreOf<ExportFeature>
 
@@ -92,6 +94,11 @@ public struct ExportView: View {
             guard phase == .active, returningFromSettings else { return }
             returningFromSettings = false
             store.send(.saveToPhotoLibraryTapped)
+        }
+        .fullScreenCover(isPresented: $showsStillEditor) {
+            if let url = store.exportedURL {
+                FilmStillView(url: url)
+            }
         }
         .fullScreenCover(isPresented: $store.isPlayerPresented.sending(\.playerPresentedChanged)) {
             if let url = store.exportedURL {
@@ -221,6 +228,10 @@ public struct ExportView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(ChalNaColor.selection, in: RoundedRectangle(cornerRadius: ChalNaRadius.sm))
         } else {
+            if store.exportedURL != nil {
+                FilmStillButton { showsStillEditor = true }
+                    .disabled(store.isSaving)
+            }
             saveRow(photo: true)
             if store.photoStatus == .saved || store.storageMode == .appAndPhotos { saveRow(photo: false) }
         }

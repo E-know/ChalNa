@@ -1,4 +1,5 @@
-Keep every scene in your film
+Make a still
 
-Mix videos and Live Photos, trim or rotate a middle scene, then check the order and lyric timing in your exported film.
-If a clip can’t load, you’ll see its number. Failed and interrupted renders no longer count toward your limit. Retrying a save to Photos after a successful export won’t cost another export.
+Open a finished film or a film in your library and tap Make a still. Scrub to a favorite moment and save or share a Story (9:16) or Feed (4:5) photo.
+
+Feed keeps the full frame, including the date and captions, with softly blurred sides. Try changing frames quickly and check that the saved photo matches the preview. Stills do not count toward your video limit.

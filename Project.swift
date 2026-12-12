@@ -71,8 +71,18 @@ let project = Project(
             ]
         ),
         Module.framework(
+            name: "FilmStillFeature",
+            dependencies: [
+                .target(name: "DesignSystem"),
+                .target(name: "Models"),
+                .target(name: "AppCore"),
+                .external(name: "ComposableArchitecture"),
+            ]
+        ),
+        Module.framework(
             name: "ExportFeature",
             dependencies: [
+                .target(name: "FilmStillFeature"),
                 .target(name: "AppCore"),
                 .target(name: "AnalyticsService"),
                 .target(name: "Models"),
@@ -102,6 +112,7 @@ let project = Project(
         Module.framework(
             name: "FilmDetailFeature",
             dependencies: [
+                .target(name: "FilmStillFeature"),
                 .target(name: "AppCore"),
                 .target(name: "AnalyticsService"),
                 .target(name: "Models"),
@@ -129,7 +140,7 @@ let project = Project(
                         "UIImageName": "",
                     ],
                     "NSPhotoLibraryUsageDescription": "사진 보관함에서 편집할 Live Photo와 동영상을 불러오고, 완성한 필름을 재생합니다.",
-                    "NSPhotoLibraryAddUsageDescription": "완성한 필름을 사진 앱에 저장합니다.",
+                    "NSPhotoLibraryAddUsageDescription": "완성한 필름과 필름에서 고른 사진을 사진 앱에 저장합니다.",
                     "UIUserInterfaceStyle": "Light",
                     "UISupportedInterfaceOrientations": [
                         "UIInterfaceOrientationPortrait", "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight",
@@ -156,6 +167,7 @@ let project = Project(
                 .target(name: "ExportFeature"),
                 .target(name: "TimelineFeature"),
                 .target(name: "FilmDetailFeature"),
+                .target(name: "FilmStillFeature"),
                 .target(name: "SettingsFeature"),
                 .external(name: "ComposableArchitecture"),
                 .external(name: "FirebaseAnalytics"),
@@ -166,7 +178,7 @@ let project = Project(
             settings: .settings(base: [
                 "CODE_SIGN_STYLE": "Automatic",
                 "MARKETING_VERSION": "1.4.0",
-                "CURRENT_PROJECT_VERSION": "26",
+                "CURRENT_PROJECT_VERSION": "27",
                 "DEVELOPMENT_TEAM": "P2UJWPTGRX",
                 "OTHER_LDFLAGS": "$(inherited) -ObjC",
             ], configurations: [
@@ -235,6 +247,23 @@ let project = Project(
             for: "SettingsFeature",
             dependencies: [
                 .target(name: "AppCore"),
+                .target(name: "Models"),
+                .external(name: "ComposableArchitecture"),
+            ]
+        ),
+        Module.unitTests(
+            for: "FilmStillFeature",
+            dependencies: [
+                .target(name: "Models"),
+                .target(name: "AppCore"),
+                .external(name: "ComposableArchitecture"),
+            ]
+        ),
+        Module.unitTests(
+            for: "FilmDetailFeature",
+            dependencies: [
+                .target(name: "AppCore"),
+                .target(name: "AnalyticsService"),
                 .target(name: "Models"),
                 .external(name: "ComposableArchitecture"),
             ]

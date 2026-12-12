@@ -4,6 +4,7 @@ import ComposableArchitecture
 import CompositionService
 import DesignSystem
 import FilmLibrary
+import FilmStillFeature
 import FirebaseCore
 import Models
 import PhotosService
@@ -32,6 +33,7 @@ struct ChalNaApp: App {
             $0.appLanguageWriter = languages
             $0.filmComposer = AVFoundationCompositionService()
             $0.photoWriter = photos
+            $0.stillWriter = photos.saveJPEGToPhotoLibrary
             $0.filmVideo = FilmVideoClient(
                 availability: photos.videoAvailability,
                 loadPlayerItem: photos.loadPlayerItem,

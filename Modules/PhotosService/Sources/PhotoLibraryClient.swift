@@ -56,6 +56,8 @@ public struct PhotoLibraryClient: Sendable {
     /// 완성된 영상을 사진 보관함에 저장.
     public var saveVideoToPhotoLibrary: @Sendable (_ url: URL) async -> PhotoSaveResult = { _ in .denied }
 
+    public var saveJPEGToPhotoLibrary: @Sendable (_ data: Data) async -> PhotoSaveResult = { _ in .denied }
+
     public var videoAvailability: @Sendable (_ assetID: String) -> PhotoVideoAvailability = { _ in .accessRequired }
     public var loadPlayerItem: @Sendable (_ assetID: String) async -> AVPlayerItem? = { _ in nil }
     /// 임시 공유 파일은 사용이 끝나면 호출자가 삭제한다.
@@ -158,25 +160,13 @@ extension PhotoLibraryClient: DependencyKey {
             fetchAsset(with: assetID)?.creationDate
         },
         saveVideoToPhotoLibrary: { url in
-            var status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
-            if status == .notDetermined {
-                status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
-            }
-            guard status == .authorized || status == .limited else { return .denied }
-            let identifier = OSAllocatedUnfairLock<String?>(initialState: nil)
-            do {
-                try await PHPhotoLibrary.shared().performChanges {
-                    let request = PHAssetCreationRequest.forAsset()
-                    request.addResource(with: .video, fileURL: url, options: nil)
-                    let localIdentifier = request.placeholderForCreatedAsset?.localIdentifier
-                    identifier.withLock { $0 = localIdentifier }
-                }
-                guard let localIdentifier = identifier.withLock({ $0 }) else {
-                    return .failed(String(localized: "알 수 없는 오류", bundle: AppLocalization.bundle, locale: AppLocalization.locale))
-                }
-                return .ok(localIdentifier: localIdentifier)
-            } catch {
-                return .failed(error.localizedDescription)
+            await saveToPhotos { $0.addResource(with: .video, fileURL: url, options: nil) }
+        },
+        saveJPEGToPhotoLibrary: { data in
+            await saveToPhotos { request in
+                let options = PHAssetResourceCreationOptions()
+                options.originalFilename = "ChalNa.jpg"
+                request.addResource(with: .photo, data: data, options: options)
             }
         },
         videoAvailability: { assetID in
@@ -369,5 +359,28 @@ private func writePHAssetResource(_ resource: PHAssetResource, to url: URL) asyn
         PHAssetResourceManager.default().writeData(for: resource, toFile: url, options: options) { error in
             if let error { cont.resume(throwing: error) } else { cont.resume() }
         }
+    }
+}
+
+private func saveToPhotos(_ addResource: @escaping @Sendable (PHAssetCreationRequest) -> Void) async -> PhotoSaveResult {
+    var status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+    if status == .notDetermined {
+        status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+    }
+    guard status == .authorized || status == .limited else { return .denied }
+    let identifier = OSAllocatedUnfairLock<String?>(initialState: nil)
+    do {
+        try await PHPhotoLibrary.shared().performChanges {
+            let request = PHAssetCreationRequest.forAsset()
+            addResource(request)
+            let localIdentifier = request.placeholderForCreatedAsset?.localIdentifier
+            identifier.withLock { $0 = localIdentifier }
+        }
+        guard let localIdentifier = identifier.withLock({ $0 }) else {
+            return .failed(String(localized: "알 수 없는 오류", bundle: AppLocalization.bundle, locale: AppLocalization.locale))
+        }
+        return .ok(localIdentifier: localIdentifier)
+    } catch {
+        return .failed(error.localizedDescription)
     }
 }

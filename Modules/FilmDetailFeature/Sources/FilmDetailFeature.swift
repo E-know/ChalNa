@@ -9,8 +9,26 @@ import Models
 public struct FilmDetailFeature {
     public init() {}
 
-    public enum VideoAction: Equatable {
-        case play, share
+    public enum VideoAction: Equatable, Sendable {
+        case play, share, still
+    }
+
+    public struct VideoRequest: Equatable, Sendable {
+        let id: UUID
+        let assetID: String
+        let action: VideoAction
+    }
+
+    public enum StillSource: Equatable, Identifiable, Sendable {
+        case archived(URL)
+        case temporary(URL)
+
+        public var id: URL { url }
+        public var url: URL {
+            switch self {
+            case let .archived(url), let .temporary(url): return url
+            }
+        }
     }
 
     @ObservableState
@@ -21,10 +39,13 @@ public struct FilmDetailFeature {
         public var loadError: String?
         public var videoAvailability: PhotoVideoAvailability?
         public var isRequestingPhotoAccess = false
-        public var isLoadingVideo = false
+        public var videoRequest: VideoRequest?
+        public var isLoadingVideo: Bool { videoRequest != nil }
+        public var isPlayable: Bool { film?.appMovieURL != nil || videoAvailability == .available }
         public var videoLoadFailed = false
         public var playerItem: AVPlayerItem?
         public var shareURL: URL?
+        public var still: StillSource?
         public var isDeleteAlertPresented = false
         public var isDeleting = false
         public var deleteError: String?
@@ -41,10 +62,11 @@ public struct FilmDetailFeature {
         case photoAccessTapped
         case photoAccessCompleted
         case videoTapped(VideoAction)
-        case playerItemLoaded(assetID: String, item: AVPlayerItem?)
-        case shareURLLoaded(assetID: String, url: URL?)
+        case playerItemLoaded(VideoRequest, item: AVPlayerItem?)
+        case videoCopyLoaded(VideoRequest, url: URL?)
         case playerDismissed
         case shareDismissed(URL)
+        case stillDismissed(StillSource)
         case deleteAlertPresentedChanged(Bool)
         case deleteConfirmed
         case deleted
@@ -55,6 +77,7 @@ public struct FilmDetailFeature {
     @Dependency(\.filmReader) var reader
     @Dependency(\.filmRemoval) var removal
     @Dependency(\.filmVideo) var video
+    @Dependency(\.uuid) var uuid
     @Dependency(\.dismiss) var dismiss
 
     private enum CancelID { case library, photoChanges, videoLoad }
@@ -89,11 +112,7 @@ public struct FilmDetailFeature {
                 state.film = film
                 state.isLoading = false
                 refreshVideoAvailability(state: &state)
-                guard changedSource else { return .none }
-                state.isLoadingVideo = false
-                state.videoLoadFailed = false
-                state.playerItem = nil
-                return .cancel(id: CancelID.videoLoad)
+                return changedSource || !state.isPlayable ? resetVideo(state: &state) : .none
             case let .readFailed(message):
                 state.isLoading = false
                 state.loadError = message
@@ -102,7 +121,7 @@ public struct FilmDetailFeature {
                 return .run { _ in await dismiss() }
             case .videoAvailabilityChanged:
                 refreshVideoAvailability(state: &state)
-                return .none
+                return state.isPlayable ? .none : resetVideo(state: &state)
             case .photoAccessTapped:
                 refreshVideoAvailability(state: &state)
                 guard state.videoAvailability == .authorizationRequired, !state.isRequestingPhotoAccess else { return .none }
@@ -116,46 +135,53 @@ public struct FilmDetailFeature {
                 refreshVideoAvailability(state: &state)
                 return .none
             case let .videoTapped(action):
-                guard !state.isLoadingVideo, state.playerItem == nil, state.shareURL == nil,
+                guard !state.isLoadingVideo, !state.isDeleting, state.playerItem == nil,
+                      state.shareURL == nil, state.still == nil,
                       let film = state.film else { return .none }
                 if let url = film.appMovieURL {
                     if action == .play { state.playerItem = AVPlayerItem(url: url) }
+                    if action == .still { state.still = .archived(url) }
                     return .none
                 }
                 guard let assetID = film.photoAssetIdentifier else { return .none }
                 refreshVideoAvailability(state: &state)
                 guard state.videoAvailability == .available else { return .none }
-                state.isLoadingVideo = true
+                let request = VideoRequest(id: uuid(), assetID: assetID, action: action)
+                state.videoRequest = request
                 state.videoLoadFailed = false
                 return .run { send in
                     switch action {
                     case .play:
                         let item = await video.loadPlayerItem(assetID)
-                        await send(.playerItemLoaded(assetID: assetID, item: item))
-                    case .share:
+                        await send(.playerItemLoaded(request, item: item))
+                    case .share, .still:
                         let url = await video.loadShareURL(assetID)
                         await MainActor.run {
                             if Task.isCancelled {
                                 if let url { try? FileManager.default.removeItem(at: url) }
                             } else {
-                                send(.shareURLLoaded(assetID: assetID, url: url))
+                                send(.videoCopyLoaded(request, url: url))
                             }
                         }
                     }
                 }
                 .cancellable(id: CancelID.videoLoad, cancelInFlight: true)
-            case let .playerItemLoaded(assetID, item):
-                guard finishLoadingVideo(assetID: assetID, state: &state) else { return .none }
+            case let .playerItemLoaded(request, item):
+                guard request.action == .play, finishLoadingVideo(request, state: &state) else { return .none }
                 state.playerItem = item
                 state.videoLoadFailed = item == nil
                 return .none
-            case let .shareURLLoaded(assetID, url):
-                guard finishLoadingVideo(assetID: assetID, state: &state) else {
-                    if let url { try? FileManager.default.removeItem(at: url) }
+            case let .videoCopyLoaded(request, url):
+                guard request.action != .play, finishLoadingVideo(request, state: &state) else {
+                    if let url { removeUnusedCopy(url, state: state) }
                     return .none
                 }
-                state.shareURL = url
                 state.videoLoadFailed = url == nil
+                if request.action == .still {
+                    state.still = url.map(StillSource.temporary)
+                } else {
+                    state.shareURL = url
+                }
                 return .none
             case .playerDismissed:
                 state.playerItem = nil
@@ -163,7 +189,12 @@ public struct FilmDetailFeature {
             case let .shareDismissed(url):
                 guard state.shareURL == url else { return .none }
                 state.shareURL = nil
-                try? FileManager.default.removeItem(at: url)
+                removeUnusedCopy(url, state: state)
+                return .none
+            case let .stillDismissed(source):
+                guard state.still == source else { return .none }
+                state.still = nil
+                if case let .temporary(url) = source { removeUnusedCopy(url, state: state) }
                 return .none
             case let .deleteAlertPresentedChanged(presented):
                 state.isDeleteAlertPresented = presented
@@ -203,10 +234,30 @@ public struct FilmDetailFeature {
         }
     }
 
-    private func finishLoadingVideo(assetID: String, state: inout State) -> Bool {
-        guard state.film?.appMovieURL == nil, state.film?.photoAssetIdentifier == assetID else { return false }
-        state.isLoadingVideo = false
+    private func finishLoadingVideo(_ request: VideoRequest, state: inout State) -> Bool {
+        guard state.videoRequest == request else { return false }
+        state.videoRequest = nil
+        guard state.film?.appMovieURL == nil, state.film?.photoAssetIdentifier == request.assetID else { return false }
         refreshVideoAvailability(state: &state)
         return state.videoAvailability == .available
+    }
+
+    private func resetVideo(state: inout State) -> Effect<Action> {
+        state.videoRequest = nil
+        state.videoLoadFailed = false
+        state.playerItem = nil
+        let share = state.shareURL
+        let still = state.still
+        state.shareURL = nil
+        state.still = nil
+        if let share { removeUnusedCopy(share, state: state) }
+        if case let .temporary(url) = still { removeUnusedCopy(url, state: state) }
+        return .cancel(id: CancelID.videoLoad)
+    }
+
+    private func removeUnusedCopy(_ url: URL, state: State) {
+        // 중복 응답이 이미 표시 중인 영상이나 앱 보관본을 지우지 않도록 보호한다.
+        guard url != state.film?.appMovieURL, url != state.shareURL, url != state.still?.url else { return }
+        try? FileManager.default.removeItem(at: url)
     }
 }

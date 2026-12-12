@@ -1,0 +1,68 @@
+import DesignSystem
+import SwiftUI
+
+/// 손가락은 타임라인 어디든 바로 이동할 수 있고 VoiceOver는 한 프레임씩 조절한다.
+struct StillScrubber: View {
+    let seconds: Double
+    let duration: Double
+    let thumbnails: [Data]
+    let seek: (Double) -> Void
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack {
+                Text("장면 고르기").font(ChalNaTypography.headline)
+                Spacer(minLength: 8)
+                Text(verbatim: "\(Self.timestamp(seconds)) / \(Self.timestamp(duration))")
+                    .font(ChalNaTypography.label)
+                    .monospacedDigit()
+                    .foregroundStyle(ChalNaColor.textSecondary)
+            }
+            GeometryReader { proxy in
+                let width = max(1, proxy.size.width)
+                let position = min(1, max(0, seconds / max(0.001, duration))) * width
+                ZStack(alignment: .leading) {
+                    HStack(spacing: 0) {
+                        ForEach(thumbnails.indices, id: \.self) { index in
+                            if let image = UIImage(data: thumbnails[index]) {
+                                Image(uiImage: image).resizable().scaledToFill()
+                                    .frame(width: width / CGFloat(thumbnails.count), height: 52)
+                                    .clipped()
+                            }
+                        }
+                    }
+                    .frame(width: width, height: 52)
+                    .background(ChalNaColor.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: ChalNaRadius.sm))
+                    Capsule().fill(ChalNaColor.onMedia)
+                        .overlay(Capsule().stroke(ChalNaColor.accent, lineWidth: 2))
+                        .frame(width: 5, height: 60)
+                        .offset(x: position - 2.5)
+                }
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0).onChanged { event in
+                    let fraction = min(1, max(0, event.location.x / width))
+                    seek(duration * fraction)
+                })
+            }
+            .frame(height: 60)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityIdentifier("filmStill.timeline")
+        .accessibilityLabel("장면 고르기")
+        .accessibilityValue(Text(verbatim: "\(Self.timestamp(seconds)) / \(Self.timestamp(duration))"))
+        .accessibilityAdjustableAction { direction in
+            let frame = 1.0 / 30
+            switch direction {
+            case .increment: seek(min(duration, seconds + frame))
+            case .decrement: seek(max(0, seconds - frame))
+            @unknown default: break
+            }
+        }
+    }
+
+    static func timestamp(_ time: Double) -> String {
+        let hundredths = Int((max(0, time) * 100).rounded())
+        return String(format: "%02d:%02d.%02d", hundredths / 6000, hundredths / 100 % 60, hundredths % 100)
+    }
+}

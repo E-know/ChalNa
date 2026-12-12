@@ -25,7 +25,7 @@ xcodebuild -workspace ChalNa.xcworkspace -scheme ChalNa \
 
 # 전체 테스트 — 반드시 ChalNa-Workspace 스킴이어야 한다.
 # `-scheme ChalNa` 의 test 액션은 앱 타겟에 의존하는 ChalNaUITests 만 포함하고
-# 8개 유닛 스위트는 들어있지 않다 — 그걸로 돌리면 유닛 테스트가 조용히 빠진다.
+# 10개 유닛 스위트는 들어있지 않다 — 그걸로 돌리면 유닛 테스트가 조용히 빠진다.
 xcodebuild -workspace ChalNa.xcworkspace -scheme ChalNa-Workspace \
            -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test
 
@@ -47,7 +47,7 @@ xcodebuild ... test \
 - 단일 모듈만 빌드/포커스: `tuist generate <Module>` (예: `tuist generate DesignSystem`) — 나머지 타겟은 가능하면 바이너리로 링크된다. Tuist 4(현재 환경 4.209.0)에 `tuist focus` 서브커맨드는 없다. **Xcode 27 에선 Tuist 4.197.1 이상이 필요하다** — 그 전 버전은 서드파티 패키지 타깃을 선언값(GoogleUtilities iOS 12.0 등) 그대로 생성해 Xcode 27 하한(iOS 15.0 · macOS 12.0) 미달 에러로 빌드가 막힌다(tuist/tuist#11169). 같은 이유로 SPM 핀도 Xcode 27 수정이 들어간 버전으로 올렸다 — TCA 1.26.1 · swift-sharing 2.9.1 · xctest-dynamic-overlay 1.11.0(1.9.0 은 Swift 6.4 의 Swift Testing 레이아웃 변경 때문에 `TestStore` 테스트가 전부 크래시). TCA 1.26.2 · swift-sharing 2.10.x 부터는 IssueReporting 을 개명 패키지 `swift-issue-reporting` 2.x 로 옮겼으니, 그 이상으로 올릴 땐 나머지 pointfree 패키지까지 한꺼번에 맞추고 유닛 테스트로 확인한다.
 - 의존성 그래프: `tuist graph`. 그래프 출력물·설계 문서를 두는 `docs/` 는 `.gitignore` 대상인 임시 디렉터리라 저장소에 없다 — 그래서 이 문서는 설계 문서 링크 대신 **코드를 근거로 인용한다**.
 - iOS 빌드/시뮬레이터 실행은 위 `xcodebuild` 명령으로 직접 한다 (매번 fresh build → 설치/실행으로 시각 검증). 전용 `ios-build-run` 서브에이전트는 이 저장소에도 사용자 전역 설정에도 없다.
-- **유닛 테스트 타겟은 8개** (`Project.swift`의 `Module.unitTests(for:)` 8회 호출): `AppCoreTests` · `ExportFeatureTests` · `CompositionServiceTests` · `PhotosServiceTests` · `TimelineFeatureTests` · `MediaPickerFeatureTests` · `SettingsFeatureTests` · `DesignSystemTests`. Preview 보조용 고정 데이터 `SampleData` 는 현재 TimelineFeature 테스트 2곳(`TimelinePlaybackTests`·`TimelineReorderTests`)만 쓴다 — 재사용할 수 있으면 쓰고, 나머지 타겟은 자체 픽스처를 만든다.
+- **유닛 테스트 타겟은 10개** (`Project.swift`의 `Module.unitTests(for:)` 10회 호출): `AppCoreTests` · `FilmDetailFeatureTests` · `FilmStillFeatureTests` · `ExportFeatureTests` · `CompositionServiceTests` · `PhotosServiceTests` · `TimelineFeatureTests` · `MediaPickerFeatureTests` · `SettingsFeatureTests` · `DesignSystemTests`. Preview 보조용 고정 데이터 `SampleData` 는 현재 TimelineFeature 테스트 2곳(`TimelinePlaybackTests`·`TimelineReorderTests`)만 쓴다 — 재사용할 수 있으면 쓰고, 나머지 타겟은 자체 픽스처를 만든다.
 - **Tuist 는 테스트 타겟을 위한 별도 스킴을 만들지 않는다.** `<Module>Tests` 타겟은 베이스 모듈(`<Module>`) 이 자동 생성하는 스킴에 Test 액션으로 붙는다. 즉 `-scheme DesignSystemTests` 는 존재하지 않고, `-scheme DesignSystem` · `-scheme SettingsFeature` · `-scheme TimelineFeature` 처럼 **베이스 모듈명**으로 실행해야 한다 (`-only-testing:` 의 대상은 타겟명 `<모듈>Tests` 그대로 맞다).
 - **UI 테스트**는 별도로 `ChalNaUITests` 타겟(`ChalNa` 앱 타겟에 의존, `-scheme ChalNa`로 실행)에 네 파일이 있다 — `CropAdjustUITests` · `HomeLibraryCoverUITests`(export → 라이브러리 저장 → 홈 노출의 유일한 엔드투엔드 검증이자 표지 스크린샷 소스) · `LabelEditorUITests`(4케이스 — 2스텝 플로우 컨트롤·키보드 도달성 1 · `testLabelEditor_DynamicTypeAccessibility5_CapsAtAccessibility1`("크기" 캡션 렌더 높이를 실측하는 Dynamic Type 상한 가드) 1 · 키보드 하강만으로 스타일 스텝에 도달하는지 1 · 두 손가락 핀치/회전 무크래시 스모크 1) · `TimelineLayoutUITests`. 여기가 **XCTest 의 유일한 예외 대상**이다(아래 "기술 스택" 참고) — 다만 devMock 픽스처를 쓰는 이유는 사진 권한 없이 화면에 도달하기 위해서일 뿐이고, **시각 검증 채널이 아니다**. `CropAdjustUITests`는 도달성·무크래시 스모크 테스트로만 취급하지만, `HomeLibraryCoverUITests`의 엔드투엔드 단언·`LabelEditorUITests`의 Dynamic Type 케이스·`TimelineLayoutUITests`의 오프스크린 기하 가드(하단 툴바 4개·재생 버튼에 `screen.contains(button.frame)`)는 실제로 값을 재는 가드다 — 근거와 실제 기하·라벨 가드의 위치는 아래 "검증 방법" 절 참고.
 
@@ -95,6 +95,13 @@ External(SPM): ComposableArchitecture(TCA) · FirebaseAnalytics
 - 필름 화면 이동은 자식 리듀서의 delegate와 앱 셸의 StackState가 담당한다. 설정은 앱 셸의 presentation으로 열리고, 언어와 문의·신고 상세는 SettingsFeature의 선택 상태를 사용하는 NavigationSplitView로 표시한다. 홈과 상세는 FilmLibraryReading의 스냅샷을 구독한다. 완성 화면은 FilmComposing, FilmArchiving, FilmPhotoWriting을 사용하고 상세의 삭제는 FilmRemoving을 사용한다. 앱 셸에서 SwiftDataFilmArchive, AVFoundationCompositionService, PhotoLibraryClient를 주입한다. FilmLibrary는 AppCore, Models, FileStorage에 의존한다.
 - 앱 타겟은 `OTHER_LDFLAGS = -ObjC` 를 강제한다 (Firebase ObjC 카테고리가 dead-code-strip 되어 `unrecognized selector` 나는 것 방지).
 - 새 모듈: `Tuist/ProjectDescriptionHelpers/Module.swift`의 `Module.framework(name:hasResources:isDynamic:dependencies:)` / `Module.unitTests(for:)` 헬퍼 사용 → `Project.swift`에 추가 → `tuist generate`.
+
+### 한 장 만들기
+
+- `FilmStillFeature`는 완성 화면과 필름 상세가 함께 사용하는 사진 편집 모듈이다. 각 화면에서 전체 화면으로 열고, `FilmStillRenderer`는 완성된 파일을 읽어 미리보기와 전달용 JPEG를 만든다.
+- `FilmDetailFeature`는 사진 앱에서 읽은 임시 사본만 삭제한다. 보관본과 완성 화면의 영상은 편집기가 삭제하지 않는다.
+- 사진 추가 권한은 PhotosService에서 확인한다. 사진을 저장하거나 공유해도 영상 생성 횟수는 변하지 않는다. 영상 합성의 예약은 메모리에만 있고, 성공한 것만 장부에 기록한다.
+- 단위 테스트에 `FilmStillFeatureTests`, `FilmDetailFeatureTests`를 포함한다.
 
 ### 런타임 흐름 (반드시 숙지)
 1. `ChalNaApp`(`@main`) `init` 에서 **Firebase 설정 + TCA dependency override + 저장 언어 적용(`AppLanguageStore` 초기화) + 구 설정 키 정리(`RemovedSettingsCleanup.run()`)**:

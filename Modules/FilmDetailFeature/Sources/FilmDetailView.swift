@@ -3,6 +3,7 @@ import AVFoundation
 import AVKit
 import ComposableArchitecture
 import DesignSystem
+import FilmStillFeature
 import Models
 import SwiftUI
 import UIKit
@@ -47,7 +48,7 @@ public struct FilmDetailView: View {
                         }
                         Button("필름 삭제", role: .destructive) { store.send(.deleteAlertPresentedChanged(true)) }
                     }
-                    .disabled(store.isDeleting)
+                    .disabled(store.isDeleting || store.isLoadingVideo)
                 }
             }
         }
@@ -83,6 +84,12 @@ public struct FilmDetailView: View {
                 .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             }
         }
+        .fullScreenCover(item: Binding(
+            get: { store.still },
+            set: { if $0 == nil, let source = store.still { store.send(.stillDismissed(source)) } }
+        )) { source in
+            FilmStillView(url: source.url)
+        }
         .sheet(isPresented: Binding(
             get: { store.shareURL != nil },
             set: { if !$0, let url = store.shareURL { store.send(.shareDismissed(url)) } }
@@ -96,7 +103,7 @@ public struct FilmDetailView: View {
     private func content(for film: ArchivedFilm) -> some View {
         GeometryReader { proxy in
             let split = ChalNaLayout.isSplit(proxy.size)
-            let playable = film.appMovieURL != nil || store.videoAvailability == .available
+            let playable = store.isPlayable
             ScrollView {
                 if split {
                     HStack(spacing: 30) {
@@ -106,7 +113,7 @@ public struct FilmDetailView: View {
                             .frame(width: proxy.size.width * 0.42)
                     }
                 } else {
-                    let posterHeight = playable ? proxy.size.height - 178 : proxy.size.height * 0.55
+                    let posterHeight = playable ? proxy.size.height - 238 : proxy.size.height * 0.55
                     VStack(alignment: .leading, spacing: 24) {
                         poster(film, width: min(max(1, proxy.size.width - 48), max(100, posterHeight) * 9 / 16), playable: playable)
                             .frame(maxWidth: .infinity)
@@ -130,7 +137,7 @@ public struct FilmDetailView: View {
         .clipped()
         .clipShape(RoundedRectangle(cornerRadius: ChalNaRadius.sm))
 
-        if playable && !store.isLoadingVideo {
+        if playable && !store.isLoadingVideo && !store.isDeleting {
             Button { store.send(.videoTapped(.play)) } label: {
                 cover.overlay {
                     ChalNaIcon(.play, size: 22).foregroundStyle(ChalNaColor.textPrimary)
@@ -152,6 +159,9 @@ public struct FilmDetailView: View {
                 .font(ChalNaTypography.label)
                 .foregroundStyle(ChalNaColor.textSecondary)
             if playable {
+                FilmStillButton { store.send(.videoTapped(.still)) }
+                    .disabled(store.isLoadingVideo || store.isDeleting)
+                    .padding(.top, 12)
                 HStack(spacing: 8) {
                     Button("다시 보기") { store.send(.videoTapped(.play)) }
                         .buttonStyle(.chalNa(.primary, size: .lg, fillWidth: true))
@@ -164,8 +174,7 @@ public struct FilmDetailView: View {
                     }
                     .buttonStyle(.chalNa(.secondary, size: .lg, fillWidth: true))
                 }
-                .disabled(store.isLoadingVideo)
-                .padding(.top, 12)
+                .disabled(store.isLoadingVideo || store.isDeleting)
                 if store.isLoadingVideo {
                     ProgressView("사진 앱에서 영상을 불러오는 중이에요")
                         .font(ChalNaTypography.label)
