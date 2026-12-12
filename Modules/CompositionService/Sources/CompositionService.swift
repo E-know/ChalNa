@@ -19,6 +19,7 @@ public enum ExportError: LocalizedError {
     case sessionSetupFailed
     case trackCreationFailed
     case unexpectedOutputSize
+    case unexpectedAudio
     case exportFailed(String)
 
     public var errorDescription: String? {
@@ -33,6 +34,8 @@ public enum ExportError: LocalizedError {
             return String(localized: "비디오 트랙을 만들 수 없어요.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
         case .unexpectedOutputSize:
             return String(localized: "선택한 해상도로 저장하지 못했어요.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+        case .unexpectedAudio:
+            return String(localized: "선택한 소리 설정으로 저장하지 못했어요. 다시 시도해 주세요.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
         case .exportFailed(let msg):
             return String(localized: "저장 중 문제가 생겼어요: \(msg)", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
         }
@@ -67,7 +70,8 @@ public actor AVFoundationCompositionService: CompositionServicing {
         grade: FilmGrade = FilmGrade(),
         stamp: FilmStamp = .dateAndTime
     ) async -> Data? {
-        let output = FilmVideoOutput(resolution: .hd, aspect: aspect, grade: grade, stamp: stamp)
+        // 첫 화면을 그릴 때는 음성 트랙을 읽지 않는다.
+        let output = FilmVideoOutput(resolution: .hd, aspect: aspect, grade: grade, stamp: stamp, audio: .muted)
         guard let built = try? await buildComposition(clips: [clip], rotations: rotations, transforms: transforms,
                                                      clipLabels: clipLabels, lyrics: lyrics, output: output),
               !Task.isCancelled else { return nil }
@@ -131,6 +135,14 @@ public actor AVFoundationCompositionService: CompositionServicing {
             }
             session.shouldOptimizeForNetworkUse = true          // 재생 시작 빠르게(moov atom 앞으로).
             session.videoComposition = built.videoComposition   // 우리 플레이팅 방법(커스텀 컴포지터)을 등록.
+            if let track = built.audioTrack, output.audio != .original {
+                // 모든 클립을 잇는 단일 트랙에 일정한 선형 배율을 적용한다.
+                let parameters = AVMutableAudioMixInputParameters(track: track)
+                parameters.setVolume(output.audio.gain, at: .zero)
+                let mix = AVMutableAudioMix()
+                mix.inputParameters = [parameters]
+                session.audioMix = mix
+            }
 
             // 진행률 관찰은 별도 Task로 동시 진행 — 0.15초마다 session.progress 를 폴링.
             let progressTask = Task { [session] in
@@ -157,6 +169,14 @@ public actor AVFoundationCompositionService: CompositionServicing {
                   try await videoTrack.load(.naturalSize) == output.resolution.outputSize(for: output.aspect) else {
                 throw ExportError.unexpectedOutputSize
             }
+            // 무음 요청에서 대화가 남거나 요청한 소리가 누락된 파일은 전달하지 않는다.
+            let audioTracks = try await movie.loadTracks(withMediaType: .audio)
+            let expectsAudio = output.audio != .muted && built.audioTrack != nil
+            guard audioTracks.count == (expectsAudio ? 1 : 0) else { throw ExportError.unexpectedAudio }
+            if let track = audioTracks.first {
+                let range = try await track.load(.timeRange)
+                guard range.duration.isNumeric, range.duration > .zero else { throw ExportError.unexpectedAudio }
+            }
             try Task.checkCancellation()
             keepsOutput = true
             continuation.yield(.progress(1.0))          // 진짜 끝났을 때만 100%.
@@ -175,6 +195,7 @@ public actor AVFoundationCompositionService: CompositionServicing {
     private struct BuiltComposition {
         let composition: AVMutableComposition
         let videoComposition: AVMutableVideoComposition
+        let audioTrack: AVMutableCompositionTrack?
     }
 
     /// 요청별 생성기의 설정은 초기화 시 고정하고, 취소만 다른 스레드에서 허용한다.
@@ -262,25 +283,26 @@ public actor AVFoundationCompositionService: CompositionServicing {
 
             do {
                 try compVideoTrack.insertTimeRange(timeRange, of: assetVideoTrack, at: cursor)
-            } catch {
-                throw unavailable
-            }
-
-            // 소리가 있으면 같은 위치에 오디오도 붙여 싱크 유지(오디오 트랙은 첫 소리 때 한 번만 생성).
-            if let assetAudioTrack = (try? await asset.loadTracks(withMediaType: .audio))?.first {
-                if compAudioTrack == nil {
-                    compAudioTrack = composition.addMutableTrack(
-                        withMediaType: .audio,
-                        preferredTrackID: kCMPersistentTrackID_Invalid
-                    )
-                }
-                if let available = try? await assetAudioTrack.load(.timeRange) {
-                    let audible = CMTimeRangeGetIntersection(timeRange, otherRange: available)
-                    if !audible.isEmpty {
-                        let position = cursor + (audible.start - timeRange.start)
-                        try? compAudioTrack?.insertTimeRange(audible, of: assetAudioTrack, at: position)
+                if output.audio != .muted, let source = try await asset.loadTracks(withMediaType: .audio).first {
+                    let available = try await source.load(.timeRange)
+                    guard available.start.isNumeric, available.duration.isNumeric, available.duration >= .zero
+                    else { throw unavailable }
+                    // 소리가 늦게 시작하거나 일찍 끝나면 빈 구간을 보존한다.
+                    let lower = max(timeRange.start, available.start)
+                    let upper = min(timeRange.end, available.end)
+                    if lower < upper {
+                        guard let track = compAudioTrack ?? composition.addMutableTrack(
+                            withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid
+                        ) else { throw unavailable }
+                        let audible = CMTimeRange(start: lower, end: upper)
+                        try track.insertTimeRange(audible, of: source, at: cursor + (lower - timeRange.start))
+                        compAudioTrack = track
                     }
                 }
+            } catch {
+                // 트랙 자체가 없는 클립은 허용하고, 읽기나 삽입에 실패한 클립은 번호를 안내한다.
+                try Task.checkCancellation()
+                throw unavailable
             }
 
             // [2단계] 트랙 메타로 이 클립의 배치 변환 2개를 계산.
@@ -343,7 +365,7 @@ public actor AVFoundationCompositionService: CompositionServicing {
             )
         }
 
-        return BuiltComposition(composition: composition, videoComposition: videoComposition)
+        return BuiltComposition(composition: composition, videoComposition: videoComposition, audioTrack: compAudioTrack)
     }
 
     // MARK: - Date label overlay

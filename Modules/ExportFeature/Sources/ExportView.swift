@@ -50,11 +50,11 @@ public struct ExportView: View {
                         .frame(maxHeight: .infinity)
                     } else {
                         ScrollView {
-                            VStack(alignment: .leading, spacing: 22) {
+                            VStack(alignment: .leading, spacing: store.phase == .idle ? 16 : 22) {
                                 if store.phase == .done { completionLabel }
                                 HStack(spacing: 16) {
                                     poster(width: min(max(1, size.width - 48) * (store.phase == .done ? 0.56 : (store.aspect == .feed ? 0.46 : 0.36)),
-                                                      max(90, size.height * (store.phase == .done ? 0.44 : 0.28)) * store.aspect.ratio))
+                                                      max(90, size.height * (store.phase == .done ? 0.44 : 0.245)) * store.aspect.ratio))
                                     titleBlock
                                 }
                                 Divider()
@@ -282,19 +282,42 @@ public struct ExportView: View {
     }
 
     private var stampControl: some View {
+        outputMenu("촬영 정보", id: "stamp", value: store.stamp, title: { $0.title }) {
+            store.send(.stampSelected($0))
+        }
+    }
+
+    @ViewBuilder private var audioControl: some View {
+        outputMenu("원래 소리", id: "audio", value: store.audio, title: { $0.title }) {
+            store.send(.audioSelected($0))
+        }
+        if store.audio != .original {
+            Text(store.audio == .muted
+                 ? LocalizedStringKey("소리 없이 영상만 저장해요.")
+                 : "인스타그램에서 음악을 더해도 현장 소리가 함께 들려요.")
+                .font(ChalNaTypography.label)
+                .foregroundStyle(ChalNaColor.textSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("export.audioHint")
+        }
+    }
+
+    private func outputMenu<Value: CaseIterable & Hashable>(
+        _ name: LocalizedStringKey, id: String, value: Value,
+        title: @escaping (Value) -> LocalizedStringKey, select: @escaping (Value) -> Void
+    ) -> some View {
         Menu {
-            Picker("촬영 정보", selection: Binding(
-                get: { store.stamp }, set: { store.send(.stampSelected($0)) }
-            )) {
-                ForEach(FilmStamp.allCases, id: \.self) { stamp in
-                    Text(stamp.title).tag(stamp)
+            Picker(name, selection: Binding(get: { value }, set: select)) {
+                ForEach(Array(Value.allCases), id: \.self) { option in
+                    Text(title(option)).tag(option)
                 }
             }
         } label: {
             HStack(spacing: 12) {
-                Text("촬영 정보").font(ChalNaTypography.headline)
+                Text(name).font(ChalNaTypography.headline)
                 Spacer(minLength: 4)
-                Text(store.stamp.title)
+                Text(title(value))
                     .font(ChalNaTypography.label)
                     .foregroundStyle(ChalNaColor.textSecondary)
                     .multilineTextAlignment(.trailing)
@@ -309,9 +332,9 @@ public struct ExportView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("촬영 정보")
-        .accessibilityValue(Text(store.stamp.title))
-        .accessibilityIdentifier("export.stamp")
+        .accessibilityLabel(Text(name))
+        .accessibilityValue(Text(title(value)))
+        .accessibilityIdentifier("export.\(id)")
     }
 
     private var colorControl: some View {
@@ -373,23 +396,8 @@ public struct ExportView: View {
             VStack(spacing: 8) {
                 colorControl
                 stampControl
+                audioControl
             }
-            VStack(alignment: .leading, spacing: 8) {
-                Text("생성 횟수").font(ChalNaTypography.label)
-                if StudioStore.shared.isPurchased {
-                    Text("스튜디오 이용 중").font(ChalNaTypography.headline)
-                    Text("영상 제작 횟수 제한이 해제됐어요.").font(ChalNaTypography.label)
-                } else if store.quotaUnlocked {
-                    Text("2026년까지 영상 생성 제한이 해제됐어요.").font(ChalNaTypography.headline)
-                } else {
-                    Text("하루 2회 · 주 5회").font(ChalNaTypography.headline)
-                    Text("영상이 완성되면 생성 횟수 1회를 사용해요.").font(ChalNaTypography.label)
-                        .foregroundStyle(ChalNaColor.textSecondary)
-                }
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(ChalNaColor.selection, in: RoundedRectangle(cornerRadius: ChalNaRadius.sm))
         } else {
             if store.exportedURL != nil {
                 FilmStillButton { showsStillEditor = true }
@@ -446,19 +454,38 @@ public struct ExportView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    @ViewBuilder private var quotaNotice: some View {
+        if StudioStore.shared.isPurchased {
+            Text("스튜디오 · 영상 제작 횟수 제한 없음")
+        } else if store.quotaUnlocked {
+            Text("2026년까지 영상 생성 제한이 해제됐어요.")
+        } else {
+            Text("완성 시 1회 사용 · 하루 2회, 주 5회")
+        }
+    }
+
     @ViewBuilder
     private var actions: some View {
         if store.phase == .idle {
-            HStack(spacing: 8) {
-                Button("필름 만들기") {
-                    store.send(.startExport(clips: session.clips, rotations: session.rotations,
-                                            transforms: session.transforms, clipLabels: session.labels,
-                                            lyrics: session.lyrics, title: session.title))
+            VStack(spacing: 8) {
+                Divider()
+                quotaNotice
+                    .font(ChalNaTypography.label)
+                    .foregroundStyle(ChalNaColor.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("export.quotaNotice")
+                HStack(spacing: 8) {
+                    Button("필름 만들기") {
+                        store.send(.startExport(clips: session.clips, rotations: session.rotations,
+                                                transforms: session.transforms, clipLabels: session.labels,
+                                                lyrics: session.lyrics, title: session.title))
+                    }
+                    .buttonStyle(.chalNa(.primary, size: .lg, fillWidth: true))
+                    .disabled(session.clips.isEmpty)
+                    Button("편집 검토") { store.send(.backToEditTapped) }
+                        .buttonStyle(.chalNa(.secondary, size: .lg, fillWidth: true))
                 }
-                .buttonStyle(.chalNa(.primary, size: .lg, fillWidth: true))
-                .disabled(session.clips.isEmpty)
-                Button("편집 검토") { store.send(.backToEditTapped) }
-                    .buttonStyle(.chalNa(.secondary, size: .lg, fillWidth: true))
             }
         } else if let url = store.exportedURL {
             HStack(spacing: 8) {
@@ -522,8 +549,13 @@ public struct ExportView: View {
                 }
             }
             Spacer()
+            if store.phase == .failed {
+                Button("출력 설정으로 돌아가기") { store.send(.returnToConfirmation) }
+                    .buttonStyle(.chalNa(.primary, size: .lg, fillWidth: true))
+                    .accessibilityIdentifier("export.retrySettings")
+            }
             Button("편집으로 돌아가기") { store.send(.backToEditTapped) }
-                .buttonStyle(.chalNa(.primary, size: .lg, fillWidth: true))
+                .buttonStyle(.chalNa(store.phase == .failed ? .secondary : .primary, size: .lg, fillWidth: true))
         }
         .padding(24)
         .frame(maxWidth: 560, maxHeight: .infinity, alignment: .leading)
@@ -566,6 +598,17 @@ private extension FilmStamp {
         case .dateAndTime: "날짜와 시각"
         case .dateOnly: "날짜만"
         case .hidden: "표시 안 함"
+        }
+    }
+}
+
+private extension FilmAudioLevel {
+    var title: LocalizedStringKey {
+        switch self {
+        case .original: "원음 그대로"
+        case .half: "50%"
+        case .quarter: "25%"
+        case .muted: "무음"
         }
     }
 }

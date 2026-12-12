@@ -667,6 +667,24 @@ final class HomeLibraryCoverUITests: XCTestCase {
                 XCTAssertTrue(stamp.waitForExistence(timeout: 4))
                 XCTAssertEqual(stamp.value as? String, choice)
             }
+            let quota = app.staticTexts["export.quotaNotice"].firstMatch
+            XCTAssertTrue(quota.waitForExistence(timeout: 4))
+            XCTAssertTrue(app.windows.firstMatch.frame.contains(quota.frame))
+            XCTAssertLessThanOrEqual(quota.frame.maxY, startExport.frame.minY)
+            let sound = app.buttons["export.audio"].firstMatch
+            XCTAssertTrue(sound.waitForExistence(timeout: 6))
+            XCTAssertEqual(sound.value as? String, "원음 그대로")
+            if !sound.isHittable { app.swipeUp() }
+            for choice in ["50%", "25%", "무음"] {
+                sound.tap()
+                let item = app.buttons[choice].firstMatch
+                XCTAssertTrue(item.waitForExistence(timeout: 6))
+                item.tap()
+                XCTAssertTrue(sound.waitForExistence(timeout: 4))
+                XCTAssertEqual(sound.value as? String, choice)
+            }
+            XCTAssertTrue(app.staticTexts["export.audioHint"].firstMatch.label.contains("소리 없이"))
+            if !app.buttons["export.color"].firstMatch.isHittable { app.swipeDown() }
             checkFilmColor(in: app)
         }
         if feed {
@@ -682,6 +700,7 @@ final class HomeLibraryCoverUITests: XCTestCase {
         if checkColor {
             XCTAssertTrue(app.buttons["export.color"].firstMatch.label.contains("노을"))
             XCTAssertEqual(app.buttons["export.stamp"].firstMatch.value as? String, "표시 안 함")
+            XCTAssertEqual(app.buttons["export.audio"].firstMatch.value as? String, "무음")
         }
         startExport.tap()
 

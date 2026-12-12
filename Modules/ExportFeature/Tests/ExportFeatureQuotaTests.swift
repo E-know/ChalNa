@@ -72,6 +72,36 @@ struct ExportFeatureQuotaTests {
         await store.send(.stampSelected(.dateAndTime)) { $0.stamp = .dateAndTime }
     }
 
+    @Test func soundLevelIsLocalAndIndependentOfOtherOutputSettings() async {
+        let store = TestStore(initialState: ExportFeature.State()) { ExportFeature() }
+        #expect(FilmVideoOutput().audio == .original)
+        #expect(store.state.audio == .original)
+        #expect(FilmAudioLevel.allCases.map(\.gain) == [1, 0.5, 0.25, 0])
+        await store.send(.audioSelected(.muted)) { $0.audio = .muted }
+        await store.send(.stampSelected(.hidden)) { $0.stamp = .hidden }
+        await store.send(.aspectSelected(.feed)) { $0.aspect = .feed }
+        await store.send(.audioSelected(.half)) { $0.audio = .half }
+        await store.send(.audioSelected(.quarter)) { $0.audio = .quarter }
+        #expect(ExportFeature.State().audio == .original)
+    }
+
+    @Test func failedExportCanReturnToConfirmationWithoutSpendingAnotherExport() async {
+        var initial = ExportFeature.State(phase: .failed, progress: 0.36)
+        initial.errorMessage = "unavailable"
+        initial.audio = .quarter
+        initial.stamp = .dateOnly
+        initial.aspect = .feed
+        let store = TestStore(initialState: initial) { ExportFeature() }
+        await store.send(.returnToConfirmation) {
+            $0.phase = .idle
+            $0.progress = 0
+            $0.errorMessage = nil
+        }
+        await store.send(.returnToConfirmation)
+        await store.send(.audioSelected(.muted)) { $0.audio = .muted }
+        #expect(store.state.stamp == .dateOnly && store.state.aspect == .feed)
+    }
+
     @Test func openingConfirmationNeverReservesAndRepeatedConfirmationOnlyRendersSelectedResolutionOnce() async {
         let reservations = LockIsolated<[UUID]>([])
         let refunds = LockIsolated<[UUID]>([])
@@ -103,6 +133,7 @@ struct ExportFeatureQuotaTests {
         await store.send(.gradeApplied(grade))
         await store.send(.aspectSelected(.feed))
         await store.send(.stampSelected(.hidden))
+        await store.send(.audioSelected(.quarter))
         #expect(store.state.phase == .idle && store.state.quotaUnlocked)
         #expect(reservations.value.isEmpty && renders.value.isEmpty)
         await store.send(.startExport(clips: [], rotations: [:], transforms: [:], clipLabels: [:]))
@@ -115,6 +146,9 @@ struct ExportFeatureQuotaTests {
         await store.send(.stampSelected(.dateAndTime))
         #expect(store.state.stamp == .hidden)
         #expect(store.state.grade == grade)
+        await store.send(.audioSelected(.muted))
+        await store.send(.returnToConfirmation)
+        #expect(store.state.audio == .quarter)
         #expect(store.state.phase == .exporting && store.state.aspect == .feed)
         await store.send(start)
         continuation.yield(.failed("unavailable"))
@@ -131,7 +165,7 @@ struct ExportFeatureQuotaTests {
         await store.finish()
         #expect(store.state.errorMessage == "unavailable")
         #expect(reservations.value.count == 1)
-        #expect(renders.value == [FilmVideoOutput(resolution: .fourK, aspect: .feed, grade: grade, stamp: .hidden)])
+        #expect(renders.value == [FilmVideoOutput(resolution: .fourK, aspect: .feed, grade: grade, stamp: .hidden, audio: .quarter)])
         #expect(refunds.value == reservations.value)
     }
 

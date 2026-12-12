@@ -1,5 +1,5 @@
-Review your feedback before sending
+Choose how much of the original sound to keep
 
-Open the support form in Settings. Type a message, dismiss the keyboard with Done and tap Compose email. Review the recipient and message. Sending a message shares your email address with the recipient. For this test, close the draft without sending it.
+After editing your clips, open Original audio on the export screen. Keep full volume, reduce it to 50% or 25%, or choose Mute. Try leaving a little surf in the background when you add music in Instagram.
 
-If an email app can’t open, check that you can copy the address and message separately. Make sure your text is still there after canceling or switching between settings.
+Use a short clip with sound. Play the finished film and check audio and caption timing. Mute should create a video with no audio track. If export fails, Back to export settings keeps your aspect ratio, color and sound choices so you can try again.

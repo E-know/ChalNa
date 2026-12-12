@@ -11,19 +11,36 @@ public enum FilmStamp: String, CaseIterable, Sendable {
     case dateAndTime, dateOnly, hidden
 }
 
+/// 선형 배율로 녹음된 소리만 조절한다. 무음은 오디오 트랙을 만들지 않는다.
+public enum FilmAudioLevel: String, CaseIterable, Sendable {
+    case original, half, quarter, muted
+
+    public var gain: Float {
+        switch self {
+        case .original: 1
+        case .half: 0.5
+        case .quarter: 0.25
+        case .muted: 0
+        }
+    }
+}
+
 /// 영상 제작 시작 시 선택한 출력을 하나의 값으로 고정한다.
 public struct FilmVideoOutput: Equatable, Sendable {
     public let resolution: FilmOutputResolution
     public let aspect: FilmOutputAspect
     public let grade: FilmGrade
     public let stamp: FilmStamp
+    public let audio: FilmAudioLevel
 
     public init(resolution: FilmOutputResolution = .fullHD, aspect: FilmOutputAspect = .story,
-                grade: FilmGrade = FilmGrade(), stamp: FilmStamp = .dateAndTime) {
+                grade: FilmGrade = FilmGrade(), stamp: FilmStamp = .dateAndTime,
+                audio: FilmAudioLevel = .original) {
         self.resolution = resolution
         self.aspect = aspect
         self.grade = grade
         self.stamp = stamp
+        self.audio = audio
     }
 }
 

@@ -268,37 +268,9 @@ struct CompositorRenderTests {
     @Test(.serialized, arguments: [FilmGrade(), FilmGrade(style: .silver, intensity: 75)])
     func feedKeepsTheTrimmedAudioAndVideoOnTheSameClock(grade: FilmGrade) async throws {
         let video = try await makeQuadrantVideo(width: 320, height: 180, seconds: 1, fps: 30)
-        let audio = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).m4a")
         let source = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mov")
-        defer { for file in [video, audio, source] { try? FileManager.default.removeItem(at: file) } }
-
-        // 1초 중 0.25~0.55초만 들리는 테스트 신호를 붙인다.
-        do {
-            let file = try AVAudioFile(forWriting: audio, settings: [
-                AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100,
-                AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 96_000
-            ])
-            let buffer = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 44_100))
-            buffer.frameLength = 44_100
-            let channel = try #require(buffer.floatChannelData?[0])
-            for i in 0..<44_100 {
-                let t = Double(i) / 44_100
-                channel[i] = (0.25..<0.55).contains(t) ? Float(0.5 * sin(2 * .pi * 440 * t)) : 0
-            }
-            try file.write(from: buffer)
-        }
-        let fixture = AVMutableComposition()
-        for (url, type) in [(video, AVMediaType.video), (audio, AVMediaType.audio)] {
-            let asset = AVURLAsset(url: url)
-            let tracks = try await asset.loadTracks(withMediaType: type)
-            let track = try #require(tracks.first)
-            let target = try #require(fixture.addMutableTrack(withMediaType: type,
-                                                              preferredTrackID: kCMPersistentTrackID_Invalid))
-            let range = CMTimeRange(start: .zero, duration: CMTime(value: 1, timescale: 1))
-            try target.insertTimeRange(range, of: track, at: .zero)
-        }
-        let muxer = try #require(AVAssetExportSession(asset: fixture, presetName: AVAssetExportPresetPassthrough))
-        try await muxer.export(to: source, as: .mov)
+        defer { for file in [video, source] { try? FileManager.default.removeItem(at: file) } }
+        try await attachTone(to: video, destination: source, offset: 0, duration: 1, pulse: 0.25..<0.55)
 
         var clip = Clip(kind: .video, capturedAt: .now, duration: 1, preset: .jejuSea, videoURL: source)
         clip.setTrimRange(0.3...0.8)
@@ -322,36 +294,171 @@ struct CompositorRenderTests {
         #expect(tracks.count == 1)
         let track = try #require(tracks.first)
         // 트림하지 않은 원본에서는 두 구간의 소리와 무음이 정반대다.
-        #expect(try audioPeak(movie, track: track, at: 0.05) > 0.1)
-        #expect(try audioPeak(movie, track: track, at: 0.35) < 0.01)
+        let levels = try audioRMS(movie, track: track, at: [0.05, 0.35])
+        #expect(levels[0] > 0.1)
+        #expect(levels[1] < 0.01)
     }
 
-    private func audioPeak(_ movie: AVURLAsset, track: AVAssetTrack, at start: Double) throws -> Float {
+    @Test(.serialized, arguments: FilmOutputAspect.allCases)
+    func filmSoundPreservesTrimsGapsAndVideoAtEveryLevel(aspect: FilmOutputAspect) async throws {
+        let video = try await makeQuadrantVideo(width: 320, height: 180, seconds: 1.5, fps: 30)
+        let source = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mov")
+        defer { for file in [video, source] { try? FileManager.default.removeItem(at: file) } }
+        // 영상 1.5초 중 0.3~0.9초에만 별도의 스테레오 트랙이 있다.
+        try await attachTone(to: video, destination: source, offset: 0.3, duration: 0.6, pulse: 0..<1, channels: 2)
+        var first = Clip(kind: .video, capturedAt: .now, duration: 1.5, preset: .jejuSea, videoURL: source)
+        var silent = Clip(kind: .live, capturedAt: .now, duration: 1.5, preset: .jejuSea, videoURL: video)
+        var last = Clip(kind: .video, capturedAt: .now, duration: 1.5, preset: .jejuSea, videoURL: source)
+        first.setTrimRange(0.1...0.8)
+        silent.setTrimRange(0.4...0.9)
+        last.setTrimRange(0.5...1.2)
+        // 합성 결과에서 소리가 남는 구간은 0.2~0.7초와 1.2~1.6초뿐이다.
+        let levels: [(FilmAudioLevel, Double)] = [(.original, 1), (.half, 0.5), (.quarter, 0.25), (.muted, 0)]
+        var original: [Double] = []
+        for (level, expectedGain) in levels {
+            let output = FilmVideoOutput(resolution: .hd, aspect: aspect, audio: level)
+            let file = try await exportSound([first, silent, last], output: output, rotations: [silent.id: .r180])
+            defer { try? FileManager.default.removeItem(at: file) }
+            let movie = AVURLAsset(url: file)
+            let duration = try await movie.load(.duration)
+            #expect(abs(duration.seconds - 1.9) <= 1.0 / 30)
+            let videoTracks = try await movie.loadTracks(withMediaType: .video)
+            try #require(videoTracks.count == 1)
+            let size = try await videoTracks[0].load(.naturalSize)
+            #expect(size == FilmOutputResolution.hd.outputSize(for: aspect))
+
+            // 소리를 끄더라도 무음인 가운데 클립과 그 회전이 그대로 남아야 한다.
+            let generator = AVAssetImageGenerator(asset: movie)
+            generator.requestedTimeToleranceBefore = .zero
+            generator.requestedTimeToleranceAfter = .zero
+            for (time, rotated) in [(0.4, false), (0.9, true), (1.4, false)] {
+                let frame = try await generator.image(at: CMTime(seconds: time, preferredTimescale: 600)).image
+                let sampler = try PixelSampler(cgImage: frame, width: frame.width, height: frame.height)
+                let pixel = sampler.rgb(x: frame.width / 3, y: frame.height / 3)
+                #expect(pixel.r > 160 && pixel.b < 90)
+                #expect(rotated ? pixel.g > 160 : pixel.g < 90)
+            }
+
+            let tracks = try await movie.loadTracks(withMediaType: .audio)
+            if level == .muted {
+                #expect(tracks.isEmpty)
+                continue
+            }
+            try #require(tracks.count == 1)
+            let rms = try audioRMS(movie, track: tracks[0], at: [0.04, 0.35, 0.85, 1.35, 1.72])
+            #expect(rms[0] < 0.01 && rms[2] < 0.01 && rms[4] < 0.01)
+            if level == .original {
+                try #require(rms[1] > 0.2 && rms[3] > 0.2)
+                original = rms
+            }
+            for index in [1, 3] {
+                #expect(abs(rms[index] / original[index] - expectedGain) < 0.04)
+            }
+        }
+
+        // 원본에 음성 트랙이 있어도 트림 구간과 겹치지 않으면 무음 트랙조차 만들지 않는다.
+        last.setTrimRange(1...1.5)
+        let file = try await exportSound([silent, last], output: .init(resolution: .hd, aspect: aspect, audio: .quarter))
+        defer { try? FileManager.default.removeItem(at: file) }
+        let tracks = try await AVURLAsset(url: file).loadTracks(withMediaType: .audio)
+        #expect(tracks.isEmpty)
+    }
+
+    private func exportSound(_ clips: [Clip], output: FilmVideoOutput,
+                             rotations: [Clip.ID: ClipRotation] = [:]) async throws -> URL {
+        let stream = AVFoundationCompositionService().export(
+            clips: clips, rotations: rotations, transforms: [:], clipLabels: [:], output: output
+        )
+        var file: URL?
+        for await event in stream {
+            switch event {
+            case .completed(let url): file = url
+            case .failed(let message): Issue.record("소리 설정을 적용하지 못했습니다. \(message)")
+            case .progress: break
+            }
+        }
+        return try #require(file)
+    }
+
+    private func attachTone(to video: URL, destination: URL, offset: Double, duration: Double,
+                            pulse: Range<Double>, channels: Int = 1) async throws {
+        let audio = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).m4a")
+        defer { try? FileManager.default.removeItem(at: audio) }
+        do {
+            let file = try AVAudioFile(forWriting: audio, settings: [
+                AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100,
+                AVNumberOfChannelsKey: channels, AVEncoderBitRateKey: 96_000
+            ])
+            let buffer = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 44_100))
+            buffer.frameLength = 44_100
+            try #require(Int(buffer.format.channelCount) == channels && !buffer.format.isInterleaved)
+            let data = try #require(buffer.floatChannelData)
+            for i in 0..<44_100 {
+                let t = Double(i) / 44_100
+                let value = pulse.contains(t) ? Float(0.5 * sin(2 * .pi * 440 * t)) : 0
+                for channel in 0..<channels { data[channel][i] = value }
+            }
+            try file.write(from: buffer)
+        }
+        let fixture = AVMutableComposition()
+        for (url, type) in [(video, AVMediaType.video), (audio, AVMediaType.audio)] {
+            let asset = AVURLAsset(url: url)
+            let tracks = try await asset.loadTracks(withMediaType: type)
+            let track = try #require(tracks.first)
+            let target = try #require(fixture.addMutableTrack(withMediaType: type,
+                                                              preferredTrackID: kCMPersistentTrackID_Invalid))
+            if type == .video {
+                let range = try await track.load(.timeRange)
+                try target.insertTimeRange(range, of: track, at: .zero)
+            } else {
+                let length = CMTime(seconds: duration, preferredTimescale: 600)
+                let start = CMTime(seconds: offset, preferredTimescale: 600)
+                try target.insertTimeRange(CMTimeRange(start: .zero, duration: length), of: track, at: start)
+            }
+        }
+        let muxer = try #require(AVAssetExportSession(asset: fixture, presetName: AVAssetExportPresetPassthrough))
+        try await muxer.export(to: destination, as: .mov)
+    }
+
+    /// MP4의 실제 재생 시점에 맞춰 100ms씩 RMS를 계산한다. 비어 있는 편집 구간은 무음이다.
+    private func audioRMS(_ movie: AVURLAsset, track: AVAssetTrack, at starts: [Double]) throws -> [Double] {
         let reader = try AVAssetReader(asset: movie)
-        reader.timeRange = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 600),
-                                       duration: CMTime(value: 1, timescale: 10))
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
             AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 32,
             AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: false
         ])
         reader.add(output)
         try #require(reader.startReading())
-        var peak: Float = 0
-        var count = 0
-        while let sample = output.copyNextSampleBuffer(), let data = sample.dataBuffer {
+        var energy = [Double](repeating: 0, count: starts.count)
+        var counts = [Int](repeating: 0, count: starts.count)
+        while let sample = output.copyNextSampleBuffer() {
+            guard let data = sample.dataBuffer, data.dataLength > 0 else { continue }
+            let format = try #require(CMSampleBufferGetFormatDescription(sample))
+            let stream = try #require(CMAudioFormatDescriptionGetStreamBasicDescription(format)).pointee
+            let rate = stream.mSampleRate
+            let channels = Int(stream.mChannelsPerFrame)
+            let pts = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+            try #require(rate > 0 && channels > 0 && pts.isFinite)
             let length = data.dataLength
-            guard length > 0 else { continue }
+            try #require(length.isMultiple(of: channels * MemoryLayout<Float>.stride))
             var samples = [Float](repeating: 0, count: length / MemoryLayout<Float>.stride)
             let status = samples.withUnsafeMutableBytes {
                 CMBlockBufferCopyDataBytes(data, atOffset: 0, dataLength: length, destination: $0.baseAddress!)
             }
             try #require(status == noErr)
-            count += samples.count
-            peak = samples.reduce(peak) { max($0, abs($1)) }
+            for (index, start) in starts.enumerated() {
+                let lower = max(0, Int(((start - pts) * rate).rounded(.up)))
+                let upper = min(samples.count / channels, Int(((start + 0.1 - pts) * rate).rounded(.up)))
+                guard lower < upper else { continue }
+                for value in samples[(lower * channels)..<(upper * channels)] {
+                    energy[index] += Double(value) * Double(value)
+                }
+                counts[index] += (upper - lower) * channels
+            }
         }
         if let error = reader.error { throw error }
-        try #require(count > 0)
-        return peak
+        try #require(reader.status == .completed)
+        return zip(energy, counts).map { $1 == 0 ? 0 : sqrt($0 / Double($1)) }
     }
 
     @Test(.serialized, arguments: FilmOutputResolution.allCases, FilmOutputAspect.allCases)

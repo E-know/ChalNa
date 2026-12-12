@@ -676,19 +676,19 @@
         }
       }
     },
-    "LRCLIB에서 가사만 가져와요. 영상의 원래 소리는 그대로 유지돼요." : {
+    "LRCLIB에서 가사만 가져와요. 음악은 추가되지 않아요." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "LRCLIB adds lyrics only. Your video keeps its original audio."
+            "value" : "LRCLIB adds lyrics only. No music is added."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "LRCLIBから歌詞だけを取得します。動画の音声はそのままです。"
+            "value" : "LRCLIBから歌詞だけを取得します。音楽は追加されません。"
           }
         }
       }
@@ -7857,6 +7857,159 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "アドレスと本文をコピーし、お使いのメールアプリに貼り付けてください。"
+          }
+        }
+      }
+    },
+    "원래 소리" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Original audio"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "元の音声"
+          }
+        }
+      }
+    },
+    "원음 그대로" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Full volume"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "そのまま"
+          }
+        }
+      }
+    },
+    "무음" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mute"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無音"
+          }
+        }
+      }
+    },
+    "소리 없이 영상만 저장해요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The video will have no audio track."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音声なしで動画を保存します。"
+          }
+        }
+      }
+    },
+    "인스타그램에서 음악을 더해도 현장 소리가 함께 들려요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep some of the original sound when you add music in Instagram."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instagramで音楽を追加しても、元の音が少し残ります。"
+          }
+        }
+      }
+    },
+    "출력 설정으로 돌아가기" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back to export settings"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "書き出し設定に戻る"
+          }
+        }
+      }
+    },
+    "선택한 소리 설정으로 저장하지 못했어요. 다시 시도해 주세요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t save the video with this audio setting. Try again."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選んだ音声設定で保存できませんでした。もう一度お試しください。"
+          }
+        }
+      }
+    },
+    "스튜디오 · 영상 제작 횟수 제한 없음" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Studio · Unlimited film exports"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スタジオ · フィルム作成回数の上限なし"
+          }
+        }
+      }
+    },
+    "완성 시 1회 사용 · 하루 2회, 주 5회" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 export on completion · 2 per day, 5 per week"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成時に1回消費 · 1日2回、週5回"
           }
         }
       }

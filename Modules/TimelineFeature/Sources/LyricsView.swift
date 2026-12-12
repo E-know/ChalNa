@@ -62,7 +62,7 @@ struct LyricsView: View {
         }
         switch store.search {
         case .idle:
-            Text("LRCLIB에서 가사만 가져와요. 영상의 원래 소리는 그대로 유지돼요.")
+            Text("LRCLIB에서 가사만 가져와요. 음악은 추가되지 않아요.")
                 .font(ChalNaTypography.label)
                 .foregroundStyle(ChalNaColor.textSecondary)
         case .loading:

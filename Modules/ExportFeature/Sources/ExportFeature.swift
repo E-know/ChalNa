@@ -31,6 +31,7 @@ public struct ExportFeature {
         public var aspect: FilmOutputAspect = .story
         public var grade = FilmGrade()
         public var stamp: FilmStamp = .dateAndTime
+        public var audio: FilmAudioLevel = .original
         public var phase: ExportPhase
         public var progress: Double
         public var exportedURL: URL?
@@ -72,6 +73,8 @@ public struct ExportFeature {
         case aspectSelected(FilmOutputAspect)
         case gradeApplied(FilmGrade)
         case stampSelected(FilmStamp)
+        case audioSelected(FilmAudioLevel)
+        case returnToConfirmation
         case startExport(clips: [Clip], rotations: [Clip.ID: ClipRotation], transforms: [Clip.ID: ClipTransform],
                          clipLabels: [Clip.ID: ClipLabel], lyrics: FilmLyrics? = nil, title: String = "")
         case exportProgress(Double)
@@ -130,6 +133,19 @@ public struct ExportFeature {
                 state.stamp = stamp
                 return .none
 
+            case let .audioSelected(level):
+                guard state.phase == .idle else { return .none }
+                state.audio = level
+                return .none
+
+            case .returnToConfirmation:
+                guard state.phase == .failed, state.exportedURL == nil else { return .none }
+                state.progress = 0
+                state.errorMessage = nil
+                state.entry = nil
+                state.phase = .idle
+                return .none
+
             case let .startExport(clips, rotations, transforms, clipLabels, lyrics, title):
                 guard state.phase == .idle, !clips.isEmpty else { return .none }
                 let id = uuid()
@@ -150,7 +166,7 @@ public struct ExportFeature {
                 state.phase = .exporting
                 analyticsTracker.log(.exportStarted(clipCount: clips.count))
                 let output = FilmVideoOutput(resolution: state.resolution, aspect: state.aspect,
-                                             grade: state.grade, stamp: state.stamp)
+                                             grade: state.grade, stamp: state.stamp, audio: state.audio)
                 return .run { send in
                     // 예약은 합성 작업과 수명이 같다. 사진 앱 저장과 보관 재시도는 횟수에 영향을 주지 않는다.
                     var failure: String?
