@@ -14,9 +14,23 @@ import SwiftUI
 @main
 struct ChalNaApp: App {
     private let library: Result<ModelContainer, Error>
+    @Environment(\.scenePhase) private var scenePhase
     private let languageStore: AppLanguageStore
 
+    private static var observesStudio: Bool {
+        #if DEBUG
+        // StoreKit 통합 테스트는 각 테스트에서 자체 리스너를 갖는다.
+        let environment = ProcessInfo.processInfo.environment
+        if environment["XCTestConfigurationFilePath"] != nil || environment["XCTestBundlePath"] != nil
+            || NSClassFromString("XCTestCase") != nil { return false }
+        #endif
+        return AppMode.current == .real && !AppMode.isShowcase
+    }
+
     init() {
+        if Self.observesStudio {
+            StudioStore.shared.start()
+        }
         let languages = AppLanguageStore()
         languageStore = languages
         let library = Result { try ModelContainer(for: Film.self) }
@@ -74,6 +88,10 @@ struct ChalNaApp: App {
                     .font(ChalNaTypography.body)
                     .environment(languageStore)
                     .modelContainer(container)
+                    .onChange(of: scenePhase) { _, phase in
+                        guard phase == .active, Self.observesStudio else { return }
+                        Task { await StudioStore.shared.refresh() }
+                    }
             case let .failure(error):
                 ContentUnavailableView {
                     Text("필름 보관함을 열 수 없어요")

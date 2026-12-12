@@ -178,13 +178,23 @@ let project = Project(
             settings: .settings(base: [
                 "CODE_SIGN_STYLE": "Automatic",
                 "MARKETING_VERSION": "1.4.1",
-                "CURRENT_PROJECT_VERSION": "36",
+                "CURRENT_PROJECT_VERSION": "37",
                 "DEVELOPMENT_TEAM": "P2UJWPTGRX",
                 "OTHER_LDFLAGS": "$(inherited) -ObjC",
             ], configurations: [
                 .debug(name: "Debug", xcconfig: "Tuist/Config/TelegramFeedback.xcconfig"),
                 .release(name: "Release", xcconfig: "Tuist/Config/TelegramFeedback.xcconfig"),
             ])
+        ),
+        // StoreKit 로컬 상점은 앱 호스트가 필요하다. 모의 상품은 이 테스트 번들 안에서만 사용한다.
+        .target(
+            name: "ChalNaStudioTests",
+            destinations: [.iPhone],
+            product: .unitTests,
+            bundleId: "\(Module.bundleIdPrefix).StudioTests",
+            deploymentTargets: Module.deploymentTargets,
+            buildableFolders: ["ChalNa/StudioTests"],
+            dependencies: [.target(name: "ChalNa"), .target(name: "AppCore")]
         ),
         // 크롭 조정 플로우 시각 검증용 UI 테스트 (devMock, XCTest — CLAUDE.md 예외 허용 대상).
         .target(

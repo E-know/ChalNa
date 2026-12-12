@@ -9,11 +9,19 @@ public struct SettingsView: View {
     @State private var preferredCompactColumn = NavigationSplitViewColumn.sidebar
     @Bindable var store: StoreOf<SettingsFeature>
 
-    public init(store: StoreOf<SettingsFeature>) { self.store = store }
+    @State private var showsStudio = false
+    @Dependency(\.exportQuotaClient) private var quota
+    private let cover: Data?
+
+    public init(store: StoreOf<SettingsFeature>, cover: Data? = nil) {
+        self.store = store
+        self.cover = cover
+    }
 
     public var body: some View {
         NavigationSplitView(preferredCompactColumn: $preferredCompactColumn) {
             List(selection: $store.selectedSection.sending(\.sectionSelected)) {
+                studioEntry
                 menuLink(.filmStorage, title: "영상 저장 위치", subtitle: "완성한 영상을 저장할 곳을 선택하세요")
                     .accessibilityIdentifier("settings.filmStorage")
                 menuLink(.language, title: "언어", subtitle: "앱 표시 언어를 선택하세요")
@@ -54,6 +62,47 @@ public struct SettingsView: View {
             preferredCompactColumn = section == nil ? .sidebar : .detail
         }
         .onAppear { store.send(.onAppear) }
+        .sheet(isPresented: $showsStudio) {
+            StudioView(cover: cover)
+        }
+    }
+
+    private var studioEntry: some View {
+        let studio = StudioStore.shared
+        let mayBuy = studio.canPurchase && !quota.isPromotionActive()
+        return Button { showsStudio = true } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("찰나 스튜디오")
+                        .font(ChalNaTypography.body)
+                        .foregroundStyle(ChalNaColor.textPrimary)
+                    Group {
+                        if studio.isPurchased {
+                            Text("스튜디오 이용 중")
+                        } else if studio.pending {
+                            Text("승인을 기다리고 있어요")
+                        } else if mayBuy {
+                            Text("영상 제작 횟수 제한 해제 · 구입 복원")
+                        } else {
+                            Text("구입 복원")
+                        }
+                    }
+                    .font(ChalNaTypography.label)
+                    .foregroundStyle(ChalNaColor.textSecondary)
+                }
+                Spacer()
+                ChalNaIcon(.chevronRight, size: 14)
+                    .foregroundStyle(ChalNaColor.textSecondary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.vertical, 8)
+            .frame(minHeight: 56, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("settings.studio")
+        .listRowBackground(ChalNaColor.bg)
+        .listRowSeparatorTint(ChalNaColor.border)
     }
 
     private var outputResolutionPicker: some View {

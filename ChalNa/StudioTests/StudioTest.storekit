@@ -1,0 +1,37 @@
+{
+  "identifier" : "FAB2FC4A-A450-41AA-9CA7-F8F088929490",
+  "nonRenewingSubscriptions" : [],
+  "products" : [
+    {
+      "displayPrice" : "4.99",
+      "familyShareable" : false,
+      "internalID" : "6844231522",
+      "localizations" : [
+        {
+          "description" : "Non-consumable test fixture for the ChalNa simulator test bundle.",
+          "displayName" : "Studio Simulator Fixture 5C24F838",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "ios.inho.ChalNa.studio.lifetime",
+      "referenceName" : "Studio lifetime test fixture",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+    "_askToBuyEnabled" : false,
+    "_billingGracePeriodEnabled" : false,
+    "_billingIssuesEnabled" : false,
+    "_disableDialogs" : true,
+    "_failTransactionsEnabled" : false,
+    "_locale" : "en_US",
+    "_renewalBillingIssuesEnabled" : false,
+    "_storeKitErrors" : [],
+    "_storefront" : "USA"
+  },
+  "subscriptionGroups" : [],
+  "version" : {
+    "major" : 3,
+    "minor" : 0
+  }
+}

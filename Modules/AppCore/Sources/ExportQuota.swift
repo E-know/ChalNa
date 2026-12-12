@@ -34,8 +34,9 @@ public struct ExportQuotaLedger: Equatable, Codable, Sendable {
     }
 
     public func isUnlocked(at now: Date, calendar: Calendar = .autoupdatingCurrent) -> Bool {
-        guard let unlockExpiresAt else { return false }
-        return now <= unlockExpiresAt
+        guard let expiry = promotionExpiry(calendar: calendar) else { return false }
+        // v1은 자정 직전 초의 시작(23:59:59)을 기록한다. 그 초의 나머지 구간도 포함한다.
+        return Self.isPromotionEnd(expiry) ? now < expiry.addingTimeInterval(1) : now <= expiry
     }
 
     public func checkExport(now: Date, calendar: Calendar = .autoupdatingCurrent) -> ExportQuotaDecision {
@@ -71,29 +72,57 @@ public struct ExportQuotaLedger: Equatable, Codable, Sendable {
     public mutating func redeem(code: String, now: Date, calendar: Calendar = .autoupdatingCurrent) -> Bool {
         let normalized = code.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard normalized == Self.redeemCode else { return false }
-        unlockExpiresAt = Self.unlockEndDate(calendar: calendar)
-        return isUnlocked(at: now, calendar: calendar)
+        let expiry = Self.promotionEnd(timeZone: calendar.timeZone)
+        guard now < expiry.addingTimeInterval(1) else { return false }
+        unlockExpiresAt = expiry
+        return true
     }
 
     private static let redeemCode = "tobyisinho"
 
-    private static func unlockEndDate(calendar: Calendar) -> Date {
-        var components = DateComponents()
-        components.calendar = calendar
-        components.timeZone = calendar.timeZone
-        components.year = 2026
-        components.month = 12
-        components.day = 31
-        components.hour = 23
-        components.minute = 59
-        components.second = 59
-        return components.date ?? Date(timeIntervalSince1970: 1_798_761_599)
+    private static let utcPromotionEnd = Date(timeIntervalSince1970: 1_798_761_599)
+
+    private static func isPromotionEnd(_ date: Date) -> Bool {
+        let difference = date.timeIntervalSince(utcPromotionEnd)
+        return abs(difference) <= 14 * 3600 && difference.truncatingRemainder(dividingBy: 60) == 0
+    }
+
+    private static func promotionEnd(timeZone: TimeZone) -> Date {
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = timeZone
+        return gregorian.date(from: DateComponents(year: 2026, month: 12, day: 31, hour: 23, minute: 59, second: 59))
+            ?? utcPromotionEnd
+    }
+
+    private func promotionExpiry(calendar: Calendar) -> Date? {
+        guard let expiry = unlockExpiresAt, !Self.isPromotionEnd(expiry) else { return unlockExpiresAt }
+        // 예전 앱이 사용자의 달력에서 직접 '2026년'을 만든 경우만 복구한다.
+        // 정상 만료일은 시간대를 옮기더라도 다시 계산하지 않는다.
+        let calendars: [Calendar.Identifier] = [
+            .japanese, .buddhist, .republicOfChina, .hebrew, .islamic, .islamicCivil, .islamicTabular,
+            .islamicUmmAlQura, .persian, .indian, .coptic, .ethiopicAmeteAlem, .ethiopicAmeteMihret, .chinese
+        ]
+        let components = DateComponents(year: 2026, month: 12, day: 31, hour: 23, minute: 59, second: 59)
+        for identifier in calendars {
+            var legacy = Calendar(identifier: identifier)
+            legacy.timeZone = calendar.timeZone
+            if legacy.date(from: components) == expiry { return Self.promotionEnd(timeZone: calendar.timeZone) }
+        }
+        return expiry
+    }
+
+    mutating func repairPromotionExpiry(calendar: Calendar = .autoupdatingCurrent) -> Bool {
+        let corrected = promotionExpiry(calendar: calendar)
+        guard corrected != unlockExpiresAt else { return false }
+        unlockExpiresAt = corrected
+        return true
     }
 }
 
 @DependencyClient
 public struct ExportQuotaClient: Sendable {
     public var isUnlocked: @Sendable () -> Bool = { false }
+    public var isPromotionActive: @Sendable () -> Bool = { false }
     public var checkExport: @Sendable () -> ExportQuotaDecision = { .allowed }
     public var reserveExport: @Sendable (_ id: UUID) -> ExportQuotaDecision = { _ in .allowed }
     public var finishExport: @Sendable (_ id: UUID, _ succeeded: Bool) -> Void = { _, _ in }
@@ -101,18 +130,31 @@ public struct ExportQuotaClient: Sendable {
 }
 
 extension ExportQuotaClient: DependencyKey {
-    public static let liveValue = tracking(ExportQuotaUserDefaults.load(), save: { ExportQuotaUserDefaults.save($0) })
+    public static let liveValue = tracking(
+        ExportQuotaUserDefaults.load(),
+        isStudio: { StudioAccess.shared.isPurchased },
+        save: { ExportQuotaUserDefaults.save($0) }
+    )
 
     public static func tracking(
         _ initial: ExportQuotaLedger = ExportQuotaLedger(),
+        isStudio: @escaping @Sendable () -> Bool = { false },
         save: @escaping @Sendable (ExportQuotaLedger) -> Void = { _ in }
     ) -> Self {
-        let ledger = LockIsolated(initial)
+        var restored = initial
+        if restored.repairPromotionExpiry() { save(restored) }
+        let snapshot = restored
+        let ledger = LockIsolated(snapshot)
         return Self(
-            isUnlocked: { ledger.value.isUnlocked(at: Date()) },
-            checkExport: { ledger.value.checkExport(now: Date()) },
-            reserveExport: { id in ledger.withValue { $0.reserveExport(id: id, now: Date()) } },
+            isUnlocked: { isStudio() || ledger.value.isUnlocked(at: Date()) },
+            isPromotionActive: { ledger.value.isUnlocked(at: Date()) },
+            checkExport: { isStudio() ? .allowed : ledger.value.checkExport(now: Date()) },
+            reserveExport: { id in
+                guard !isStudio() else { return .allowed }
+                return ledger.withValue { $0.reserveExport(id: id, now: Date()) }
+            },
             finishExport: { id, succeeded in
+                // 작업 도중 구입하거나 환불해도 실제로 예약한 무료 작업만 정산한다.
                 ledger.withValue {
                     if $0.finishExport(id: id, succeeded: succeeded) { save($0) }
                 }

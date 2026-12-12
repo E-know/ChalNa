@@ -100,6 +100,9 @@ public struct ExportView: View {
         }
         .task(id: posterRequest) { await loadPoster(posterRequest) }
         .onAppear { if store.phase == .idle { store.send(.confirmationAppeared) } }
+        .onChange(of: StudioStore.shared.isPurchased) { _, _ in
+            if store.phase == .idle { store.send(.confirmationAppeared) }
+        }
         .onChange(of: store.phase, initial: true) { _, phase in
             UIApplication.shared.isIdleTimerDisabled = phase == .exporting
         }
@@ -373,7 +376,10 @@ public struct ExportView: View {
             }
             VStack(alignment: .leading, spacing: 8) {
                 Text("생성 횟수").font(ChalNaTypography.label)
-                if store.quotaUnlocked {
+                if StudioStore.shared.isPurchased {
+                    Text("스튜디오 이용 중").font(ChalNaTypography.headline)
+                    Text("영상 제작 횟수 제한이 해제됐어요.").font(ChalNaTypography.label)
+                } else if store.quotaUnlocked {
                     Text("2026년까지 영상 생성 제한이 해제됐어요.").font(ChalNaTypography.headline)
                 } else {
                     Text("하루 2회 · 주 5회").font(ChalNaTypography.headline)

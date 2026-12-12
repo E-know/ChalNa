@@ -1,3 +1,4 @@
+import ComposableArchitecture
 import Foundation
 import Testing
 @testable import AppCore
@@ -136,7 +137,7 @@ struct ExportQuotaTests {
         var ledger = ExportQuotaLedger()
         let now = date(year: 2026, month: 6, day: 1, hour: 9)
 
-        let didRedeem = ledger.redeem(code: "tobyisinho", now: now, calendar: calendar)
+        let didRedeem = redeemPromotion(in: &ledger, now: now, calendar: calendar)
         #expect(didRedeem)
         let id = UUID()
         #expect(ledger.reserveExport(id: id, now: now, calendar: calendar) == .allowed)
@@ -154,6 +155,129 @@ struct ExportQuotaTests {
         let didRedeem = ledger.redeem(code: "wrong", now: now, calendar: calendar)
         #expect(!didRedeem)
         #expect(!ledger.isUnlocked(at: now, calendar: calendar))
+    }
+
+    @Test func injectedStudioAccessIsLiveAndDoesNotResetTheFreeLimit() {
+        let now = Date()
+        let full = ExportQuotaLedger(exportedAt: [now, now])
+        let purchased = LockIsolated(false)
+        let saves = LockIsolated<[ExportQuotaLedger]>([])
+        let quota = withDependencies {
+            $0.exportQuotaClient = .tracking(full, isStudio: { purchased.value }, save: { snapshot in
+                saves.withValue { $0.append(snapshot) }
+            })
+        } operation: {
+            @Dependency(\.exportQuotaClient) var client
+            return client
+        }
+        #expect(!quota.isUnlocked() && !quota.isPromotionActive())
+        #expect(quota.checkExport() == .blocked(.dailyLimit))
+        #expect(quota.reserveExport(UUID()) == .blocked(.dailyLimit))
+        purchased.setValue(true)
+        #expect(quota.isUnlocked() && !quota.isPromotionActive())
+        #expect(quota.checkExport() == .allowed)
+        let id = UUID()
+        #expect(quota.reserveExport(id) == .allowed)
+        purchased.setValue(false)
+        quota.finishExport(id, true)
+        quota.finishExport(id, true)
+        #expect(!quota.isUnlocked() && !quota.isPromotionActive())
+        #expect(quota.checkExport() == .blocked(.dailyLimit))
+        #expect(saves.value.isEmpty)
+    }
+
+    @Test(arguments: [false, true])
+    func onlyFreeReservationsAreSettledWhenStudioChangesDuringRendering(succeeded: Bool) {
+        let purchased = LockIsolated(false)
+        let saved = LockIsolated<[ExportQuotaLedger]>([])
+        let initial = ExportQuotaLedger(exportedAt: [Date()])
+        let quota = ExportQuotaClient.tracking(initial, isStudio: { purchased.value }, save: { snapshot in
+            saved.withValue { $0.append(snapshot) }
+        })
+        let freeID = UUID(), studioID = UUID()
+        #expect(quota.reserveExport(freeID) == .allowed)
+        #expect(quota.checkExport() == .blocked(.dailyLimit))
+        purchased.setValue(true)
+        #expect(quota.reserveExport(studioID) == .allowed)
+        quota.finishExport(freeID, succeeded)
+        quota.finishExport(freeID, true)
+        #expect(quota.checkExport() == .allowed)
+        purchased.setValue(false)
+        quota.finishExport(studioID, true)
+        #expect(quota.checkExport() == (succeeded ? .blocked(.dailyLimit) : .allowed))
+        #expect(saved.value.count == (succeeded ? 1 : 0))
+        if succeeded {
+            #expect(saved.value.first?.exportedAt.count == 2)
+            #expect(saved.value.first?.unlockExpiresAt == nil)
+        }
+    }
+
+    @Test func losingStudioFallsBackToActivePromotionWithoutRewritingIt() {
+        let today = Date()
+        let promo = ExportQuotaLedger(exportedAt: [today, today], unlockExpiresAt: today.addingTimeInterval(3600))
+        let purchased = LockIsolated(true)
+        let quota = ExportQuotaClient.tracking(promo, isStudio: { purchased.value }, save: { _ in
+            Issue.record("The active promotion must not be rewritten")
+        })
+        #expect(quota.isUnlocked() && quota.isPromotionActive())
+        purchased.setValue(false)
+        #expect(quota.isUnlocked() && quota.isPromotionActive())
+        #expect(quota.checkExport() == .allowed)
+        let id = UUID()
+        #expect(quota.reserveExport(id) == .allowed)
+        quota.finishExport(id, true)
+    }
+
+    @Test(arguments: [Calendar.Identifier.gregorian, .japanese, .buddhist, .republicOfChina])
+    func promotionUsesTheGregorianYearAndIncludesItsFinalFractionOfASecond(_ identifier: Calendar.Identifier) throws {
+        var local = Calendar(identifier: identifier)
+        local.timeZone = try #require(TimeZone(secondsFromGMT: 9 * 3600))
+        let midnight = date(year: 2026, month: 12, day: 31, hour: 15)
+        let lastInstant = midnight.addingTimeInterval(-0.001)
+        var ledger = ExportQuotaLedger()
+        let activated = redeemPromotion(in: &ledger, now: lastInstant, calendar: local)
+        #expect(activated)
+        #expect(ledger.unlockExpiresAt == midnight.addingTimeInterval(-1))
+        #expect(ledger.isUnlocked(at: lastInstant, calendar: local))
+        #expect(!ledger.isUnlocked(at: midnight, calendar: local))
+        // 다른 시간대로 이동해도 이미 부여한 기한은 그대로다.
+        let restored = try JSONDecoder().decode(ExportQuotaLedger.self, from: JSONEncoder().encode(ledger))
+        #expect(restored.isUnlocked(at: lastInstant, calendar: calendar))
+        #expect(!restored.isUnlocked(at: midnight, calendar: calendar))
+        var expired = ExportQuotaLedger()
+        let accepted = redeemPromotion(in: &expired, now: midnight, calendar: local)
+        #expect(!accepted && expired.unlockExpiresAt == nil)
+    }
+
+    @Test(arguments: [Calendar.Identifier.japanese, .buddhist, .republicOfChina])
+    func repairsOnlyKnownLegacyCalendarDatesOnceAndPreservesExports(_ identifier: Calendar.Identifier) throws {
+        var old = Calendar(identifier: identifier)
+        old.timeZone = .autoupdatingCurrent
+        let end = DateComponents(year: 2026, month: 12, day: 31, hour: 23, minute: 59, second: 59)
+        let wrong = try #require(old.date(from: end))
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = old.timeZone
+        let corrected = try #require(gregorian.date(from: end))
+        try #require(corrected != wrong)
+        let exports = [date(year: 2026, month: 12, day: 24, hour: 12)]
+        let original = ExportQuotaLedger(exportedAt: exports, unlockExpiresAt: wrong)
+        let persisted = try JSONEncoder().encode(original)
+        let restored = try JSONDecoder().decode(ExportQuotaLedger.self, from: persisted)
+        let writes = LockIsolated<[ExportQuotaLedger]>([])
+        let save: @Sendable (ExportQuotaLedger) -> Void = { value in writes.withValue { $0.append(value) } }
+        _ = ExportQuotaClient.tracking(restored, save: save)
+        let repaired = try #require(writes.value.first)
+        #expect(repaired == ExportQuotaLedger(exportedAt: exports, unlockExpiresAt: corrected))
+        #expect(repaired.isUnlocked(at: corrected.addingTimeInterval(0.99), calendar: old))
+        #expect(!repaired.isUnlocked(at: corrected.addingTimeInterval(1), calendar: old))
+        _ = ExportQuotaClient.tracking(repaired, save: save)
+        _ = ExportQuotaClient.tracking(ExportQuotaLedger(unlockExpiresAt: .distantPast), save: save)
+        _ = ExportQuotaClient.tracking(ExportQuotaLedger(unlockExpiresAt: wrong.addingTimeInterval(3600)), save: save)
+        #expect(writes.value.count == 1)
+    }
+
+    private func redeemPromotion(in ledger: inout ExportQuotaLedger, now: Date, calendar: Calendar) -> Bool {
+        ledger.redeem(code: "tobyisinho", now: now, calendar: calendar)
     }
 
     private func date(year: Int, month: Int, day: Int, hour: Int, minute: Int = 0) -> Date {

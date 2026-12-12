@@ -22,16 +22,22 @@ public struct AppFeature {
         public var home = HomeFeature.State()
         public var path = StackState<Path.State>()
         @Presents public var settings: SettingsFeature.State?
-        @Presents public var quotaAlert: AlertState<Never>?
+        @Presents public var quotaAlert: AlertState<LimitAction>?
+        public var showsStudio = false
 
         public init() {}
+    }
+
+    public enum LimitAction: Equatable {
+        case openStudio
     }
 
     public enum Action {
         case home(HomeFeature.Action)
         case path(StackActionOf<Path>)
         case settings(PresentationAction<SettingsFeature.Action>)
-        case quotaAlert(PresentationAction<Never>)
+        case quotaAlert(PresentationAction<LimitAction>)
+        case studioPresented(Bool)
     }
 
     @Reducer
@@ -112,6 +118,12 @@ public struct AppFeature {
                 guard let temporaryMovie else { return .none }
                 return .run { _ in try? FileManager.default.removeItem(at: temporaryMovie) }
 
+            case .quotaAlert(.presented(.openStudio)):
+                state.showsStudio = true
+                return .none
+            case let .studioPresented(presented):
+                state.showsStudio = presented
+                return .none
             case .home, .path, .settings, .quotaAlert:
                 return .none
             }
@@ -129,6 +141,9 @@ public struct AppFeature {
         state.quotaAlert = AlertState {
             TextState("필름 생성 한도에 도달했어요")
         } actions: {
+            if StudioAccess.shared.canOffer {
+                ButtonState(action: .openStudio) { TextState("찰나 스튜디오") }
+            }
             ButtonState(role: .cancel) { TextState("확인") }
         } message: {
             TextState(verbatim: reason.message)

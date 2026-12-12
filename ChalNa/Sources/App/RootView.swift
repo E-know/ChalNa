@@ -27,10 +27,13 @@ public struct RootView: View {
             destinationView(for: childStore)
         }
         .fullScreenCover(item: $store.scope(\.settings, action: \.settings)) { settingsStore in
-            SettingsView(store: settingsStore)
+            SettingsView(store: settingsStore, cover: store.home.films.first?.thumbnailData)
                 .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
         .alert($store.scope(\.quotaAlert, action: \.quotaAlert))
+        .sheet(isPresented: $store.showsStudio.sending(\.studioPresented)) {
+            StudioView(cover: store.home.films.first?.thumbnailData)
+        }
         .environment(session)
         .environment(\.locale, languageStore.locale)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)

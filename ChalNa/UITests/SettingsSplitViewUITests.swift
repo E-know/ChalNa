@@ -1,6 +1,25 @@
 import XCTest
 
 final class SettingsSplitViewUITests: XCTestCase {
+    func testStudioWithoutPriceOffersRestoreAndCanBeDismissed() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["CHALNA_APP_MODE"] = "devMock"
+        app.launchEnvironment["CHALNA_UI_TEST_ISOLATE_EXPORT_QUOTA"] = "1"
+        app.launchArguments = ["-AppleLanguages", "(ko)", "-appLanguage", "ko"]
+        app.launch()
+        tap(app.buttons["home.settings"])
+        let studio = app.descendants(matching: .any).matching(identifier: "settings.studio").firstMatch
+        tap(studio)
+        assertHittable(app.buttons["studio.restore"])
+        XCTAssertTrue(app.buttons["studio.retry"].exists)
+        XCTAssertFalse(app.buttons["studio.buy"].exists)
+        tap(app.buttons["studio.close"])
+        assertHittable(studio)
+        tap(app.buttons["settings.close"])
+        assertHittable(app.buttons["home.newFilm"])
+    }
+
     func testOutputResolutionPersistsAndReachesExportInLocalizedSettings() {
         continueAfterFailure = false
         let app = XCUIApplication()

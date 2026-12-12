@@ -1,5 +1,5 @@
-Choose what appears on your film
+ChalNa Studio · Purchase restoration
 
-Open Capture details before exporting. Show the date and time, show only the date, or hide the automatic stamp. The original media stays intact.
+Open ChalNa Studio in Settings. Check the Story and Feed previews side by side. They use your latest cover or an illustration if you have no films.
 
-Check the first frame and play through the finished film. Your choice should carry across every scene, while your own captions and lyrics remain visible. Try switching between Story and Feed, adjusting the color and making a photo cover.
+No product is on sale in this test. The price and purchase button should be hidden when product details are unavailable. Open and close the restore screen, then try making a film and a photo. No purchase or account sign-in is needed for this check.
