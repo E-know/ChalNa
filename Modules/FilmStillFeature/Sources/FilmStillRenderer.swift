@@ -13,16 +13,23 @@ public enum FilmStillFormat: String, CaseIterable, Sendable {
 
 /// 완성한 영상과 선택한 사진이 색감, 구도, 표지, JPEG 처리를 공유한다.
 public actor FilmStillRenderer {
-    private enum Input {
+    enum Input {
         case movie(AVURLAsset)
         case photos(PrintPhotoSet)
     }
 
-    private let input: Input
+    let input: Input
     private var video: StillVideo?
     private var rawFrames: [Double: CGImage] = [:]
-    private let context = CIContext(options: [.cacheIntermediates: false])
-    private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+    let context = CIContext(options: [.cacheIntermediates: false])
+    let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+    /// 움직이는 인화의 임시 파일. 편집기를 닫아 렌더러가 해제되면 함께 지운다.
+    let motionDirectory = MotionPrintFiles.sessionDirectory()
+    var motionRequestDirectory: URL?
+
+    deinit {
+        try? FileManager.default.removeItem(at: motionDirectory)
+    }
 
     public init(url: URL) {
         input = .movie(AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]))
@@ -122,30 +129,49 @@ public actor FilmStillRenderer {
                                cover: PrintCover, framing: PrintFraming, page: Int? = nil, pageCount: Int = 3) throws -> Data {
         try Task.checkCancellation()
         let data = try autoreleasepool {
-            // 같은 원본에 먼저 색감을 적용해야 피드의 흐린 여백도 같은 톤이 된다.
-            let canvas = PrintCoverGeometry(format: format, paper: cover.paper).photoInCoreImage
-            let source = grade.apply(to: sourceImage(frame))
-            var crop: CIImage?
-            // 필름에서 뽑은 장면은 이미 구도와 글자가 확정되어 있다.
-            if case .photos = input, framing.fill {
-                guard framing.isValid else { throw CocoaError(.coderInvalidValue) }
-                if let transform = framing.fillTransform(from: source.extent, to: canvas) {
-                    crop = source.clampedToExtent()
-                        .transformed(by: transform, highQualityDownsample: true)
-                        .cropped(to: canvas)
-                }
-            }
-            let image = crop ?? compose(source, canvas: canvas)
-            // 잘린 바깥 부분과 전체 보기의 흐린 복제 여백은 색 표본에 포함하지 않는다.
-            let palette = cover.paper == .palette
-                ? try PrintPalette(photos: [crop ?? source], context: context, colorSpace: colorSpace) : nil
-            let sheet = try cover.background(format: format, page: page, pageCount: pageCount, palette: palette)
+            let source = sourceImage(frame)
+            let composition = try fullFrameComposition(source, format: format, grade: grade, cover: cover,
+                                                       framing: framing, page: page, pageCount: pageCount)
             try Task.checkCancellation()
-            return try context.filmJPEG(sheet.map { image.composited(over: $0) } ?? image,
-                                        colorSpace: colorSpace, quality: 0.95)
+            return try context.filmJPEG(composition.image([source]), colorSpace: colorSpace, quality: 0.95)
         }
         try Task.checkCancellation()
         return data
+    }
+
+    /// 대표 프레임으로 고정된 인화지·팔레트·흐린 여백을 정하고, 사진 칸에 놓는 변환을 만든다.
+    /// 정지 JPEG와 움직이는 인화의 모든 프레임이 이 배치를 공유한다.
+    func fullFrameComposition(_ key: CIImage, format: FilmStillFormat, grade: FilmGrade,
+                              cover: PrintCover, framing: PrintFraming, page: Int? = nil,
+                              pageCount: Int = 3) throws -> PrintComposition {
+        // 같은 원본에 먼저 색감을 적용해야 피드의 흐린 여백도 같은 톤이 된다.
+        let canvas = PrintCoverGeometry(format: format, paper: cover.paper).photoInCoreImage
+        let source = grade.apply(to: key)
+        var fill: CGAffineTransform?
+        // 필름에서 뽑은 장면은 이미 구도와 글자가 확정되어 있다.
+        if case .photos = input, framing.fill {
+            guard framing.isValid else { throw CocoaError(.coderInvalidValue) }
+            fill = framing.fillTransform(from: source.extent, to: canvas)
+        }
+        let cell: PrintComposition.Cell
+        let sample: CIImage
+        if let fill {
+            func place(_ image: CIImage) -> CIImage {
+                image.clampedToExtent().transformed(by: fill, highQualityDownsample: true).cropped(to: canvas)
+            }
+            sample = place(source)
+            cell = PrintComposition.Cell(reference: key.extent, movingRect: canvas) { place(grade.apply(to: $0)) }
+        } else {
+            let fit = FitLayout(source, canvas: canvas)
+            sample = source
+            cell = PrintComposition.Cell(reference: key.extent, movingRect: fit.bounds) { fit.compose(grade.apply(to: $0)) }
+        }
+        // 잘린 바깥 부분과 전체 보기의 흐린 복제 여백은 색 표본에 포함하지 않는다.
+        let palette = cover.paper == .palette
+            ? try PrintPalette(photos: [sample], context: context, colorSpace: colorSpace) : nil
+        let sheet = try cover.background(format: format, page: page, pageCount: pageCount, palette: palette)
+        return PrintComposition(canvas: CGRect(x: 0, y: 0, width: format.width, height: format.height),
+                                background: sheet, cells: [cell], cropsToCanvas: false)
     }
 
     func stripJPEG(_ strip: FilmStripSelection, format: FilmStillFormat, grade: FilmGrade = .init(),
@@ -157,48 +183,63 @@ public actor FilmStillRenderer {
         let frames = try await self.frames(for: strip)
 
         let data = try autoreleasepool {
-            let geometry = FilmStripGeometry(format: format, paper: cover.paper, count: strip.frames.count)
-            let canvas = CGRect(x: 0, y: 0, width: format.width, height: format.height)
-            var rows: [CIImage] = []
-            for (index, selection) in strip.frames.enumerated() {
-                try Task.checkCancellation()
+            var sources: [CIImage] = []
+            for selection in strip.frames {
                 guard let frame = frames[selection.seconds] else { throw CocoaError(.fileReadCorruptFile) }
-                // 색감은 사진에만 입힌다. 인화지와 칸 사이는 원래 색을 유지한다.
-                let source = grade.apply(to: sourceImage(frame))
-                let rect = geometry.rect(for: index)
-                // 편집기는 좌상단, Core Image는 좌하단이 원점이다. 위치 0이면 왼쪽 또는 위쪽을 남긴다.
-                let cell = CGRect(x: rect.minX, y: canvas.height - rect.maxY, width: rect.width, height: rect.height)
-                let scale = max(cell.width / source.extent.width, cell.height / source.extent.height)
-                let position = CGFloat(selection.position)
-                let overflowY = source.extent.height * scale - cell.height
-                var tx = cell.midX - source.extent.midX * scale
-                if case .photos = input, geometry.isHorizontal(aspect: source.extent.width / source.extent.height) {
-                    let overflowX = source.extent.width * scale - cell.width
-                    tx -= overflowX * (position - 0.5)
-                }
-                let transform = CGAffineTransform(
-                    a: scale, b: 0, c: 0, d: scale, tx: tx,
-                    ty: cell.minY - overflowY * (1 - position)
-                )
-                let row = source.clampedToExtent()
-                    .transformed(by: transform, highQualityDownsample: true)
-                    .cropped(to: cell)
-                rows.append(row)
+                sources.append(sourceImage(frame))
             }
-            // 실제 칸에 남긴 영역만 위에서 아래 순서로 읽는다. CIImage는 압축 전의 연산을 공유한다.
-            let palette = cover.paper == .palette
-                ? try PrintPalette(photos: rows, context: context, colorSpace: colorSpace) : nil
-            let paper = CIColor(cgColor: UIColor(strip.paper.color).cgColor)
-            var output = try cover.background(format: format, palette: palette) ?? CIImage(color: paper).cropped(to: canvas)
-            for row in rows { output = row.composited(over: output) }
+            let composition = try stripComposition(sources, strip: strip, format: format, grade: grade, cover: cover)
             try Task.checkCancellation()
-            return try context.filmJPEG(output.cropped(to: canvas), colorSpace: colorSpace, quality: 0.95)
+            return try context.filmJPEG(composition.image(sources), colorSpace: colorSpace, quality: 0.95)
         }
         try Task.checkCancellation()
         return data
     }
 
-    private func sourceImage(_ frame: CGImage) -> CIImage {
+    /// 합본의 칸마다 대표 프레임 기준 위치를 정한다. 인화지와 칸 사이는 모든 프레임에서 같다.
+    func stripComposition(_ keys: [CIImage], strip: FilmStripSelection, format: FilmStillFormat,
+                          grade: FilmGrade, cover: PrintCover) throws -> PrintComposition {
+        guard keys.count == strip.frames.count else { throw CocoaError(.coderInvalidValue) }
+        let geometry = FilmStripGeometry(format: format, paper: cover.paper, count: strip.frames.count)
+        let canvas = CGRect(x: 0, y: 0, width: format.width, height: format.height)
+        var cells: [PrintComposition.Cell] = []
+        var rows: [CIImage] = []
+        for (index, selection) in strip.frames.enumerated() {
+            try Task.checkCancellation()
+            // 색감은 사진에만 입힌다. 인화지와 칸 사이는 원래 색을 유지한다.
+            let source = grade.apply(to: keys[index])
+            let rect = geometry.rect(for: index)
+            // 편집기는 좌상단, Core Image는 좌하단이 원점이다. 위치 0이면 왼쪽 또는 위쪽을 남긴다.
+            let cell = CGRect(x: rect.minX, y: canvas.height - rect.maxY, width: rect.width, height: rect.height)
+            let scale = max(cell.width / source.extent.width, cell.height / source.extent.height)
+            let position = CGFloat(selection.position)
+            let overflowY = source.extent.height * scale - cell.height
+            var tx = cell.midX - source.extent.midX * scale
+            if case .photos = input, geometry.isHorizontal(aspect: source.extent.width / source.extent.height) {
+                let overflowX = source.extent.width * scale - cell.width
+                tx -= overflowX * (position - 0.5)
+            }
+            let transform = CGAffineTransform(
+                a: scale, b: 0, c: 0, d: scale, tx: tx,
+                ty: cell.minY - overflowY * (1 - position)
+            )
+            func place(_ image: CIImage) -> CIImage {
+                image.clampedToExtent().transformed(by: transform, highQualityDownsample: true).cropped(to: cell)
+            }
+            rows.append(place(source))
+            cells.append(PrintComposition.Cell(reference: keys[index].extent, movingRect: cell) {
+                place(grade.apply(to: $0))
+            })
+        }
+        // 실제 칸에 남긴 영역만 위에서 아래 순서로 읽는다. CIImage는 압축 전의 연산을 공유한다.
+        let palette = cover.paper == .palette
+            ? try PrintPalette(photos: rows, context: context, colorSpace: colorSpace) : nil
+        let paper = CIColor(cgColor: UIColor(strip.paper.color).cgColor)
+        let background = try cover.background(format: format, palette: palette) ?? CIImage(color: paper).cropped(to: canvas)
+        return PrintComposition(canvas: canvas, background: background, cells: cells, cropsToCanvas: true)
+    }
+
+    func sourceImage(_ frame: CGImage) -> CIImage {
         let image = CIImage(cgImage: frame)
         // 선택기에서 회전·반전은 이미 픽셀에 반영했다. 원본의 위치와 촬영 정보는 출력에 전달하지 않는다.
         guard case .photos = input else { return image }
@@ -206,7 +247,7 @@ public actor FilmStillRenderer {
     }
 
     /// 영상의 반복 장면은 유효하지만 사진 목록은 선택한 항목이 하나씩 모두 있어야 한다.
-    private func frames(for strip: FilmStripSelection) async throws -> [Double: CGImage] {
+    func frames(for strip: FilmStripSelection) async throws -> [Double: CGImage] {
         let times = strip.frames.map(\.seconds)
         switch input {
         case .movie:
@@ -218,14 +259,14 @@ public actor FilmStillRenderer {
         return try await frames(at: times)
     }
 
-    private func photo(_ photos: PrintPhotoSet, at seconds: Double) throws -> CGImage {
+    func photo(_ photos: PrintPhotoSet, at seconds: Double) throws -> CGImage {
         guard let index = Int(exactly: seconds), photos.images.indices.contains(index)
         else { throw CocoaError(.coderInvalidValue) }
         return photos.images[index]
     }
 
     /// 사진은 선택할 때 이미 축소했다. 영상은 현재 선택의 원본만 최대 세 장 보관한다.
-    private func frames(at seconds: [Double]) async throws -> [Double: CGImage] {
+    func frames(at seconds: [Double]) async throws -> [Double: CGImage] {
         try Task.checkCancellation()
         guard seconds.allSatisfy(\.isFinite), seconds.count <= 3 else { throw CocoaError(.coderInvalidValue) }
         let requested = Set(seconds)
@@ -284,7 +325,7 @@ public actor FilmStillRenderer {
         return images
     }
 
-    private func playableVideo() async throws -> StillVideo {
+    func playableVideo() async throws -> StillVideo {
         try Task.checkCancellation()
         if let video { return video }
         guard case let .movie(asset) = input, asset.url.isFileURL, try await asset.load(.isPlayable),
@@ -312,7 +353,45 @@ public actor FilmStillRenderer {
         return result
     }
 
-    private func compose(_ source: CIImage, canvas: CGRect) -> CIImage {
+}
+
+/// 한 출력 장의 배치. 대표 프레임으로 한 번 만들고 정지 JPEG와 영상의 모든 프레임이 공유한다.
+struct PrintComposition {
+    struct Cell {
+        /// 대표 프레임의 원본 범위. 다른 프레임은 이 범위에 맞춘 뒤 `place` 에 넣는다.
+        let reference: CGRect
+        /// 실제로 움직이는 영역(Core Image 좌표, 좌하단 원점).
+        let movingRect: CGRect
+        /// 색감을 입히기 전의 원본 → 칸에 놓인 사진.
+        let place: (CIImage) -> CIImage
+    }
+
+    let canvas: CGRect
+    /// 표지 종이·글자·팔레트·합본 종이. 모든 프레임에서 고정이다.
+    let background: CIImage?
+    let cells: [Cell]
+    let cropsToCanvas: Bool
+
+    func image(_ sources: [CIImage]) -> CIImage {
+        var output = background
+        for (cell, source) in zip(cells, sources) {
+            let placed = cell.place(source)
+            output = output.map { placed.composited(over: $0) } ?? placed
+        }
+        guard let output else { return CIImage.empty() }
+        return cropsToCanvas ? output.cropped(to: canvas) : output
+    }
+}
+
+/// 전체 보기. 사진을 칸 안에 맞추고 남는 곳은 대표 프레임의 흐린 확대본으로 채운다.
+struct FitLayout {
+    let canvas: CGRect
+    let fit: CGAffineTransform
+    let bounds: CGRect
+    /// 흐린 여백. 대표 프레임에서 한 번만 만들어 움직이는 동안 깜박이지 않게 한다.
+    let underlay: CIImage?
+
+    init(_ source: CIImage, canvas: CGRect) {
         let scaleX = canvas.width / source.extent.width
         let scaleY = canvas.height / source.extent.height
         func centered(_ scale: CGFloat) -> CGAffineTransform {
@@ -320,21 +399,24 @@ public actor FilmStillRenderer {
                               tx: canvas.midX - source.extent.midX * scale,
                               ty: canvas.midY - source.extent.midY * scale)
         }
-
+        self.canvas = canvas
+        fit = centered(min(scaleX, scaleY))
+        bounds = source.extent.applying(fit).integral.intersection(canvas)
         // 가장자리 픽셀을 연장해 확대나 블러가 모서리를 검게 만들지 않도록 한다.
-        let expanded = source.clampedToExtent()
-        let fit = centered(min(scaleX, scaleY))
-        let bounds = source.extent.applying(fit).integral.intersection(canvas)
-        let foreground = expanded.transformed(by: fit, highQualityDownsample: true).cropped(to: bounds)
-        guard bounds != canvas else { return foreground }
-        let background = expanded.transformed(by: centered(max(scaleX, scaleY)))
+        underlay = bounds == canvas ? nil : source.clampedToExtent()
+            .transformed(by: centered(max(scaleX, scaleY)))
             .applyingGaussianBlur(sigma: 40)
             .cropped(to: canvas)
-        return foreground.composited(over: background).cropped(to: canvas)
+    }
+
+    func compose(_ source: CIImage) -> CIImage {
+        let foreground = source.clampedToExtent().transformed(by: fit, highQualityDownsample: true).cropped(to: bounds)
+        guard let underlay else { return foreground }
+        return foreground.composited(over: underlay).cropped(to: canvas)
     }
 }
 
-private struct StillVideo: Sendable {
+struct StillVideo: Sendable {
     let asset: AVURLAsset
     let range: CMTimeRange
     let hasFeedMargins: Bool

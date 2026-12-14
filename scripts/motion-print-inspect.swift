@@ -24,6 +24,7 @@
 
 import AVFoundation
 import CoreGraphics
+import CoreImage
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -139,27 +140,23 @@ func render(_ image: CGImage, width: Int, height: Int) -> Frame {
         let context = CGContext(data: raw.baseAddress, width: width, height: height, bitsPerComponent: 8,
                                 bytesPerRow: width * 4, space: sRGB,
                                 bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
-        // 원본 색 공간 변환 없이 수치를 그대로 옮기도록 같은 sRGB 공간을 쓴다.
+        // JPEG 는 내장 프로필에서 sRGB로 변환되고, 영상 프레임은 이미 sRGB 수치로 들어온다.
         context.interpolationQuality = .medium
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
     }
     return Frame(width: width, height: height, pixels: pixels)
 }
 
+let colorContext = CIContext(options: [.cacheIntermediates: false])
+
+/// 재생기처럼 영상의 색 태그(BT.709 등)를 해석해 sRGB 수치로 옮긴다.
+/// 디코더가 내준 바이트를 그대로 sRGB로 읽으면 BT.709 영상이 정지 인화보다 어둡게 측정된다.
 func frame(from buffer: CVPixelBuffer, scale: Int) -> Frame {
-    CVPixelBufferLockBaseAddress(buffer, .readOnly)
-    defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
-    let width = CVPixelBufferGetWidth(buffer)
-    let height = CVPixelBufferGetHeight(buffer)
-    let bytesPerRow = CVPixelBufferGetBytesPerRow(buffer)
-    let data = Data(bytes: CVPixelBufferGetBaseAddress(buffer)!, count: bytesPerRow * height)
-    let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
-                        bytesPerRow: bytesPerRow, space: sRGB,
-                        bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue
-                                                 | CGBitmapInfo.byteOrder32Little.rawValue),
-                        provider: CGDataProvider(data: data as CFData)!, decode: nil,
-                        shouldInterpolate: false, intent: .defaultIntent)!
-    return render(image, width: max(1, width / scale), height: max(1, height / scale))
+    let source = CIImage(cvPixelBuffer: buffer)
+    guard let image = colorContext.createCGImage(source, from: source.extent, format: .RGBA8, colorSpace: sRGB) else {
+        fail("프레임 색을 변환할 수 없습니다")
+    }
+    return render(image, width: max(1, Int(source.extent.width) / scale), height: max(1, Int(source.extent.height) / scale))
 }
 
 /// 픽셀마다 RGB 채널 차이의 최댓값(0~255).

@@ -1,0 +1,330 @@
+import AVFoundation
+import CoreImage
+import Foundation
+import ImageIO
+import Models
+import Testing
+@testable import FilmStillFeature
+
+/// 칸의 회색값으로 원본 프레임 번호를 새긴 합성 영상으로 반복 순서·겹침·고정 영역을 확인한다.
+/// `TEST_RUNNER_MOTION_INSPECT_DIR` 를 주면 결과 영상과 배치 파일을 그 폴더에 복사한다.
+/// 복사본은 scripts/motion-print-inspect.swift 로 검사한다.
+@Suite(.serialized)
+struct MotionPrintRendererTests {
+    /// 프레임 i 의 회색값. 한 프레임에 1씩 바뀌어 장면 전환으로 보이지 않는다.
+    private static func gray(_ frame: Int) -> UInt32 { UInt32(20 + frame) }
+
+    @Test func filmSingleStartsAtTheChosenFrameAndLoopsSeamlessly() async throws {
+        let url = try await Self.movie(frames: 180)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let renderer = FilmStillRenderer(url: url)
+        let request = MotionRequest(layout: .single(key: 3.0, framing: .init()), format: .story,
+                                    grade: .init(), cover: .init())
+        let output = try await renderer.motionPrint(request)
+        try Self.keep(output, name: "film-single")
+        let page = try #require(output.pages.first)
+        #expect(output.pages.count == 1 && page.period == 90 && page.moves)
+        // 0..<180 전체가 한 장면이다. 대표 90번이 가운데에 오도록 39번부터 읽는다.
+        let window = try #require(output.windows.first ?? nil)
+        #expect(abs(window.lowerBound - 39.0 / 30) < 1e-9 && abs(window.upperBound - 141.0 / 30) < 1e-9)
+        let plan = try #require(MotionLoop.plan(range: 0..<180, key: 90, period: 90))
+        // 원본도 재생기와 같은 색 관리를 거친 값과 비교한다.
+        let source = try await Self.read(url).map { Double($0.center.r) }
+
+        let frames = try await Self.read(page.url)
+        #expect(frames.count == 180)
+        #expect(frames.first?.width == 1080 && frames.first?.height == 1920)
+        for (j, frame) in frames.enumerated() {
+            let expected = Self.expected(plan.outputFrame(j), plan: plan, source: source)
+            let value = Double(frame.center.r)
+            #expect(abs(value - expected) <= 3, "frame \(j): \(value) vs \(expected)")
+        }
+        // 0번 프레임과 포스터는 같은 장면을 고른 정지 인화와 같다.
+        let still = try Self.decode(await renderer.jpeg(at: 3.0, format: .story))
+        let poster = try Self.decode(page.poster)
+        #expect(abs(Int(Self.pixel(still).r) - Int(frames[0].center.r)) <= 4)
+        #expect(abs(Int(Self.pixel(poster).r) - Int(Self.pixel(still).r)) <= 2)
+
+        let asset = AVURLAsset(url: page.url)
+        #expect(try await asset.loadTracks(withMediaType: .audio).isEmpty)
+        let track = try #require(try await asset.loadTracks(withMediaType: .video).first)
+        #expect(abs(try await track.load(.nominalFrameRate) - 30) < 0.01)
+        #expect(try await track.load(.preferredTransform).isIdentity)
+    }
+
+    @Test func filmMotionNeverCrossesIntoTheNextClip() async throws {
+        let url = try await Self.movie(frames: 180, cutAt: 100)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let renderer = FilmStillRenderer(url: url)
+        let request = MotionRequest(layout: .single(key: 110.0 / 30, framing: .init()), format: .feed,
+                                    grade: .init(), cover: .init())
+        let output = try await renderer.motionPrint(request)
+        try Self.keep(output, name: "film-cut")
+        let page = try #require(output.pages.first)
+        // 100..<180 의 80프레임에서 겹침을 빼면 68프레임 주기다.
+        #expect(page.period == 68)
+        let window = try #require(output.windows.first ?? nil)
+        #expect(window.lowerBound >= 100.0 / 30 - 1e-9)
+        let frames = try await Self.read(page.url)
+        #expect(frames.count == 136)
+        #expect(frames.first?.height == 1350)
+        // 컷 뒤 장면은 빨간색이다. 앞 장면(회색)이 한 프레임도 섞이지 않는다.
+        for (j, frame) in frames.enumerated() {
+            #expect(Int(frame.center.r) - Int(frame.center.g) > 80, "frame \(j): \(frame.center)")
+        }
+    }
+
+    @Test func stripCellsShareOnePeriodWhileThePaperStaysStill() async throws {
+        let url = try await Self.movie(frames: 240)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let renderer = FilmStillRenderer(url: url)
+        let strip = FilmStripSelection(frames: [1.0, 4.0, 7.0].map { FilmStripFrame(seconds: $0) }, paper: .ink)
+        let output = try await renderer.motionPrint(
+            MotionRequest(layout: .strip(strip), format: .story, grade: .init(), cover: .init()))
+        try Self.keep(output, name: "film-strip")
+        let page = try #require(output.pages.first)
+        #expect(output.pages.count == 1 && output.windows.count == 3)
+        #expect(output.windows.allSatisfy { $0 != nil })
+        // 첫 칸은 영상 시작(30번)에 가까워 창이 0부터지만 주기는 모두 같다.
+        #expect(page.period == 90)
+        let frames = try await Self.read(page.url)
+        #expect(frames.count == 180)
+        let geometry = FilmStripGeometry(format: .story, paper: .none, count: 3)
+        let gap = Int(geometry.rect(for: 0).maxY) + 6
+        let paper = frames.map { $0.pixel(x: 540, y: gap) }
+        #expect(paper.allSatisfy { max(abs(Int($0.r) - Int(paper[0].r)), abs(Int($0.g) - Int(paper[0].g))) <= 3 })
+        let cell = frames.map { $0.pixel(x: 540, y: Int(geometry.rect(for: 1).midY)) }
+        #expect(Set(cell.map { Int($0.r) / 8 }).count > 4, "가운데 칸이 움직여야 한다")
+    }
+
+    @Test func seriesWritesOneLoopPerPage() async throws {
+        let url = try await Self.movie(frames: 120)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let renderer = FilmStillRenderer(url: url)
+        let strip = FilmStripSelection(frames: [0.5, 2.0, 3.5].map { FilmStripFrame(seconds: $0) }, paper: .light)
+        let output = try await renderer.motionPrint(
+            MotionRequest(layout: .series(strip, framings: []), format: .feed, grade: .init(),
+                          cover: .init(paper: .white, title: "")))
+        #expect(output.pages.map(\.url.lastPathComponent) == ["ChalNa-01.mp4", "ChalNa-02.mp4", "ChalNa-03.mp4"])
+        #expect(output.pages.allSatisfy { $0.moves && $0.period == 90 })
+        for page in output.pages {
+            #expect(FileManager.default.fileExists(atPath: page.url.path))
+            #expect(try await Self.read(page.url, stride: 30).first?.height == 1350)
+        }
+    }
+
+    @Test func livePhotoMovesFromItsStillImageTimeAndPlainPhotosStayStill() async throws {
+        let live = try await Self.movie(frames: 90, stillImageTime: 1.0)
+        defer { try? FileManager.default.removeItem(at: live) }
+        let photos = try PrintPhotoSet(images: [Self.photo(gray: 90), Self.photo(gray: 200), Self.photo(gray: 90)],
+                                       thumbnails: [Data([1]), Data([2]), Data([3])])
+        let renderer = FilmStillRenderer(photos: photos)
+        let clip = try await FilmStillRenderer.livePhotoClip(live)
+        let time = try #require(await FilmStillRenderer.stillImageTime(clip.asset))
+        #expect(abs(time.seconds - 1.0) < 0.001)
+
+        let strip = FilmStripSelection(frames: (0..<3).map { FilmStripFrame(seconds: Double($0)) }, paper: .light)
+        let output = try await renderer.motionPrint(
+            MotionRequest(layout: .series(strip, framings: []), format: .story, grade: .init(),
+                          cover: .init(), clips: [live, nil, live]))
+        try Self.keep(output, name: "live-series")
+        #expect(output.pages.map(\.moves) == [true, false, true])
+        // 3초 쌍 영상이면 2.6초 주기, 대표 사진은 30번 프레임이다.
+        #expect(output.pages[0].period == 78)
+        #expect(output.windows.allSatisfy { $0 == nil })
+        let source = try await Self.read(live)
+        let first = try await Self.read(output.pages[0].url)
+        #expect(abs(Int(first[0].center.r) - Int(source[30].center.r)) <= 4)
+        #expect(Set(first.map { Int($0.center.r) / 8 }).count > 4)
+        let plain = try await Self.read(output.pages[1].url)
+        #expect(plain.count == 180)
+        #expect(plain.allSatisfy { abs(Int($0.center.r) - 200) <= 4 })
+    }
+
+    @Test func newRequestsReplaceTheFilesOfTheOldOne() async throws {
+        let url = try await Self.movie(frames: 90)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let renderer = FilmStillRenderer(url: url)
+        let request = MotionRequest(layout: .single(key: 1.0, framing: .init()), format: .feed,
+                                    grade: .init(), cover: .init())
+        let first = try await renderer.motionPrint(request)
+        let second = try await renderer.motionPrint(request)
+        #expect(!FileManager.default.fileExists(atPath: first.pages[0].url.path))
+        #expect(FileManager.default.fileExists(atPath: second.pages[0].url.path))
+    }
+
+    // MARK: - 기대값
+
+    /// 겹침은 sRGB 부호화 값에서 섞는다.
+    private static func expected(_ frame: MotionLoopFrame, plan: MotionLoopPlan, source: [Double]) -> Double {
+        let primary = source[plan.windowStart + frame.primary]
+        guard let blend = frame.blend else { return primary }
+        return frame.weight * primary + (1 - frame.weight) * source[plan.windowStart + blend]
+    }
+
+    // MARK: - 도우미
+
+    private static func keep(_ output: MotionPrintOutput, name: String) throws {
+        guard let folder = ProcessInfo.processInfo.environment["MOTION_INSPECT_DIR"] else { return }
+        let destination = URL(fileURLWithPath: folder).appendingPathComponent(name, isDirectory: true)
+        try? FileManager.default.removeItem(at: destination)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        let source = try #require(output.pages.first).url.deletingLastPathComponent()
+        for file in try FileManager.default.contentsOfDirectory(atPath: source.path) {
+            try FileManager.default.copyItem(at: source.appendingPathComponent(file),
+                                             to: destination.appendingPathComponent(file))
+        }
+    }
+
+    struct Frame {
+        let width: Int
+        let height: Int
+        let pixels: [UInt8]
+
+        func pixel(x: Int, y: Int) -> (r: UInt8, g: UInt8, b: UInt8) {
+            let index = (y * width + x) * 4
+            return (pixels[index], pixels[index + 1], pixels[index + 2])
+        }
+
+        var center: (r: UInt8, g: UInt8, b: UInt8) { pixel(x: width / 2, y: height / 2) }
+    }
+
+    /// 출력 영상을 sRGB RGBA8로 풀어 읽는다. `stride` 번째 프레임만 남긴다.
+    private static func read(_ url: URL, stride: Int = 1) async throws -> [Frame] {
+        let asset = AVURLAsset(url: url)
+        let track = try #require(try await asset.loadTracks(withMediaType: .video).first)
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA),
+        ])
+        reader.add(output)
+        try #require(reader.startReading())
+        let context = CIContext()
+        let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        var frames: [Frame] = []
+        var index = 0
+        while let sample = output.copyNextSampleBuffer() {
+            defer { index += 1 }
+            guard index % stride == 0, let buffer = CMSampleBufferGetImageBuffer(sample) else { continue }
+            let image = CIImage(cvPixelBuffer: buffer)
+            let width = Int(image.extent.width), height = Int(image.extent.height)
+            var pixels = [UInt8](repeating: 0, count: width * height * 4)
+            // 검사하는 지점은 위아래가 대칭이라 행 순서와 무관하다.
+            context.render(image, toBitmap: &pixels, rowBytes: width * 4, bounds: image.extent,
+                           format: .RGBA8, colorSpace: space)
+            frames.append(Frame(width: width, height: height, pixels: pixels))
+        }
+        try #require(reader.status == .completed)
+        return frames
+    }
+
+    private static func decode(_ data: Data) throws -> CGImage {
+        let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+        return try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+    }
+
+    private static func pixel(_ image: CGImage) -> (r: UInt8, g: UInt8, b: UInt8) {
+        var rgba = [UInt8](repeating: 0, count: 4)
+        let context = CGContext(data: &rgba, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let crop = image.cropping(to: CGRect(x: image.width / 2, y: image.height / 2, width: 1, height: 1))!
+        context.draw(crop, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return (rgba[0], rgba[1], rgba[2])
+    }
+
+    private static func photo(gray: UInt8) throws -> CGImage {
+        let context = try #require(CGContext(data: nil, width: 360, height: 640, bitsPerComponent: 8, bytesPerRow: 0,
+                                             space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let value = CGFloat(gray) / 255
+        context.setFillColor(CGColor(srgbRed: value, green: value, blue: value, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 360, height: 640))
+        return try #require(context.makeImage())
+    }
+
+    /// 180×320 세로 30fps 영상. 프레임 번호를 회색값으로 새긴다. `cutAt` 부터는 빨간 장면이다.
+    /// `stillImageTime` 을 주면 Live Photo처럼 대표 사진 시각 메타데이터 트랙을 넣는다.
+    private static func movie(frames count: Int, cutAt: Int? = nil, stillImageTime: Double? = nil) async throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mov")
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        defer { if writer.status != .completed { try? FileManager.default.removeItem(at: url) } }
+        let width = 180, height = 320
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
+            AVVideoColorPropertiesKey: [
+                AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+                AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
+            ],
+            AVVideoCompressionPropertiesKey: [AVVideoAllowFrameReorderingKey: false,
+                                              AVVideoAverageBitRateKey: 4_000_000],
+        ])
+        input.expectsMediaDataInRealTime = false
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA),
+            kCVPixelBufferWidthKey as String: width, kCVPixelBufferHeightKey as String: height,
+        ])
+        writer.add(input)
+        var metadata: AVAssetWriterInputMetadataAdaptor?
+        if stillImageTime != nil {
+            let spec: [String: Any] = [
+                kCMMetadataFormatDescriptionMetadataSpecificationKey_Identifier as String:
+                    "mdta/com.apple.quicktime.still-image-time",
+                kCMMetadataFormatDescriptionMetadataSpecificationKey_DataType as String:
+                    "com.apple.metadata.datatype.int8",
+            ]
+            var description: CMFormatDescription?
+            CMMetadataFormatDescriptionCreateWithMetadataSpecifications(
+                allocator: kCFAllocatorDefault, metadataType: kCMMetadataFormatType_Boxed,
+                metadataSpecifications: [spec] as CFArray, formatDescriptionOut: &description)
+            let metadataInput = AVAssetWriterInput(mediaType: .metadata, outputSettings: nil,
+                                                   sourceFormatHint: description)
+            writer.add(metadataInput)
+            metadata = AVAssetWriterInputMetadataAdaptor(assetWriterInput: metadataInput)
+        }
+        try #require(writer.startWriting())
+        writer.startSession(atSourceTime: .zero)
+        if let metadata, let stillImageTime {
+            let item = AVMutableMetadataItem()
+            item.key = "com.apple.quicktime.still-image-time" as NSString
+            item.keySpace = AVMetadataKeySpace(rawValue: "mdta")
+            item.value = 0 as NSNumber
+            item.dataType = "com.apple.metadata.datatype.int8"
+            let time = CMTimeRange(start: CMTime(seconds: stillImageTime, preferredTimescale: 600),
+                                   duration: CMTime(value: 1, timescale: 30))
+            try #require(metadata.append(AVTimedMetadataGroup(items: [item], timeRange: time)))
+            metadata.assetWriterInput.markAsFinished()
+        }
+        let pool = try #require(adaptor.pixelBufferPool)
+        for index in 0..<count {
+            while !input.isReadyForMoreMediaData {
+                try #require(writer.status == .writing)
+                try await Task.sleep(for: .milliseconds(1))
+            }
+            var buffer: CVPixelBuffer?
+            CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer)
+            let frame = try #require(buffer)
+            CVPixelBufferLockBaseAddress(frame, [])
+            let base = try #require(CVPixelBufferGetBaseAddress(frame))
+            let value = gray(index)
+            // BGRA little-endian: 0xAARRGGBB
+            // 컷 뒤는 빨간 장면이다. 이 장면도 한 프레임에 1씩 밝아진다.
+            let color: UInt32 = if let cutAt, index >= cutAt {
+                0xFF00_2020 | UInt32(160 + index - cutAt) << 16
+            } else {
+                0xFF00_0000 | value * 0x010101
+            }
+            for y in 0..<height {
+                base.advanced(by: y * CVPixelBufferGetBytesPerRow(frame)).assumingMemoryBound(to: UInt32.self)
+                    .update(repeating: color, count: width)
+            }
+            CVPixelBufferUnlockBaseAddress(frame, [])
+            try #require(adaptor.append(frame, withPresentationTime: CMTime(value: Int64(index), timescale: 30)))
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        try #require(writer.status == .completed)
+        return url
+    }
+}

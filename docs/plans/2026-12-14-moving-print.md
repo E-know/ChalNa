@@ -96,7 +96,8 @@ C[i] = mix(F[L + i], F[i], t = (i + 1)/(X + 1)) (0 ≤ i < X)   // t 는 F[i] �
 
 - `C[L-1] = F[L-1]` 다음 `C[0]`은 거의 `F[L]`이라 자연스럽게 이어진다.
 - `C[X-1]`은 거의 `F[X-1]`이고 다음 `C[X] = F[X]`다.
-- 섞기는 색감·구도를 적용하기 **전**의 원본 프레임끼리 한다(Core Image `CIDissolveTransition` 또는 같은 선형 섞기).
+- 섞기는 색감·구도를 적용하기 **전**의 원본 프레임끼리 한다(Core Image `CIDissolveTransition`).
+- 섞기는 sRGB 부호화 값에서 한다(`CILinearToSRGBToneCurve` → 섞기 → `CISRGBToneCurveToLinear`). Core Image 작업 공간(선형광)에서 그대로 섞으면 밝은 장면이 오래 남다가 겹침 끝에서 한 번에 떨어진다. 한 프레임에 1씩 밝아지는 합성 영상에서 마지막 겹침 프레임이 14 단계 뛰어 검사 도구가 장면 전환으로 잡았다.
 
 출력은 대표 프레임에서 시작하도록 돌린다. `O[j] = C[(k + j) mod L]`이고 `j = 0 ..< L × cycles`이다.
 
@@ -133,7 +134,7 @@ Live Photo의 쌍 영상이 3.0초(90프레임)이고 대표 사진이 1.5초라
 | 컨테이너 | `.mp4`, 오디오 트랙 없음, `preferredTransform` 항등 |
 | 크기 | 형식에 따라 1080×1920(스토리) 또는 1080×1350(피드). `FilmStillFormat`과 같다. |
 | 코덱 | H.264(`avc1`), `AVVideoAllowFrameReorderingKey = false`, `AVVideoMaxKeyFrameIntervalKey = L`, 평균 비트레이트 약 12Mbps |
-| 색 | 색 원색·전달 함수·YCbCr 행렬 모두 BT.709 태그. 렌더 색 공간은 기존 JPEG와 같은 sRGB 수치를 쓴다. |
+| 색 | 색 원색·전달 함수·YCbCr 행렬 모두 BT.709 태그. 렌더 색 공간은 이 태그에서 `CVImageBufferCreateColorSpaceFromAttachments`로 만든 색 공간이다. 재생기는 태그를 이 색 공간으로 해석하므로 정지 JPEG(sRGB)와 같은 밝기로 보인다. sRGB 수치를 그대로 쓰거나 `CGColorSpace.itur_709`(카메라 쪽 전달 함수)로 렌더하면 재생 화면이 각각 약 7·9 단계 밝아진다(회색 200 기준 실측). 검사 도구도 프레임을 태그대로 색 관리해 sRGB 수치로 읽는다. |
 | 길이 | `L × cycles` 프레임. 0번 프레임은 대표 프레임 |
 | 만드는 법 | 한 주기를 인코딩한 뒤 `AVMutableComposition`에 같은 구간을 `cycles`번 넣고 패스스루로 내보낸다(재인코딩 없음). 패스스루가 실패하면 주기를 다시 렌더해 이어 쓴다. |
 | 포스터 | 0번 프레임과 같은 합성으로 만든 JPEG. 공유 미리보기·동작 줄이기 첫 화면에 쓴다. 필름 입력에서는 꺼짐 상태의 JPEG와 같은 합성이다. |

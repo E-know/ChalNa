@@ -583,6 +583,9 @@ struct FilmStillSource: Equatable, Sendable {
     }
     let swatches: @Sendable (Double) async throws -> [Data]
     let thumbnails: @Sendable (Int) async throws -> [Data]
+    var motion: @Sendable (MotionRequest, @escaping @Sendable (Double) -> Void) async throws -> MotionPrintOutput = { _, _ in
+        throw CocoaError(.featureUnsupported)
+    }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.url == rhs.url && lhs.photoID == rhs.photoID
@@ -599,7 +602,8 @@ private extension FilmStillSource {
             seriesJPEGs: { try await renderer.seriesJPEGs($0, format: $1, grade: $2, cover: $3, framing: $4) },
             panoramaJPEGs: { try await renderer.panoramaJPEGs(count: $0, position: $1, grade: $2) },
             swatches: { try await renderer.swatches(at: $0) },
-            thumbnails: { try await renderer.thumbnails(count: $0) }
+            thumbnails: { try await renderer.thumbnails(count: $0) },
+            motion: { try await renderer.motionPrint($0, progress: $1) }
         )
     }
 }
