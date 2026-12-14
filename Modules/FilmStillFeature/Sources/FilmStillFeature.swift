@@ -1,6 +1,8 @@
 import ComposableArchitecture
 import Foundation
 import Models
+import PhotosUI
+import SwiftUI
 
 @Reducer
 public struct FilmStillFeature {
@@ -12,6 +14,21 @@ public struct FilmStillFeature {
 
     enum Mode: Equatable, Sendable { case single, strip, series, panorama }
     enum Editor: Equatable, Sendable { case scene, framing, grading, cover }
+    /// 움직이는 인화. 칩은 화면에만 있고 ‘내 사진 스타일’에 저장하지 않는다.
+    struct Motion: Equatable, Sendable {
+        var isOn = false
+        /// 사진 번호별 Live Photo 쌍 영상. nil 이면 아직 불러오지 않았다.
+        var clips: [URL?]?
+        var isLoading = false
+        /// 모든 Live Photo를 불러오지 못해 칩을 다시 끈 상태.
+        var loadFailed = false
+        var output: MotionPrintOutput?
+        var isRendering = false
+        var progress: Double = 0
+        var failed = false
+        var id = 0
+    }
+
     fileprivate enum Input: Equatable, Sendable {
         case movie(URL)
         case photos(PrintPhotoSet)
@@ -98,6 +115,68 @@ public struct FilmStillFeature {
         public var isRendering = false
         public var loadFailed = false
         public var saveStatus: SaveStatus = .idle
+        var motion = Motion()
+
+        /// 현재 결과에 들어가는 사진 번호. 필름 입력은 빈 배열이다.
+        var outputPhotoIndices: [Int] {
+            guard photos != nil else { return [] }
+            switch mode {
+            case .single: return [selectedIndex]
+            case .strip, .series: return strip?.frames.compactMap { Int(exactly: $0.seconds) } ?? []
+            case .panorama: return []
+            }
+        }
+
+        func photoMoves(_ index: Int) -> Bool {
+            guard let photos else { return true }
+            if let clips = motion.clips { return clips.indices.contains(index) && clips[index] != nil }
+            return photos.isLive(index)
+        }
+
+        /// 칩 표시. 필름은 항상, 사진은 현재 결과에 Live Photo가 있을 때만 움직일 수 있다.
+        public var canMove: Bool {
+            guard isReady, mode != .panorama else { return false }
+            guard photos != nil else { return true }
+            return outputPhotoIndices.contains(where: photoMoves)
+        }
+
+        /// 버튼 문구·상태 줄·저장 경로를 고르는 단일 기준.
+        public var isMotionOutput: Bool { motion.isOn && canMove }
+
+        /// 움직이는 결과에서 멈춘 채로 저장되는 사진 번호(1부터).
+        public var stillPhotoNumbers: [Int] {
+            guard isMotionOutput, !motion.isLoading else { return [] }
+            return outputPhotoIndices.filter { !photoMoves($0) }.map { $0 + 1 }
+        }
+
+        /// 지금 미리보기에 보이는 장의 영상.
+        var motionPage: MotionPrintOutput.Page? {
+            guard isMotionOutput, let pages = motion.output?.pages else { return nil }
+            let index = mode == .series ? selectedIndex : 0
+            return pages.indices.contains(index) ? pages[index] : nil
+        }
+
+        /// 장면 띠에 표시할 움직임 구간(초). 합본·연작은 선택한 칸의 구간이다.
+        public var motionWindow: ClosedRange<Double>? {
+            guard isMotionOutput, url != nil, let windows = motion.output?.windows else { return nil }
+            let index = mode == .single ? 0 : selectedIndex
+            return windows.indices.contains(index) ? windows[index] : nil
+        }
+
+        var motionRequest: MotionRequest? {
+            let layout: MotionLayout
+            switch mode {
+            case .single: layout = .single(key: frameKey, framing: activeFraming)
+            case .strip:
+                guard let strip else { return nil }
+                layout = .strip(strip)
+            case .series:
+                guard let strip else { return nil }
+                layout = .series(strip, framings: framings)
+            case .panorama: return nil
+            }
+            return MotionRequest(layout: layout, format: format, grade: grade, cover: cover, clips: motion.clips ?? [])
+        }
 
         var canEdit: Bool { isReady && saveStatus != .saving }
 
@@ -167,15 +246,22 @@ public struct FilmStillFeature {
         case seriesRendered(Int, [Data]?)
         case saveFinished(Int, FilmPhotoSaveResult)
         case seriesSaveFinished(Int, FilmPhotoBatchResult)
+        case motionToggled
+        case motionLoaded([URL?])
+        case motionProgress(Int, Double)
+        case motionRendered(Int, MotionPrintOutput?)
     }
 
     @Dependency(\.stillSource) private var makeSource
     @Dependency(\.photoPrintSource) private var makePhotoSource
     @Dependency(\.stillWriter) private var writer
     @Dependency(\.seriesWriter) private var seriesWriter
+    @Dependency(\.videoWriter) private var videoWriter
+    @Dependency(\.videosWriter) private var videosWriter
+    @Dependency(\.printMotionLoader) private var motionLoader
     @Dependency(\.savedPrintStyle) private var styles
     @Dependency(\.continuousClock) private var clock
-    private enum CancelID: Hashable { case load, frame(Int), swatches(Int) }
+    private enum CancelID: Hashable { case load, frame(Int), swatches(Int), motion, motionLoad }
 
     public var body: some ReducerOf<Self> {
         Reduce { state, action in
@@ -379,7 +465,7 @@ public struct FilmStillFeature {
                     return .none
                 }
                 state.renderedJPEGs = [data]
-                return .none
+                return renderMotion(&state)
 
             case let .seriesRendered(id, images):
                 guard state.outputCount > 1, state.requestID == id, state.isRendering else { return .none }
@@ -389,11 +475,12 @@ public struct FilmStillFeature {
                     return .none
                 }
                 state.renderedJPEGs = images
-                return .none
+                return renderMotion(&state)
 
             case .retryTapped:
                 guard !state.isRendering, state.saveStatus != .saving else { return .none }
                 if state.loadFailed { return state.isReady ? render(&state) : load(&state) }
+                if state.isMotionOutput, state.motion.failed { return renderMotion(&state) }
                 guard state.saveStatus == .failed || state.saveStatus == .denied else { return .none }
                 return save(&state)
 
@@ -422,12 +509,56 @@ public struct FilmStillFeature {
                 guard state.saveStatus != .saving else { return .none }
                 let previousID = state.requestID
                 let previousSwatchID = state.swatchID
+                let previousMotionID = state.motion.id
                 if let url = state.url { state = State(url: url) }
                 else { state = State(input: .closed) }
                 state.requestID = previousID &+ 1
                 state.swatchID = previousSwatchID &+ 1
+                state.motion.id = previousMotionID &+ 1
                 return .merge(.cancel(id: CancelID.load), .cancel(id: CancelID.frame(previousID)),
-                              .cancel(id: CancelID.swatches(previousSwatchID)))
+                              .cancel(id: CancelID.swatches(previousSwatchID)),
+                              .cancel(id: CancelID.motion), .cancel(id: CancelID.motionLoad))
+
+            case .motionToggled:
+                guard state.canEdit, state.canMove else { return .none }
+                state.motion.isOn.toggle()
+                state.motion.loadFailed = false
+                // 저장 결과는 이전 종류(사진 또는 영상)의 것이다.
+                state.saveStatus = .idle
+                guard state.motion.isOn else { return stopMotion(&state) }
+                if let photos = state.photos, state.motion.clips == nil {
+                    return loadMotion(photos, state: &state)
+                }
+                return renderMotion(&state)
+
+            case let .motionLoaded(clips):
+                guard state.motion.isLoading, let photos = state.photos, clips.count == photos.images.count else { return .none }
+                state.motion.isLoading = false
+                let live = photos.images.indices.filter(photos.isLive)
+                if live.allSatisfy({ clips[$0] == nil }) {
+                    // 다음에 칩을 켜면 다시 불러온다.
+                    state.motion.isOn = false
+                    state.motion.loadFailed = true
+                    return .none
+                }
+                state.motion.clips = clips
+                return renderMotion(&state)
+
+            case let .motionProgress(id, value):
+                guard state.motion.id == id, state.motion.isRendering else { return .none }
+                state.motion.progress = min(max(value, 0), 1)
+                return .none
+
+            case let .motionRendered(id, output):
+                guard state.motion.id == id, state.motion.isRendering else { return .none }
+                state.motion.isRendering = false
+                guard let output, output.pages.count == state.outputCount else {
+                    state.motion.failed = true
+                    return .none
+                }
+                state.motion.output = output
+                state.motion.progress = 1
+                return .none
             }
         }
     }
@@ -526,6 +657,8 @@ public struct FilmStillFeature {
         state.saveStatus = .idle
         // 새 장면을 고른 즉시 이전 JPEG의 공유·저장을 차단한다.
         state.renderedJPEGs = []
+        // 영상은 정지 렌더가 끝난 뒤 마지막 편집 기준으로 다시 만든다.
+        let motion = stopMotion(&state)
         let effect = Effect<Action>.run { [id = state.requestID, key = state.frameKey, mode = state.mode, strip = state.strip,
                                            count = state.panoramaCount, position = state.panoramaPosition,
                                            framing = state.activeFraming, framings = state.framings,
@@ -550,10 +683,64 @@ public struct FilmStillFeature {
             }
         }
         .cancellable(id: CancelID.frame(state.requestID))
-        return .merge(.cancel(id: CancelID.frame(previousID)), effect)
+        return .merge(.cancel(id: CancelID.frame(previousID)), motion, effect)
+    }
+
+    private func stopMotion(_ state: inout State) -> Effect<Action> {
+        state.motion.id &+= 1
+        state.motion.output = nil
+        state.motion.isRendering = false
+        state.motion.progress = 0
+        state.motion.failed = false
+        return .cancel(id: CancelID.motion)
+    }
+
+    /// 사진 입력에서 칩을 처음 켤 때 Live Photo의 쌍 영상을 불러온다. 편집과 무관하게 끝까지 불러온다.
+    private func loadMotion(_ photos: PrintPhotoSet, state: inout State) -> Effect<Action> {
+        guard !state.motion.isLoading, let source = state.source else { return .none }
+        state.motion.isLoading = true
+        let items = photos.images.indices.map(photos.livePhoto)
+        return .run { [folder = source.motionFolder, loader = motionLoader] send in
+            var clips: [URL?] = []
+            for item in items {
+                try Task.checkCancellation()
+                if let item, let folder { clips.append(await loader(item, folder)) } else { clips.append(nil) }
+            }
+            try Task.checkCancellation()
+            await send(.motionLoaded(clips))
+        }
+        .cancellable(id: CancelID.motionLoad, cancelInFlight: true)
+    }
+
+    /// 정지 미리보기가 준비된 뒤에만 같은 편집 값으로 영상을 만든다.
+    private func renderMotion(_ state: inout State) -> Effect<Action> {
+        guard state.isMotionOutput, let source = state.source, !state.isRendering, !state.loadFailed,
+              state.renderedJPEGs.count == state.outputCount, !state.motion.isLoading,
+              state.photos == nil || state.motion.clips != nil,
+              let request = state.motionRequest else { return .none }
+        state.motion.id &+= 1
+        state.motion.isRendering = true
+        state.motion.progress = 0
+        state.motion.failed = false
+        state.motion.output = nil
+        return .run { [id = state.motion.id] send in
+            let (updates, continuation) = AsyncStream.makeStream(of: Double.self, bufferingPolicy: .bufferingNewest(1))
+            await withTaskGroup(of: Void.self) { group in
+                group.addTask {
+                    for await value in updates { await send(.motionProgress(id, value)) }
+                }
+                let output = try? await source.motion(request) { continuation.yield($0) }
+                continuation.finish()
+                await group.waitForAll()
+                guard !Task.isCancelled else { return }
+                await send(.motionRendered(id, output))
+            }
+        }
+        .cancellable(id: CancelID.motion, cancelInFlight: true)
     }
 
     private func save(_ state: inout State) -> Effect<Action> {
+        if state.isMotionOutput { return saveMotion(&state) }
         guard let data = state.jpeg, !state.isRendering, !state.loadFailed,
               state.saveStatus != .saving, state.saveStatus != .saved else { return .none }
         guard state.renderedJPEGs.count == state.outputCount else { return .none }
@@ -566,6 +753,23 @@ public struct FilmStillFeature {
         }
         return .run { [id = state.requestID] send in
             await send(.saveFinished(id, writer(data)))
+        }
+    }
+
+    private func saveMotion(_ state: inout State) -> Effect<Action> {
+        guard let output = state.motion.output, output.pages.count == state.outputCount,
+              !state.isRendering, !state.loadFailed, !state.motion.isRendering,
+              state.saveStatus != .saving, state.saveStatus != .saved else { return .none }
+        state.saveStatus = .saving
+        state.requestID &+= 1
+        let urls = output.pages.map(\.url)
+        if urls.count > 1 {
+            return .run { [id = state.requestID] send in
+                await send(.seriesSaveFinished(id, videosWriter(urls)))
+            }
+        }
+        return .run { [id = state.requestID] send in
+            await send(.saveFinished(id, videoWriter(urls[0])))
         }
     }
 }
@@ -586,6 +790,8 @@ struct FilmStillSource: Equatable, Sendable {
     var motion: @Sendable (MotionRequest, @escaping @Sendable (Double) -> Void) async throws -> MotionPrintOutput = { _, _ in
         throw CocoaError(.featureUnsupported)
     }
+    /// Live Photo 쌍 영상을 꺼낼 폴더. 편집기를 닫으면 렌더러와 함께 지운다.
+    var motionFolder: URL? = nil
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.url == rhs.url && lhs.photoID == rhs.photoID
@@ -603,7 +809,8 @@ private extension FilmStillSource {
             panoramaJPEGs: { try await renderer.panoramaJPEGs(count: $0, position: $1, grade: $2) },
             swatches: { try await renderer.swatches(at: $0) },
             thumbnails: { try await renderer.thumbnails(count: $0) },
-            motion: { try await renderer.motionPrint($0, progress: $1) }
+            motion: { try await renderer.motionPrint($0, progress: $1) },
+            motionFolder: renderer.motionDirectory.appendingPathComponent("live", isDirectory: true)
         )
     }
 }

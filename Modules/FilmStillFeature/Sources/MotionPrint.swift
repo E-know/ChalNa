@@ -23,8 +23,8 @@ struct MotionRequest: Equatable, Sendable {
 }
 
 /// 저장·공유할 영상과 화면 표시에 쓰는 정보.
-struct MotionPrintOutput: Equatable, Sendable {
-    struct Page: Equatable, Sendable {
+public struct MotionPrintOutput: Equatable, Sendable {
+    public struct Page: Equatable, Sendable {
         let url: URL
         /// 0번 프레임과 같은 합성으로 만든 JPEG.
         let poster: Data

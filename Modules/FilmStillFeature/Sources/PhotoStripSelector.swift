@@ -31,12 +31,24 @@ struct PhotoStripSelector: View {
                                 .background(ChalNaColor.bg, in: Circle())
                                 .padding(4)
                         }
+                        .overlay(alignment: .bottomTrailing) {
+                            if store.photos?.isLive(index) == true {
+                                Image(systemName: "livephoto")
+                                    .font(ChalNaTypography.caption)
+                                    .foregroundStyle(ChalNaColor.onMedia)
+                                    .frame(width: 20, height: 20)
+                                    .background(ChalNaColor.scrim, in: Circle())
+                                    .padding(4)
+                                    .accessibilityHidden(true)
+                            }
+                        }
                         .overlay {
                             if active { shape.stroke(ChalNaColor.accent, lineWidth: 2) }
                         }
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text(StillScrubber.title(for: index)))
+                .accessibilityHint(store.photos?.isLive(index) == true ? Text(verbatim: "Live Photo") : Text(verbatim: ""))
                 .accessibilityAddTraits(active ? .isSelected : [])
                 .accessibilityIdentifier("photoPrint.slot.\(index)")
             }

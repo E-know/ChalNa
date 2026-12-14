@@ -53,7 +53,7 @@ xcodebuild ... test \
 
 ## 기술 스택 (엄수)
 - **Swift 6.0+, iOS 18+** (`AVAssetExportSession` async API 등으로 deployment 18 고정).
-- **SwiftUI 전용** (UIKit 은 불가피한 경우에만 `UIViewControllerRepresentable`/`UIViewRepresentable` 로 래핑 — `PHPickerViewController`, `AVPlayerViewController`, `UIActivityViewController`(공유), `UICollectionView` 기반 FilmStrip(`FilmStripCollectionView`), `AVPlayerLayer` 호스트(`PlayerLayerView`·`PreviewPlayerLayerView`), 핀치/팬 제스처(`PinchPanGesture`), edge swipe-back).
+- **SwiftUI 전용** (UIKit 은 불가피한 경우에만 `UIViewControllerRepresentable`/`UIViewRepresentable` 로 래핑 — `PHPickerViewController`, `AVPlayerViewController`, `UIActivityViewController`(공유), `UICollectionView` 기반 FilmStrip(`FilmStripCollectionView`), `AVPlayerLayer` 호스트(`PlayerLayerView`·`PreviewPlayerLayerView`·움직이는 인화의 `MotionPrintPlayer`), 핀치/팬 제스처(`PinchPanGesture`), edge swipe-back).
 - **The Composable Architecture (TCA)** — Feature 는 `@Reducer` + `@ObservableState`, 의존성은 `@Dependency`. SPM `swift-composable-architecture` 1.18+.
 - **Firebase Analytics** — `FirebaseAnalytics` (SPM `firebase-ios-sdk` 12.13.0, staticFramework). 모든 Firebase 제품은 `Tuist/Package.swift`의 `PackageSettings`에서 staticFramework 로 강제.
 - **Swift Concurrency 전용**: `async/await`, `actor`, `Task`, `AsyncStream`.
@@ -102,6 +102,14 @@ External(SPM): ComposableArchitecture(TCA) · FirebaseAnalytics
 - `FilmDetailFeature`는 사진 앱에서 읽은 임시 사본만 삭제한다. 보관본과 완성 화면의 영상은 편집기가 삭제하지 않는다.
 - 사진 추가 권한은 PhotosService에서 확인한다. 사진을 저장하거나 공유해도 영상 생성 횟수는 변하지 않는다. 영상 합성의 예약은 메모리에만 있고, 성공한 것만 장부에 기록한다.
 - 단위 테스트에 `FilmStillFeatureTests`, `FilmDetailFeatureTests`를 포함한다.
+- **움직이는 인화**(설계: `docs/plans/2026-12-14-moving-print.md`, 저장소에 강제 추가된 유일한 `docs/` 파일)는 인화지·글자는 멈추고 사진 칸 안 장면만 반복하는 MP4를 만든다. 미리보기 좌상단 칩(기본 꺼짐, ‘내 사진 스타일’에 저장하지 않음)으로 켜고, 이어 보기에서는 숨긴다.
+  - 정지 인화와 영상은 같은 배치 `PrintComposition`(한 컷 `fullFrameComposition`, 합본 `stripComposition`)을 쓴다. 정지 JPEG는 대표 프레임으로 `composition.image` 한 번, 영상은 프레임마다 같은 함수다 — WYSIWYG가 구조로 보장된다.
+  - 반복 계산은 `MotionLoop`(30fps · 최대 90 · 최소 30 · 겹침 12 · 2주기), 필름의 장면 전환 찾기는 `MotionRangeFinder` 순수 함수다. 쓰기는 `FilmStillRenderer+Motion`이 한 주기를 H.264로 인코딩한 뒤 패스스루로 2회 이어 붙인다.
+  - **색**: 출력에 BT.709 태그를 붙이고 `CVImageBufferCreateColorSpaceFromAttachments`로 만든 색 공간으로 렌더한다. `CGColorSpace.itur_709`나 sRGB 수치 그대로는 재생 화면이 정지 JPEG보다 밝아진다. 겹침은 sRGB 부호화 값에서 섞는다(선형광에서 섞으면 겹침 끝에서 밝기가 한 번에 떨어진다).
+  - 영상은 정지 렌더가 끝난 뒤에만 만들고(`renderMotion`), 편집하면 `stopMotion`으로 취소·폐기한다. 버튼 문구·상태 줄·저장 경로는 `State.isMotionOutput` 하나로 고른다.
+  - 사진 입력의 Live Photo는 `PrintPhotoSet.livePhotos`(선택기 항목)로 기억하고, 칩을 처음 켤 때 `printMotionLoader`(앱 셸이 `PhotosService.PrintLivePhotoMotion` 주입, 읽기 권한 없이 `PHLivePhoto` 전송)로 쌍 영상을 꺼낸다. 대표 순간은 쌍 영상의 `still-image-time` 메타데이터다.
+  - 저장은 `videoWriter`(한 장)·`videosWriter`(연작, `VideoBatchWriter`가 먼저 모두 검사)다. 임시 파일은 `tmp/ChalNaMotion/<편집기>/<요청>/`이고 렌더러 해제와 앱 시작(`MotionPrintFiles.removeAll`)에서 지운다.
+  - **영상은 눈으로 볼 수 없으므로 `scripts/motion-print-inspect.swift`로 검사한다**(DEBUG 빌드는 MP4 옆에 `layout.json`·`poster.jpg`를 남긴다). `MotionPrintRendererTests`는 `TEST_RUNNER_MOTION_INSPECT_DIR`를 주면 결과를 복사해 두므로 그 폴더에 검사 도구를 `--layout ... --strict`로 돌린다.
 
 ### 런타임 흐름 (반드시 숙지)
 1. `ChalNaApp`(`@main`) `init` 에서 **Firebase 설정 + TCA dependency override + 저장 언어 적용(`AppLanguageStore` 초기화) + 구 설정 키 정리(`RemovedSettingsCleanup.run()`)**:

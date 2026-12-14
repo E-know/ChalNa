@@ -173,19 +173,23 @@ public struct FilmStillView: View {
                     if let image = previewImage {
                         Image(uiImage: image).resizable().scaledToFit().accessibilityHidden(true)
                     }
+                    if let page = store.motionPage { MotionPrintPlayer(page: page) }
                     if !store.isGrading && !store.isDesigningCover {
                         FilmStripOverlay(store: store)
                             .disabled(isSaving)
                     }
                 }
                 .aspectRatio(CGFloat(store.format.width) / CGFloat(store.format.height), contentMode: .fit)
+                .overlay(alignment: .topLeading) { MotionChip(store: store) }
             } else if let image = previewImage {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFit()
+                    .overlay { if let page = store.motionPage { MotionPrintPlayer(page: page) } }
                     .clipShape(RoundedRectangle(cornerRadius: ChalNaRadius.xs))
                     .accessibilityLabel("선택한 장면")
                     .accessibilityIdentifier("filmStill.preview")
+                    .overlay(alignment: .topLeading) { MotionChip(store: store) }
             }
             if store.isRendering && !store.isPanorama && (previewImage == nil || !store.isStrip) {
                 ProgressView()
@@ -213,21 +217,29 @@ public struct FilmStillView: View {
             if store.isPanorama { PanoramaPagePicker(store: store) }
             StillTools(store: store)
                 .disabled(isSaving)
+            if !store.stillPhotoNumbers.isEmpty {
+                let numbers = store.stillPhotoNumbers.map(String.init).joined(separator: "·")
+                Text("\(numbers)번은 일반 사진이라 멈춘 채로 저장해요")
+                    .font(ChalNaTypography.label)
+                    .foregroundStyle(ChalNaColor.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("filmStill.stillPhotos")
+            }
             if store.photoCount > 1, !store.isStrip, store.isGrading || store.isDesigningCover || store.isFraming {
                 PhotoStripSelector(store: store)
             }
             if store.isFraming {
                 PrintFramingControls(store: store)
                     .disabled(isSaving)
-                if store.saveStatus != .idle { status.font(ChalNaTypography.label) }
+                if showsStatus { status.font(ChalNaTypography.label) }
             } else if store.isDesigningCover {
                 PrintCoverControls(store: store)
                     .disabled(isSaving)
-                if store.saveStatus != .idle { status.font(ChalNaTypography.label) }
+                if showsStatus { status.font(ChalNaTypography.label) }
             } else if store.isGrading {
                 FilmPrintControls(store: store)
                     .disabled(isSaving)
-                if store.saveStatus != .idle {
+                if showsStatus {
                     status.font(ChalNaTypography.label)
                 } else if store.isSeries || store.isStrip {
                     Text(store.frameCount == 2 ? LocalizedStringKey("두 컷에 같은 색감을 적용해요") : "세 컷에 같은 색감을 적용해요")
@@ -272,7 +284,8 @@ public struct FilmStillView: View {
         }
         if store.photoCount == 0 {
             StillScrubber(seconds: store.activeSeconds, duration: store.duration, thumbnails: store.thumbnails,
-                          stripIndex: store.mode == .single ? nil : store.selectedIndex) {
+                          stripIndex: store.mode == .single ? nil : store.selectedIndex,
+                          window: store.motionWindow) {
                 store.send(.seek($0))
             }
             .disabled(isSaving)
@@ -322,17 +335,40 @@ public struct FilmStillView: View {
         .disabled(isSaving)
     }
 
+    /// 편집 도구에서는 저장 결과가 있거나 움직임 상태를 알려야 할 때만 상태 줄을 보인다.
+    private var showsStatus: Bool {
+        store.saveStatus != .idle || store.isMotionOutput || store.motion.loadFailed
+    }
+
     private var shareTitle: LocalizedStringKey {
+        if store.isMotionOutput {
+            guard store.outputCount > 1 else { return "영상 공유" }
+            return store.outputCount == 2 ? "영상 2개 공유" : "영상 3개 공유"
+        }
         guard store.outputCount > 1 else { return "사진 공유" }
         return store.outputCount == 2 ? "두 장 공유" : "세 장 공유"
     }
 
     private var saveTitle: LocalizedStringKey {
+        if store.isMotionOutput {
+            guard store.outputCount > 1 else { return "영상 저장" }
+            return store.outputCount == 2 ? "영상 2개 저장" : "영상 3개 저장"
+        }
         guard store.outputCount > 1 else { return "사진 저장" }
         return store.outputCount == 2 ? "두 장 저장" : "세 장 저장"
     }
 
+    private var motionOutput: MotionPrintOutput? {
+        guard store.isMotionOutput, !store.isRendering, !store.motion.isRendering,
+              let output = store.motion.output, output.pages.count == store.outputCount else { return nil }
+        return output
+    }
+
     private var savedMessage: LocalizedStringKey {
+        if store.isMotionOutput {
+            guard store.outputCount > 1 else { return "사진 앱에 영상으로 저장했어요" }
+            return store.outputCount == 2 ? "사진 앱에 영상 2개를 저장했어요" : "사진 앱에 영상 3개를 저장했어요"
+        }
         if store.isPanorama { return "인스타그램에서 1번부터 선택해 주세요." }
         guard store.isSeries else { return "사진 앱에 저장했어요" }
         return store.frameCount == 2 ? "사진 앱에 두 장을 저장했어요" : "사진 앱에 세 장을 저장했어요"
@@ -340,7 +376,21 @@ public struct FilmStillView: View {
 
     @ViewBuilder private var actionButtons: some View {
         Group {
-            if store.outputCount > 1, store.seriesJPEGs.count == store.outputCount, !store.isRendering {
+            if store.isMotionOutput {
+                if let output = motionOutput, output.pages.count > 1 {
+                    ShareLink(items: SharedMotion.items(output)) { item in
+                        SharePreview(item.filename, image: Image(uiImage: UIImage(data: item.poster) ?? UIImage()))
+                    } label: {
+                        Text(shareTitle).frame(maxWidth: .infinity)
+                    }
+                } else if let output = motionOutput, let item = SharedMotion.items(output).first {
+                    ShareLink(item: item, preview: SharePreview("찰나", image: Image(uiImage: UIImage(data: item.poster) ?? UIImage()))) {
+                        Text(shareTitle).frame(maxWidth: .infinity)
+                    }
+                } else {
+                    Button(shareTitle) {}.disabled(true)
+                }
+            } else if store.outputCount > 1, store.seriesJPEGs.count == store.outputCount, !store.isRendering {
                 ShareLink(items: SharedStill.numbered(store.seriesJPEGs)) { item in
                     SharePreview(item.filename, image: Image(uiImage: UIImage(data: item.data) ?? UIImage()))
                 } label: {
@@ -371,17 +421,28 @@ public struct FilmStillView: View {
         }
         .buttonStyle(.chalNa(.secondary, size: .lg, fillWidth: true))
         .accessibilityIdentifier("filmStill.save")
-        .disabled(store.jpeg == nil || store.isRendering || isSaving || store.saveStatus == .saved)
+        .disabled(store.jpeg == nil || store.isRendering || isSaving || store.saveStatus == .saved
+                  || (store.isMotionOutput && motionOutput == nil))
     }
 
     @ViewBuilder private var status: some View {
         switch store.saveStatus {
         case .idle, .saving:
             let format: FilmStillFormat = store.isPanorama ? .feed : store.format
-            HStack(spacing: 4) {
-                Text(verbatim: "\(format.width) × \(format.height)")
-                    .monospacedDigit()
-                if store.outputCount > 1 { Text(store.outputCount == 2 ? LocalizedStringKey("· 2장") : "· 3장") }
+            if store.isMotionOutput, store.motion.output == nil {
+                motionProgress
+            } else if !store.isMotionOutput, store.motion.loadFailed {
+                Text("영상을 만들지 못했어요. 다시 시도해 주세요.")
+                    .foregroundStyle(ChalNaColor.danger)
+            } else {
+                HStack(spacing: 4) {
+                    Text(verbatim: "\(format.width) × \(format.height)")
+                        .monospacedDigit()
+                    if store.outputCount > 1 { Text(store.outputCount == 2 ? LocalizedStringKey("· 2장") : "· 3장") }
+                    if store.isMotionOutput, let page = store.motion.output?.pages.first {
+                        Text("· \(Self.loopSeconds(page.periodSeconds))초 반복")
+                    }
+                }
             }
         case .saved:
             Text(savedMessage)
@@ -396,9 +457,41 @@ public struct FilmStillView: View {
                 .buttonStyle(.chalNa(.ghost, size: .md))
             }
         case .failed:
-            Text("사진을 저장하지 못했어요. 다시 시도해 주세요.")
+            Text(store.isMotionOutput ? LocalizedStringKey("영상을 저장하지 못했어요. 다시 시도해 주세요.")
+                                      : "사진을 저장하지 못했어요. 다시 시도해 주세요.")
                 .foregroundStyle(ChalNaColor.danger)
         }
+    }
+
+    @ViewBuilder private var motionProgress: some View {
+        if store.motion.failed {
+            VStack(spacing: 0) {
+                Text("영상을 만들지 못했어요. 다시 시도해 주세요.")
+                    .foregroundStyle(ChalNaColor.danger)
+                Button("다시 시도") { store.send(.retryTapped) }
+                    .buttonStyle(.chalNa(.ghost, size: .md))
+                    .accessibilityIdentifier("filmStill.motionRetry")
+            }
+        } else if store.motion.isLoading {
+            Text("움직임을 불러오는 중…")
+        } else {
+            HStack(spacing: 6) {
+                Text("영상 만드는 중…")
+                if store.motion.isRendering {
+                    Text(store.motion.progress, format: .percent.precision(.fractionLength(0)))
+                        .monospacedDigit()
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("filmStill.motionProgress")
+        }
+    }
+
+    /// 정수 초는 `3`, 아니면 소수 첫째 자리(`2.6`)로 쓴다.
+    static func loopSeconds(_ seconds: Double) -> String {
+        let tenths = (seconds * 10).rounded()
+        return tenths.truncatingRemainder(dividingBy: 10) == 0
+            ? String(Int(tenths / 10)) : String(format: "%.1f", tenths / 10)
     }
 
     private var failure: some View {

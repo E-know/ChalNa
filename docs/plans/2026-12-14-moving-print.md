@@ -259,10 +259,10 @@ struct PrintComposition: Sendable {
 | --- | --- | --- |
 | `MotionLoop` | FilmStillFeature | 위 상수와 순수 계산: `plan(range:key:sharedPeriod:) -> MotionLoopPlan?`, `outputIndex(j)`, 섞기 비중. 부수 효과 없음 |
 | `MotionRangeFinder` | FilmStillFeature | 이웃 프레임 변화 비율 배열 → `[a, b)`. 순수 함수 + 영상에서 비율을 뽑는 얇은 디코더 |
-| `MotionPrintWriter` | FilmStillFeature | `AVAssetReader`(칸별 두 번 읽기) → `PrintComposition` → `AVAssetWriter` 한 주기 → 패스스루로 `cycles`번 이어 붙이기. `FilmStillRenderer` actor 안에서 실행하거나 같은 actor 격리를 쓴다 |
+| `MotionPrintWriter` | FilmStillFeature | `AVAssetReader`(칸별 두 번 읽기) → `PrintComposition` → `AVAssetWriter` 한 주기 → 패스스루로 `cycles`번 이어 붙이기. `FilmStillRenderer` actor 안에서 실행하거나 같은 actor 격리를 쓴다. **구현:** 별도 타입 대신 `FilmStillRenderer+Motion.swift`의 actor 확장(`motionPrint`)이고, 읽기는 `MotionPrint.swift`의 `MotionFrameReader`·`MotionCellStream`이다 |
 | `MotionPrintOutput` | FilmStillFeature | 결과 URL(장마다), 포스터 JPEG, 주기 초, 칸별 `movingRect`, 장면 띠 괄호 구간 |
 | `FilmStillSource.motion` | FilmStillFeature | `(MotionRequest, progress) async throws -> MotionPrintOutput` 클로저를 추가한다. 테스트는 가짜를 주입한다 |
-| `printMotionLoader` 의존성 | 키는 FilmStillFeature, 실제 구현은 PhotosService | `PhotosPickerItem → (videoURL, keySeconds)?`. PhotosService에 공개 함수로 만들고 `ChalNaApp.init`에서 주입한다(`stillWriter`와 같은 방식). FilmStillFeature → PhotosService 의존은 추가하지 않는다 |
+| `printMotionLoader` 의존성 | 키는 FilmStillFeature, 실제 구현은 PhotosService | `PhotosPickerItem → (videoURL, keySeconds)?`. PhotosService에 공개 함수로 만들고 `ChalNaApp.init`에서 주입한다(`stillWriter`와 같은 방식). FilmStillFeature → PhotosService 의존은 추가하지 않는다. **구현:** `(PhotosPickerItem, 폴더 URL) → URL?`(`PrintLivePhotoMotion.pairedVideo`)이다. 대표 시각은 렌더러가 쌍 영상에서 직접 읽는다(`FilmStillRenderer.stillImageTime`) — 시각을 들고 다니면 파일과 어긋날 수 있다. 폴더는 렌더러 세션 폴더의 `live/`라서 편집기를 닫으면 함께 지워진다 |
 | `videoWriter`, `videosWriter` 의존성 | 키는 FilmStillFeature | 앱 셸에서 `photos.saveVideoToPhotoLibrary`와 새 `saveVideosToPhotoLibrary`를 주입한다 |
 | `saveVideosToPhotoLibrary` | PhotosService `PhotoLibraryClient` | 2~3개 MP4를 한 번의 `performChanges`로 저장. `PhotoBatchWriter`처럼 먼저 모두 검사한다(1080 폭, 같은 높이 1920/1350, 영상 트랙 하나). 파일 이름은 `ChalNa-0N.mp4` |
 | `SharedMotion` | FilmStillView 옆 | `Transferable`, `FileRepresentation(exportedContentType: .mpeg4Movie)` |

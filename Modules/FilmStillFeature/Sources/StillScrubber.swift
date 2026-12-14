@@ -7,6 +7,8 @@ struct StillScrubber: View {
     let duration: Double
     let thumbnails: [Data]
     var stripIndex: Int? = nil
+    /// 움직이는 인화가 읽는 원본 구간(초). 화면에만 있고 출력에 그리지 않는다.
+    var window: ClosedRange<Double>? = nil
     let seek: (Double) -> Void
 
     static func title(for index: Int?) -> LocalizedStringKey {
@@ -44,6 +46,17 @@ struct StillScrubber: View {
                     .frame(width: width, height: 52)
                     .background(ChalNaColor.surface)
                     .clipShape(RoundedRectangle(cornerRadius: ChalNaRadius.sm))
+                    if let window {
+                        let start = min(1, max(0, window.lowerBound / max(0.001, duration))) * width
+                        let end = min(1, max(0, window.upperBound / max(0.001, duration))) * width
+                        RoundedRectangle(cornerRadius: ChalNaRadius.sm)
+                            .fill(ChalNaColor.accent.opacity(0.18))
+                            .overlay(RoundedRectangle(cornerRadius: ChalNaRadius.sm).stroke(ChalNaColor.accent, lineWidth: 2))
+                            .frame(width: max(6, end - start), height: 58)
+                            .offset(x: start)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
                     Capsule().fill(ChalNaColor.onMedia)
                         .overlay(Capsule().stroke(ChalNaColor.accent, lineWidth: 2))
                         .frame(width: 5, height: 60)

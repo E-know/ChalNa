@@ -10,11 +10,19 @@ struct PrintPhotoSet: Equatable, Sendable {
     let id = UUID()
     let images: [CGImage]
     let thumbnails: [Data]
+    /// 사진 번호별 Live Photo 선택기 항목. 움직이는 인화를 켤 때만 쌍 영상을 꺼낸다.
+    let livePhotos: [PhotosPickerItem?]
     var aspects: [CGFloat] { images.map { CGFloat($0.width) / CGFloat($0.height) } }
+
+    func livePhoto(_ index: Int) -> PhotosPickerItem? {
+        livePhotos.indices.contains(index) ? livePhotos[index] : nil
+    }
+
+    func isLive(_ index: Int) -> Bool { livePhoto(index) != nil }
 
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
 
-    init(images: [CGImage], thumbnails: [Data]) throws {
+    init(images: [CGImage], thumbnails: [Data], livePhotos: [PhotosPickerItem?] = []) throws {
         guard (1...3).contains(images.count), images.count == thumbnails.count,
             images.allSatisfy({ image in
                 let limit = PrintPhotoInput.maxSide(single: images.count == 1, landscape: image.width > image.height)
@@ -24,13 +32,19 @@ struct PrintPhotoSet: Equatable, Sendable {
         else { throw CocoaError(.coderInvalidValue) }
         self.images = images
         self.thumbnails = thumbnails
+        self.livePhotos = livePhotos.isEmpty ? Array(repeating: nil, count: images.count) : livePhotos
+        guard self.livePhotos.count == images.count else { throw CocoaError(.coderInvalidValue) }
     }
 
     static func load(
         _ items: [PhotosPickerItem],
         progress: @escaping @Sendable (_ loaded: Int, _ firstThumbnail: Data?) async -> Void
     ) async throws -> Self {
-        try await load(count: items.count, photoAt: { index in
+        // 선택기 항목의 형식만 본다. 쌍 영상은 움직임을 켤 때 꺼낸다.
+        let live = items.map { item in
+            item.supportedContentTypes.contains { $0.conforms(to: .livePhoto) } ? item : nil
+        }
+        return try await load(count: items.count, livePhotos: live, photoAt: { index in
             try await PrintPhotoInput.receive { completion in
                 if items.count == 1 {
                     return items[index].loadTransferable(type: SinglePhotoTransfer.self) { result in
@@ -44,6 +58,7 @@ struct PrintPhotoSet: Equatable, Sendable {
 
     static func load(
         count: Int,
+        livePhotos: [PhotosPickerItem?] = [],
         photoAt: @Sendable (Int) async throws -> PrintPhotoInput,
         progress: @escaping @Sendable (Int, Data?) async -> Void
     ) async throws -> Self {
@@ -59,7 +74,7 @@ struct PrintPhotoSet: Equatable, Sendable {
             await progress(images.count, thumbnails.first)
         }
         try Task.checkCancellation()
-        return try Self(images: images, thumbnails: thumbnails)
+        return try Self(images: images, thumbnails: thumbnails, livePhotos: livePhotos)
     }
 }
 
