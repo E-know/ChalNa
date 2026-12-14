@@ -6,6 +6,14 @@ import XCTest
 final class PhotoPrintUITests: XCTestCase {
     private func selectPhotos(_ count: Int, in app: XCUIApplication, language: String = "ko",
                               largeType: Bool = false) throws {
+        try selectPhotos(in: app, language: language, largeType: largeType) { photos in
+            (0..<count).map { photos.element(boundBy: $0) }
+        }
+    }
+
+    /// `order`는 선택기 격자의 사진 목록에서 탭할 사진을 고른 순서대로 돌려준다.
+    private func selectPhotos(in app: XCUIApplication, language: String = "ko", largeType: Bool = false,
+                              order: (XCUIElementQuery) -> [XCUIElement]) throws {
         continueAfterFailure = false
         let simulator = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] ?? ""
         try XCTSkipUnless(simulator.hasPrefix("ChalNa-") && simulator.hasSuffix("-Studio"),
@@ -23,8 +31,11 @@ final class PhotoPrintUITests: XCTestCase {
         XCTAssertTrue(open.waitForExistence(timeout: 12))
         open.tap()
         let photos = app.otherElements["PXGGridLayout-Group"].firstMatch.images
-        XCTAssertTrue(photos.element(boundBy: count - 1).waitForExistence(timeout: 10))
-        for index in 0..<count { photos.element(boundBy: index).tap() }
+        XCTAssertTrue(photos.firstMatch.waitForExistence(timeout: 10))
+        for photo in order(photos) {
+            XCTAssertTrue(photo.waitForExistence(timeout: 10))
+            photo.tap()
+        }
         let confirm = app.buttons["완료"].firstMatch
         XCTAssertTrue(confirm.wait(for: \.isEnabled, toEqual: true, timeout: 5))
         confirm.tap()
@@ -244,6 +255,67 @@ final class PhotoPrintUITests: XCTestCase {
             XCTAssertTrue(slider.waitForNonExistence(timeout: 8))
             app.terminate()
         }
+    }
+
+    /// Live Photo 두 장과 일반 사진 한 장을 Live, 일반, Live 순서로 고른다.
+    /// 시뮬레이터 보관함에 Live Photo가 없으면 건너뛴다(대표 JPEG와 쌍 MOV를 `simctl addmedia`로 넣는다).
+    func testLivePhotosBecomeMovingPrintsAndPlainPhotoStaysStill() throws {
+        let options = PHFetchOptions()
+        options.predicate = NSPredicate(format: "(mediaSubtypes & %d) != 0", PHAssetMediaSubtype.photoLive.rawValue)
+        try XCTSkipUnless(PHAsset.fetchAssets(with: .image, options: options).count >= 2,
+                          "Live Photo 두 장을 넣은 시뮬레이터에서만 실행합니다.")
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        try selectPhotos(in: app) { photos in
+            let live = photos.matching(NSPredicate(format: "label CONTAINS[c] %@", "Live"))
+            let plain = photos.matching(NSPredicate(format: "NOT (label CONTAINS[c] %@)", "Live"))
+            return [live.element(boundBy: 0), plain.element(boundBy: 0), live.element(boundBy: 1)]
+        }
+        // 켬·끔 특성이 있어 스위치로 보인다.
+        let chip = app.switches["filmStill.motion"].firstMatch
+        XCTAssertTrue(chip.waitForExistence(timeout: 10))
+        XCTAssertEqual(chip.value as? String, "끔")
+        XCTAssertTrue(app.buttons["filmStill.cell.0"].firstMatch.exists)
+        tap(chip)
+        XCTAssertEqual(chip.value as? String, "켬")
+        let share = app.buttons["filmStill.share"].firstMatch
+        let progress = app.descendants(matching: .any)["filmStill.motionProgress"].firstMatch
+        XCTAssertTrue(share.wait(for: \.label, toEqual: "영상 공유", timeout: 10), share.label)
+        XCTAssertTrue(share.wait(for: \.isEnabled, toEqual: true, timeout: 60))
+        XCTAssertFalse(progress.exists)
+        let still = app.staticTexts["filmStill.stillPhotos"].firstMatch
+        XCTAssertTrue(still.exists)
+        XCTAssertTrue(still.label.contains("2번"), still.label)
+        saveScreenshot("motion-strip", in: app)
+
+        tap(app.buttons["filmStill.series"].firstMatch)
+        let save = app.buttons["filmStill.save"].firstMatch
+        XCTAssertTrue(save.wait(for: \.label, toEqual: "영상 3개 저장", timeout: 10), save.label)
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 90))
+        tap(app.buttons["photoPrint.slot.1"].firstMatch)
+        saveScreenshot("motion-series-still-page", in: app)
+        let before = savedVideos()
+        tap(save)
+        XCTAssertTrue(app.staticTexts["filmStill.saved"].firstMatch.waitForExistence(timeout: 20))
+        // 사진 앱의 변경은 저장 완료 표시보다 늦게 테스트 프로세스에 반영될 수 있다.
+        let arrived = NSPredicate { [self] _, _ in savedVideos().count >= before.count + 3 }
+        wait(for: [XCTNSPredicateExpectation(predicate: arrived, object: nil)], timeout: 20)
+        let added = savedVideos().filter { before[$0.key] == nil }
+        XCTAssertEqual(added.values.sorted(), ["ChalNa-01.mp4", "ChalNa-02.mp4", "ChalNa-03.mp4"])
+        // 편집기를 닫지 않는다. 앱이 종료돼도 임시 영상이 남아 호스트에서 검사 도구를 돌릴 수 있다.
+    }
+
+    private func savedVideos() -> [String: String] {
+        let assets = PHAsset.fetchAssets(with: .video, options: nil)
+        var result: [String: String] = [:]
+        for index in 0..<assets.count {
+            let asset = assets.object(at: index)
+            if let filename = PHAssetResource.assetResources(for: asset).first?.originalFilename,
+               filename.hasPrefix("ChalNa") {
+                result[asset.localIdentifier] = filename
+            }
+        }
+        return result
     }
 
     private func feedPrints() -> [String: String] {

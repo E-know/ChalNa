@@ -40,11 +40,11 @@ struct PrintPhotoSet: Equatable, Sendable {
         _ items: [PhotosPickerItem],
         progress: @escaping @Sendable (_ loaded: Int, _ firstThumbnail: Data?) async -> Void
     ) async throws -> Self {
-        // 선택기 항목의 형식만 본다. 쌍 영상은 움직임을 켤 때 꺼낸다.
-        let live = items.map { item in
-            item.supportedContentTypes.contains { $0.conforms(to: .livePhoto) } ? item : nil
-        }
-        return try await load(count: items.count, livePhotos: live, photoAt: { index in
+        // 선택기는 Live Photo도 일반 이미지 형식(`public.jpeg` 등)으로만 알려 준다. 그래서 `PHLivePhoto`를
+        // 실제로 받아 본다. 일반 사진은 곧바로 실패하고 Live Photo도 1초 안쪽이라 사진을 읽는 동안 함께 확인한다.
+        // 쌍 영상은 움직임을 켤 때 꺼낸다.
+        async let live = livePhotoItems(items)
+        let photos = try await load(count: items.count, photoAt: { index in
             try await PrintPhotoInput.receive { completion in
                 if items.count == 1 {
                     return items[index].loadTransferable(type: SinglePhotoTransfer.self) { result in
@@ -54,11 +54,22 @@ struct PrintPhotoSet: Equatable, Sendable {
                 return items[index].loadTransferable(type: PrintPhotoInput.self, completionHandler: completion)
             }
         }, progress: progress)
+        return try Self(images: photos.images, thumbnails: photos.thumbnails, livePhotos: await live)
+    }
+
+    private static func livePhotoItems(_ items: [PhotosPickerItem]) async -> [PhotosPickerItem?] {
+        await withTaskGroup(of: (Int, Bool).self) { group in
+            for (index, item) in items.enumerated() {
+                group.addTask { (index, (try? await item.loadTransferable(type: PHLivePhoto.self)) != nil) }
+            }
+            var live = [PhotosPickerItem?](repeating: nil, count: items.count)
+            for await (index, isLive) in group where isLive { live[index] = items[index] }
+            return live
+        }
     }
 
     static func load(
         count: Int,
-        livePhotos: [PhotosPickerItem?] = [],
         photoAt: @Sendable (Int) async throws -> PrintPhotoInput,
         progress: @escaping @Sendable (Int, Data?) async -> Void
     ) async throws -> Self {
@@ -74,7 +85,7 @@ struct PrintPhotoSet: Equatable, Sendable {
             await progress(images.count, thumbnails.first)
         }
         try Task.checkCancellation()
-        return try Self(images: images, thumbnails: thumbnails, livePhotos: livePhotos)
+        return try Self(images: images, thumbnails: thumbnails)
     }
 }
 

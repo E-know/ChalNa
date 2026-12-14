@@ -96,6 +96,7 @@ struct MotionChip: View {
                 HStack(spacing: 4) {
                     Image(systemName: isOn ? "livephoto" : "livephoto.slash")
                         .font(ChalNaTypography.caption)
+                        .accessibilityHidden(true)
                     Text(isOn ? LocalizedStringKey("움직임") : "멈춤")
                         .font(ChalNaTypography.label)
                         .lineLimit(1)

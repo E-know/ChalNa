@@ -320,6 +320,7 @@ Release 빌드에서는 쓰지 않는다. `scripts/check-release-privacy.sh` 대
 1. 칩을 켜지 않으면 모든 모드의 정지 출력이 이 기능 이전과 바이트 단위로 같다. 기존 렌더러·리듀서 테스트는 수정 없이 통과한다.
 2. 필름 한 컷 스토리에서 칩을 켜고 저장한 MP4에 검사 도구를 `--layout`으로 `--strict` 실행하면 모든 항목이 PASS다(종료 코드 0). 형식 항목은 1080×1920, 30fps, 프레임 수 = 주기 × 2, 오디오 없음, H.264·BT.709이다.
 3. 필름 입력에서 영상의 0번 프레임과 꺼짐 상태 정지 JPEG(같은 장면·색감·표지·형식)의 차이가 평균 4 이하, p99 24 이하다.
+   - **측정 기록(2026-12-15, 사진 입력):** Live Photo 칸은 이 기준을 통과했다(평균 1.97·2.91, p99 9·20). 촘촘하고 채도가 높은 꽃밭 일반 사진 한 장은 평균 4.77, p99 33으로 넘었다. 원인은 H.264의 4:2:0 색 축소다 — 같은 포스터를 12·20·30 Mbps로 인코딩해도 p99가 35로 같고, 흑백으로 바꾸면 평균 1.08, p99 4다. 밝기·위치는 같고 진한 색 경계만 번진다. 사진 앱·인스타그램도 4:2:0으로 재생하므로 비트레이트를 올리지 않고, 이 기준은 필름 입력에만 적용한다.
 4. 표지 종이·제목·쪽 번호·합본 종이·흐린 여백 영역은 모든 프레임에서 p99.9 차이 8 이하다. 팔레트 종이를 쓴 결과도 같다.
 5. 클립이 바뀌고 0.2초 뒤의 장면을 골라도 영상에 장면 전환이 없다(검사 도구의 "중간에 장면이 끊기지 않음"). 마지막 프레임에서 첫 프레임으로 넘어갈 때 바뀌는 픽셀 비율은 평소 한 프레임 변화의 p90 대비 2배 이하다.
 6. 세 컷 합본에서 모든 움직이는 칸이 같은 주기로 반복된다. 검사 도구의 "주기마다 같은 장면"이 그 주기로 통과한다. 쓸 수 있는 길이가 1.4초 미만인 칸은 움직임 지도에서 움직임이 없다.
@@ -407,6 +408,8 @@ xcrun simctl get_app_container booted ios.inho.ChalNa data
 
   위 경로 아래 `tmp/ChalNaMotion/`을 본다.
 - Live Photo: 시뮬레이터 보관함에는 Live Photo가 없다. 대표 사진 JPEG와 쌍 MOV를 만들어 넣는 도우미가 필요하다.
+  - **확인한 사실(2026-12-15):** 같은 content identifier를 넣은 JPEG·MOV를 `xcrun simctl addmedia <기기> a.JPG a.MOV`로 함께 넣으면 Live Photo가 된다(`PHAsset.mediaSubtypes`에 `.photoLive`). `PHAssetCreationRequest`를 쓰지 않아도 된다.
+  - **선택기 함정:** `PhotosPickerItem.supportedContentTypes`는 Live Photo도 `public.jpeg`만 알려 준다(`matching: .any(of: [.images, .livePhotos])`로 바꿔도 같다). 그래서 Live 여부는 `loadTransferable(type: PHLivePhoto.self)`를 실제로 시도해 정한다. 일반 사진은 1ms 안에 실패하고 Live Photo는 0.1~0.4초다. 사진을 읽는 동안 함께 확인한다(`PrintPhotoSet.load`).
   - 두 파일에 같은 content identifier를 넣는다(JPEG는 Apple MakerNote 17번, MOV는 `com.apple.quicktime.content.identifier`와 still-image-time 메타데이터 트랙).
   - `PHAssetCreationRequest`에 `.photo`와 `.pairedVideo`로 함께 추가한다.
   - 넣은 뒤 `PHAsset.mediaSubtypes`에 `.photoLive`가 있는지 확인한다.
