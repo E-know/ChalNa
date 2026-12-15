@@ -138,6 +138,7 @@
 
 - `FilmStillFeatureTests/LivePhotoGuideTests` — iOS 버전별 카메라 화면 종류, 시간표의 경계(셔터 직전·직후, 끝, 쉬는 구간, 접힘), 동작 줄이기 순간에 `LIVE` 표시가 떠 있는지.
 - `ChalNaUITests/LivePhotoGuideUITests` — 빈 보관함에서 안내 줄 → 시트 → `확인`으로 닫히는지(도달성).
+- 같은 UI 테스트의 `testGuideRowStaysPutAfterClosingGuideInLongLibrary` — 필름이 화면보다 길게 쌓인 보관함에서 안내를 닫은 뒤에도 안내 줄이 그 자리에 있는지. 홈 목록이 `VStack` 안의 `LazyVStack`이던 때에는 필름 12편에서 안내 줄이 마지막 필름 자리에 놓였다가 닫을 때 밀려났다. 목록을 `ScrollView` 바로 아래의 `LazyVStack` 하나로 펴서 고쳤다(보관함이 짧은 기기에서는 건너뜀).
 - 시뮬레이터에서 한국어·영어·일본어, 기본 글자와 가장 큰 글자, iOS 18과 최신 iOS를 눈으로 확인한다.
 - `scripts/design-lint.sh` 0건.
 

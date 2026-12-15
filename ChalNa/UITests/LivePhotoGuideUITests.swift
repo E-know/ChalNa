@@ -19,11 +19,28 @@ final class LivePhotoGuideUITests: XCTestCase {
         return app
     }
 
+    private func guideRow(in app: XCUIApplication) -> XCUIElement {
+        app.buttons["home.livePhotoGuide"].firstMatch
+    }
+
+    /// 홈이 그려질 때까지 기다린다. 필름이 많으면 안내 줄은 목록 맨 아래에 있어, 가까이 스크롤하기 전에는 없다.
+    private func waitForHome(_ app: XCUIApplication) {
+        let row = guideRow(in: app)
+        let latest = app.buttons["home.latestFilm"].firstMatch
+        let deadline = Date().addingTimeInterval(12)
+        while !(row.exists || latest.exists), Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        XCTAssertTrue(row.exists || latest.exists, app.debugDescription)
+    }
+
+    private func isReachable(_ row: XCUIElement) -> Bool { row.exists && row.isHittable }
+
     private func openGuide(in app: XCUIApplication) {
-        let row = app.buttons["home.livePhotoGuide"].firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 12), app.debugDescription)
-        for _ in 0..<6 where !row.isHittable { app.swipeUp() }
-        XCTAssertTrue(row.isHittable, "홈의 촬영 안내 줄을 누를 수 있어야 한다")
+        waitForHome(app)
+        let row = guideRow(in: app)
+        for _ in 0..<10 where !isReachable(row) { app.swipeUp() }
+        XCTAssertTrue(isReachable(row), "홈의 촬영 안내 줄을 누를 수 있어야 한다")
         attach("home-live-photo-guide-row", app)
         row.tap()
         XCTAssertTrue(app.buttons["livePhotoGuide.done"].waitForExistence(timeout: 5), app.debugDescription)
@@ -40,7 +57,7 @@ final class LivePhotoGuideUITests: XCTestCase {
         let app = launch()
         openGuide(in: app)
 
-        let row = app.buttons["home.livePhotoGuide"].firstMatch
+        let row = guideRow(in: app)
         XCTAssertTrue(app.staticTexts["찍는 법"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["livePhotoGuide.buttonIllustration"].exists)
         attach("live-photo-guide-top", app)
@@ -55,7 +72,23 @@ final class LivePhotoGuideUITests: XCTestCase {
         XCTAssertTrue(done.isHittable)
         done.tap()
         XCTAssertTrue(done.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(row.isHittable, "닫으면 홈으로 돌아온다")
+        XCTAssertTrue(isReachable(row), "닫으면 홈의 보던 자리로 돌아온다")
+    }
+
+    /// 필름이 화면보다 길게 쌓인 보관함에서, 목록 끝의 안내 줄은 안내를 닫은 뒤에도 그 자리에 있어야 한다.
+    /// 목록 높이가 어림값으로 남으면 안내 줄이 마지막 필름 자리에 놓였다가 닫을 때 화면 밖으로 밀려난다(필름 12편에서 실측).
+    /// 보관함이 짧은 기기에서는 건너뛴다.
+    func testGuideRowStaysPutAfterClosingGuideInLongLibrary() throws {
+        let app = launch()
+        waitForHome(app)
+        let row = guideRow(in: app)
+        try XCTSkipIf(isReachable(row), "안내 줄이 스크롤 없이 보이는 보관함에서는 확인할 것이 없습니다.")
+        openGuide(in: app)
+        let done = app.buttons["livePhotoGuide.done"]
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+        attach("home-after-closing-guide", app)
+        XCTAssertTrue(isReachable(row), "안내를 닫아도 안내 줄은 보던 자리에 있어야 한다")
     }
 
     func testGuideClosesWithToolbarButton() {

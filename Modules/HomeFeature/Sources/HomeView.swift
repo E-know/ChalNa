@@ -30,10 +30,10 @@ public struct HomeView: View {
                                 .frame(maxHeight: .infinity)
                             VStack(spacing: 12) {
                                 ScrollView {
-                                    VStack(alignment: .leading, spacing: 32) {
+                                    LazyVStack(alignment: .leading, spacing: Self.rowGap) {
                                         featuredInfo(latest)
-                                        archive
-                                        livePhotoGuideRow
+                                        archive(sectionGap: 32)
+                                        livePhotoGuideRow.padding(.top, 32 - Self.rowGap)
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 }
@@ -42,12 +42,12 @@ public struct HomeView: View {
                         }
                     } else {
                         ScrollView {
-                            VStack(alignment: .leading, spacing: 16) {
+                            LazyVStack(alignment: .leading, spacing: Self.rowGap) {
                                 coverButton(latest)
                                     .frame(height: max(0, min((proxy.size.width - 48) * 0.78, proxy.size.height * 0.40)))
-                                featuredInfo(latest)
-                                archive
-                                livePhotoGuideRow
+                                featuredInfo(latest).padding(.top, 16 - Self.rowGap)
+                                archive(sectionGap: 16)
+                                livePhotoGuideRow.padding(.top, 16 - Self.rowGap)
                             }
                             .padding(.bottom, 8)
                         }
@@ -191,36 +191,40 @@ public struct HomeView: View {
         .accessibilityLabel(Text(verbatim: "\(film.title), \(film.metaLabel)"))
     }
 
+    /// 줄 사이 간격. 구역 사이(16 또는 32)는 줄마다 위쪽 여백으로 더한다.
+    private static let rowGap: CGFloat = 12
+
+    /// 이전 필름 줄들. 감싸는 스택 없이 줄을 그대로 내놓아 스크롤 뷰 바로 아래의 `LazyVStack` 하나에 놓는다.
+    /// `VStack` 안에 `LazyVStack`을 따로 두면 그 높이가 어림값으로 남는다 — 필름 12편에서 목록 끝까지 내리면
+    /// 마지막 필름 자리에 다음 줄(촬영 안내)이 놓였다가, 화면이 다시 그려질 때 아래로 밀려났다(실측).
     @ViewBuilder
-    private var archive: some View {
+    private func archive(sectionGap: CGFloat) -> some View {
         if films.count > 1 {
-            LazyVStack(alignment: .leading, spacing: 12) {
-                Divider()
-                Text("이전 필름")
-                    .font(ChalNaTypography.headline)
-                    .foregroundStyle(ChalNaColor.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                ForEach(films.dropFirst(), id: \.id) { film in
-                    Button {
-                        waitingForStudio = false
-                        store.send(.filmTapped(filmID: film.id))
-                    } label: {
-                        HStack(spacing: 14) {
-                            cover(film).frame(width: 76, height: 76)
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(verbatim: film.title).font(ChalNaTypography.headline)
-                                    .foregroundStyle(ChalNaColor.textPrimary)
-                                Text(verbatim: film.metaLabel).font(ChalNaTypography.caption)
-                                    .foregroundStyle(ChalNaColor.textSecondary)
-                            }
-                            Spacer(minLength: 0)
-                            ChalNaIcon(.chevronRight, size: 13).foregroundStyle(ChalNaColor.textSecondary)
+            Divider().padding(.top, sectionGap - Self.rowGap)
+            Text("이전 필름")
+                .font(ChalNaTypography.headline)
+                .foregroundStyle(ChalNaColor.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(films.dropFirst(), id: \.id) { film in
+                Button {
+                    waitingForStudio = false
+                    store.send(.filmTapped(filmID: film.id))
+                } label: {
+                    HStack(spacing: 14) {
+                        cover(film).frame(width: 76, height: 76)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(verbatim: film.title).font(ChalNaTypography.headline)
+                                .foregroundStyle(ChalNaColor.textPrimary)
+                            Text(verbatim: film.metaLabel).font(ChalNaTypography.caption)
+                                .foregroundStyle(ChalNaColor.textSecondary)
                         }
-                        .contentShape(Rectangle())
+                        Spacer(minLength: 0)
+                        ChalNaIcon(.chevronRight, size: 13).foregroundStyle(ChalNaColor.textSecondary)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text(verbatim: "\(film.title), \(film.metaLabel)"))
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(verbatim: "\(film.title), \(film.metaLabel)"))
             }
         }
     }
@@ -238,14 +242,15 @@ public struct HomeView: View {
     }
 
     private var primaryAction: some View {
+        // 두 버튼은 같은 너비다. 한 줄에 다 들어가지 않으면 주 행동인 새 필름 만들기를 위로 쌓는다.
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
-                PhotoPrintButton { pickingPhotos = true }.frame(width: 130)
-                makeFilmButton.frame(minWidth: 148)
+                PhotoPrintButton { pickingPhotos = true }.frame(maxWidth: .infinity)
+                makeFilmButton.frame(maxWidth: .infinity)
             }
             VStack(spacing: 8) {
-                PhotoPrintButton { pickingPhotos = true }
                 makeFilmButton
+                PhotoPrintButton { pickingPhotos = true }
             }
         }
     }
