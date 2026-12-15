@@ -1,12 +1,53 @@
-import SwiftUI
 import DesignSystem
+import SwiftUI
 
+/// 부팅 화면 ‘셔터’.
+///
+/// 런치 스토리보드가 글자 없는 종이색 화면을 그려 두고, 이 뷰가 같은 그림으로 시작한다. ‘찰나’가
+/// 나타나고, 날개 네 장이 가운데로 닫혔다 열리면 화면이 먹색으로 뒤집히며 이름이 쓰는 언어의
+/// 앱 이름으로 바뀐다. 첫 프레임이 스토리보드와 같아야 넘어가는 순간이 보이지 않으므로
+/// `progress` 는 반드시 0 에서 출발한다.
 struct SplashView: View {
+    @State private var progress: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        Text(verbatim: "찰나")
-            .font(ChalNaTypography.fixed(48))
-            .foregroundStyle(ChalNaColor.textPrimary)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .chalNaScreen()
+        ChalNaShutterView(
+            progress: progress,
+            // 닫히기 전은 어느 언어에서나 ‘찰나’, 다시 열린 뒤는 앱 언어의 이름이다
+            // (문자열 카탈로그의 `찰나` 항목: 영어·일본어 ChalNa).
+            title: Text(verbatim: "찰나"),
+            invertedTitle: Text("찰나"),
+            movesBlades: !reduceMotion
+        )
+        .ignoresSafeArea()
+        .task {
+            withAnimation(SplashTiming.shutter) { progress = 1 }
+        }
     }
+}
+
+/// 부팅 화면의 시간 값.
+enum SplashTiming {
+    /// 셔터의 움직임. 빠르기의 굴곡은 `ChalNaShutterTimeline` 이 만들므로 값은 일정한 빠르기로 올린다.
+    static let shutter: Animation = .linear(duration: ChalNaShutterTimeline.duration)
+    /// 뒤집힌 화면을 볼 틈.
+    static let rest: Duration = .milliseconds(450)
+    /// 홈으로 넘어가는 겹침.
+    static let fade: Animation = .easeInOut(duration: 0.35)
+
+    /// 부팅 화면이 떠 있는 시간. 셔터의 움직임과 볼 틈을 더한 값이다.
+    static var hold: Duration {
+        #if DEBUG
+        // 화면을 붙잡아 두고 확인할 때: CHALNA_SPLASH_HOLD=10
+        if let raw = ProcessInfo.processInfo.environment["CHALNA_SPLASH_HOLD"], let seconds = Double(raw) {
+            return .seconds(seconds)
+        }
+        #endif
+        return .seconds(ChalNaShutterTimeline.duration) + rest
+    }
+}
+
+#Preview {
+    SplashView()
 }
