@@ -13,34 +13,122 @@ public struct PickedPrintPhoto: @unchecked Sendable {
     }
 }
 
-struct PrintPhotoSet: Equatable, Sendable {
+public struct PrintPhotoSet: Equatable, Sendable {
+    /// 편집기에 사진을 담은 순서 그대로의 한 장. 사진별 상태(구도·색감·Live Photo 영상)는 `id` 를 키로 둔다.
+    public struct Photo: Sendable {
+        var id = UUID()
+        let image: CGImage
+        let thumbnail: Data
+        /// Live Photo일 때만 있다. 움직이는 인화를 켤 때 쌍 영상을 꺼낸다.
+        var livePhoto: PickedPrintPhoto?
+        /// 선택기 항목. 장수가 한 장으로 줄면 한 장 기준 해상도로 다시 읽는다.
+        var item: PickedPrintPhoto?
+    }
+
+    /// 편집기 하나의 묶음. 사진을 바꿔도 같다.
     let id = UUID()
-    let images: [CGImage]
-    let thumbnails: [Data]
+    /// 순서·교체·빼기·추가마다 1씩 커진다. 렌더러는 더 오래된 묶음을 받지 않는다.
+    private(set) var revision = 0
+    private(set) var photos: [Photo]
+
+    var images: [CGImage] { photos.map(\.image) }
+    var thumbnails: [Data] { photos.map(\.thumbnail) }
+    var photoIDs: [UUID] { photos.map(\.id) }
     /// 사진 번호별 Live Photo 선택 항목. 움직이는 인화를 켤 때만 쌍 영상을 꺼낸다.
-    let livePhotos: [PickedPrintPhoto?]
+    var livePhotos: [PickedPrintPhoto?] { photos.map(\.livePhoto) }
     var aspects: [CGFloat] { images.map { CGFloat($0.width) / CGFloat($0.height) } }
 
     func livePhoto(_ index: Int) -> PickedPrintPhoto? {
-        livePhotos.indices.contains(index) ? livePhotos[index] : nil
+        photos.indices.contains(index) ? photos[index].livePhoto : nil
     }
 
     func isLive(_ index: Int) -> Bool { livePhoto(index) != nil }
 
-    static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
+    func index(of id: UUID) -> Int? { photos.firstIndex { $0.id == id } }
 
-    init(images: [CGImage], thumbnails: [Data], livePhotos: [PickedPrintPhoto?] = []) throws {
-        guard (1...3).contains(images.count), images.count == thumbnails.count,
-            images.allSatisfy({ image in
-                let limit = PrintPhotoInput.maxSide(single: images.count == 1, landscape: image.width > image.height)
-                return min(image.width, image.height) > 0 && max(image.width, image.height) <= limit
-            }),
-            thumbnails.allSatisfy({ !$0.isEmpty })
+    public static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id && lhs.revision == rhs.revision }
+
+    init(images: [CGImage], thumbnails: [Data], livePhotos: [PickedPrintPhoto?] = [],
+         items: [PickedPrintPhoto?] = []) throws {
+        guard images.count == thumbnails.count,
+              livePhotos.isEmpty || livePhotos.count == images.count,
+              items.isEmpty || items.count == images.count
         else { throw CocoaError(.coderInvalidValue) }
-        self.images = images
-        self.thumbnails = thumbnails
-        self.livePhotos = livePhotos.isEmpty ? Array(repeating: nil, count: images.count) : livePhotos
-        guard self.livePhotos.count == images.count else { throw CocoaError(.coderInvalidValue) }
+        try self.init(photos: images.indices.map { index in
+            Photo(image: images[index], thumbnail: thumbnails[index],
+                  livePhoto: livePhotos.isEmpty ? nil : livePhotos[index], item: items.isEmpty ? nil : items[index])
+        })
+    }
+
+    init(photos: [Photo]) throws {
+        guard Self.isValid(photos) else { throw CocoaError(.coderInvalidValue) }
+        self.photos = photos
+    }
+
+    /// 1~3장이고, 사진마다 장수에 맞는 해상도 상한 안에 있어야 한다.
+    static func isValid(_ photos: [Photo]) -> Bool {
+        (1...3).contains(photos.count) && photos.allSatisfy { photo in
+            let image = photo.image
+            let limit = PrintPhotoInput.maxSide(single: photos.count == 1, landscape: image.width > image.height)
+            return min(image.width, image.height) > 0 && max(image.width, image.height) <= limit
+                && !photo.thumbnail.isEmpty
+        }
+    }
+
+    // MARK: - 편집
+
+    /// 바뀐 묶음이 유효할 때만 반영한다. 실패하면 그대로 둔다.
+    private mutating func update(_ change: (inout [Photo]) -> Void) -> Bool {
+        var next = photos
+        change(&next)
+        guard Self.isValid(next) else { return false }
+        photos = next
+        revision += 1
+        return true
+    }
+
+    @discardableResult
+    mutating func move(from source: Int, to destination: Int) -> Bool {
+        guard photos.indices.contains(source), photos.indices.contains(destination), source != destination
+        else { return false }
+        return update { $0.insert($0.remove(at: source), at: destination) }
+    }
+
+    @discardableResult
+    mutating func remove(at index: Int) -> Bool {
+        guard photos.count > 1, photos.indices.contains(index) else { return false }
+        return update { $0.remove(at: index) }
+    }
+
+    /// 같은 자리에 다른 사진을 넣는다. 새 사진은 새 ID를 갖는다.
+    @discardableResult
+    mutating func replace(at index: Int, with photo: Photo) -> Bool {
+        guard photos.indices.contains(index) else { return false }
+        return update { $0[index] = photo }
+    }
+
+    /// 뒤에 붙인다. 한 장에서 여러 장이 되면 `first` 로 줄인 첫 사진을 함께 넘긴다.
+    @discardableResult
+    mutating func append(_ added: [Photo], resizedFirst first: CGImage? = nil) -> Bool {
+        guard !added.isEmpty else { return false }
+        return update { photos in
+            if let first, photos.count == 1 {
+                photos[0] = Photo(id: photos[0].id, image: first, thumbnail: photos[0].thumbnail,
+                                  livePhoto: photos[0].livePhoto, item: photos[0].item)
+            }
+            photos += added
+        }
+    }
+
+    /// 같은 사진(같은 ID)의 해상도만 바꾼다. 한 장이 되었을 때 다시 읽은 원본을 넣는다.
+    @discardableResult
+    mutating func reload(_ id: UUID, image: CGImage) -> Bool {
+        guard let index = index(of: id) else { return false }
+        return update { photos in
+            let old = photos[index]
+            photos[index] = Photo(id: old.id, image: image, thumbnail: old.thumbnail,
+                                  livePhoto: old.livePhoto, item: old.item)
+        }
     }
 
     static func load(
@@ -62,7 +150,22 @@ struct PrintPhotoSet: Equatable, Sendable {
                 }
             }
         }, progress: progress)
-        return try Self(images: photos.images, thumbnails: photos.thumbnails, livePhotos: await live)
+        return try Self(images: photos.images, thumbnails: photos.thumbnails, livePhotos: await live,
+                        items: items.map { $0 })
+    }
+
+    /// 교체·추가할 사진 한 장. 장수에 맞는 해상도로 읽고 Live Photo인지 함께 확인한다.
+    static func loadPhoto(_ item: PickedPrintPhoto, single: Bool) async throws -> Photo {
+        async let live = isLivePhoto(item)
+        let provider = item.provider
+        let type = PrintPhotoInput.imageType(provider)
+        let input = try await PrintPhotoInput.receive { completion in
+            provider.loadFileRepresentation(for: type) { url, _, error in
+                guard let url else { return completion(.failure(error ?? CocoaError(.fileReadCorruptFile))) }
+                completion(Result { try PrintPhotoInput(contentsOf: url, single: single) })
+            }
+        }
+        return Photo(image: input.image, thumbnail: input.thumbnail, livePhoto: await live ? item : nil, item: item)
     }
 
     private static func livePhotoItems(_ items: [PickedPrintPhoto]) async -> [PickedPrintPhoto?] {
@@ -112,7 +215,7 @@ struct PrintPhotoInput {
     let thumbnail: Data
 
     // 가로 한 장의 최대 픽셀 수는 기존 세 장(1920² × 3)보다 작다.
-    fileprivate static func maxSide(single: Bool, landscape: Bool) -> Int {
+    static func maxSide(single: Bool, landscape: Bool) -> Int {
         single && landscape ? 3 * FilmStillFormat.feed.width : 1920
     }
 
@@ -203,7 +306,7 @@ struct PrintPhotoInput {
         self.thumbnail = bytes as Data
     }
 
-    private static func bitmap(_ image: CGImage, maxSide: Int) throws -> CGImage {
+    static func bitmap(_ image: CGImage, maxSide: Int) throws -> CGImage {
         let scale = min(1, CGFloat(maxSide) / CGFloat(max(image.width, image.height)))
         let width = max(1, Int((CGFloat(image.width) * scale).rounded()))
         let height = max(1, Int((CGFloat(image.height) * scale).rounded()))

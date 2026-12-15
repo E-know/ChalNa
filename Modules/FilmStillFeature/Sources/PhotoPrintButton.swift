@@ -15,7 +15,7 @@ public struct PhotoPrintButton: View {
             HStack(spacing: 8) {
                 Image(systemName: "photo")
                     .accessibilityHidden(true)
-                Text("사진 인화")
+                Text("라이브 포토카드")
                     .lineLimit(1)
                     .minimumScaleFactor(0.74)
             }
@@ -61,14 +61,16 @@ private struct PhotoPrintFlow: View {
 }
 
 /// 고른 사진만 전달받는다. 보관함을 지정하지 않으므로 사진 앱 읽기 권한을 묻지 않는다.
-private struct PrintPhotoPicker: UIViewControllerRepresentable {
+/// 홈에서는 1~3장, 편집기의 교체는 1장, 추가는 남은 장수만큼 고른다.
+struct PrintPhotoPicker: UIViewControllerRepresentable {
+    var limit = 3
     let onPicked: ([PickedPrintPhoto]) -> Void
 
     func makeUIViewController(context: Context) -> PHPickerViewController {
         var config = PHPickerConfiguration()
         config.filter = .images
         config.selection = .ordered
-        config.selectionLimit = 3
+        config.selectionLimit = limit
         config.preferredAssetRepresentationMode = .current
         let picker = PHPickerViewController(configuration: config)
         picker.delegate = context.coordinator
@@ -146,7 +148,7 @@ private struct PhotoPrintSession: View {
                         }
                     }
                     .chalNaScreen()
-                    .navigationTitle("사진 인화")
+                    .navigationTitle("라이브 포토카드")
                     .navigationBarTitleDisplayMode(.inline)
                 }
                 .task(id: attempt) { await prepare() }

@@ -95,7 +95,8 @@ extension FilmStillRenderer {
                     else { throw CocoaError(.coderInvalidValue) }
                     framing = framings[source]
                 }
-                let composition = try fullFrameComposition(cell.still, format: request.format, grade: request.grade,
+                let composition = try fullFrameComposition(cell.still, format: request.format,
+                                                           grade: strip.frames[index].grade ?? request.grade,
                                                            cover: request.cover, framing: framing,
                                                            page: index + 1, pageCount: keys.count)
                 return page(String(format: "ChalNa-%02d", index + 1), composition: composition, cells: [cell],

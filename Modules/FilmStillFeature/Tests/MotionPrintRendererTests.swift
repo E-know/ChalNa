@@ -181,6 +181,40 @@ struct MotionPrintRendererTests {
         #expect(paper.allSatisfy { abs($0 - paper[0]) <= 3 })
     }
 
+    /// 라이브 포토카드의 배치·사진별 색감이 영상에도 그대로 들어간다. 0번 프레임은 정지 인화와 같다.
+    @Test func photoLayoutAndPerPhotoColorReachTheMovingPrint() async throws {
+        let photos = try PrintPhotoSet(images: [Self.tinted(), Self.tinted(), Self.gradientPhoto()],
+                                       thumbnails: [Data([1]), Data([2]), Data([3])])
+        let renderer = FilmStillRenderer(photos: photos)
+        var strip = FilmStripSelection(frames: (0..<3).map { FilmStripFrame(seconds: Double($0)) }, paper: .ink)
+        strip.layout = PrintLayout(shape: .oneOverTwo)
+        strip.frames[1].grade = FilmGrade(style: .silver)
+        strip.frames[2].cell = PrintCellFraming(zoom: 1.4, x: 0.2)
+        let output = try await renderer.motionPrint(
+            MotionRequest(layout: .strip(strip), format: .story, grade: .init(), cover: .init(), clips: [nil, nil, nil]))
+        try Self.keep(output, name: "photo-layout")
+        let page = try #require(output.pages.first)
+        let frames = try await Self.read(page.url, stride: 15)
+        let area = PrintLayoutGeometry.area(format: .story, paper: .none)
+        let rects = PrintLayoutGeometry.rects(.oneOverTwo, aspects: photos.aspects, area: area, style: .fill)
+        let first = frames[0]
+        let warm = first.pixel(x: Int(rects[0].midX), y: Int(rects[0].midY))
+        let gray = first.pixel(x: Int(rects[1].midX), y: Int(rects[1].midY))
+        #expect(Int(warm.r) - Int(warm.g) > 80, "첫 칸은 모든 사진의 색감(원본)")
+        #expect(abs(Int(gray.r) - Int(gray.g)) < 20, "둘째 칸만 흑백")
+        // 위 칸과 아래 칸 사이 종이는 멈춰 있고 검정이다.
+        let gap = (x: Int(rects[0].midX), y: Int(rects[0].maxY) + 7)
+        let paper = frames.map { Int($0.pixel(x: gap.x, y: gap.y).r) }
+        #expect(paper.allSatisfy { $0 < 40 }, "\(paper)")
+        // 정지 인화와 0번 프레임이 같은 배치다.
+        let still = try Self.decode(await renderer.stripJPEG(strip, format: .story, cover: .init()))
+        for rect in rects {
+            let x = Int(rect.minX + rect.width * 0.3), y = Int(rect.midY)
+            let a = first.pixel(x: x, y: y), b = Self.pixel(still, x: x, y: y)
+            #expect(abs(Int(a.r) - Int(b.r)) <= 6 && abs(Int(a.g) - Int(b.g)) <= 6, "\(rect) \(a) \(b)")
+        }
+    }
+
     /// 칸마다 자기 주기로 돈다. 80프레임과 60프레임 칸이면 영상 한 바퀴는 최소공배수인 240프레임(8초)이다.
     /// 같은 주기로 자르던 예전 규칙이면 두 칸 모두 60프레임마다 같은 장면이었다.
     @Test func stripCellsLoopOnTheirOwnPeriodsOverTheirLeastCommonMultiple() async throws {
@@ -354,6 +388,20 @@ struct MotionPrintRendererTests {
         let value = CGFloat(gray) / 255
         context.setFillColor(CGColor(srgbRed: value, green: value, blue: value, alpha: 1))
         context.fill(CGRect(x: 0, y: 0, width: 360, height: 640))
+        return try #require(context.makeImage())
+    }
+
+    /// 왼쪽에서 오른쪽으로 밝아지는 붉은 세로 사진. 흑백 색감을 주면 채도가 사라지고, 확대하면 가장자리가 바뀐다.
+    private static func tinted() throws -> CGImage {
+        let width = 360, height = 640
+        let context = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                             space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        for column in 0..<width {
+            let value = 0.45 + 0.55 * CGFloat(column) / CGFloat(width - 1)
+            context.setFillColor(CGColor(srgbRed: value, green: value * 0.3, blue: value * 0.25, alpha: 1))
+            context.fill(CGRect(x: column, y: 0, width: 1, height: height))
+        }
         return try #require(context.makeImage())
     }
 

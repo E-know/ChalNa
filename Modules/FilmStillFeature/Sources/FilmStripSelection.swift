@@ -1,12 +1,17 @@
 import CoreGraphics
+import Models
 import DesignSystem
 import SwiftUI
 
 struct FilmStripFrame: Equatable, Sendable {
     /// 영상에서는 재생 시점, 사진에서는 선택 목록의 0부터 시작하는 인덱스다.
     var seconds: Double
-    /// 넘치는 축에서 0은 왼쪽 또는 위, 1은 오른쪽 또는 아래 끝이다.
+    /// 넘치는 축에서 0은 왼쪽 또는 위, 1은 오른쪽 또는 아래 끝이다. 필름 합본에서만 쓴다.
     var position: Double = 0.5
+    /// 라이브 포토카드 합본의 칸 구도(확대·두 축 이동).
+    var cell = PrintCellFraming()
+    /// 이 사진만의 색감. nil이면 모든 사진의 색감을 따른다.
+    var grade: FilmGrade?
 }
 
 public enum FilmStripPaper: String, CaseIterable, Sendable {
@@ -21,6 +26,8 @@ public enum FilmStripPaper: String, CaseIterable, Sendable {
 public struct FilmStripSelection: Equatable, Sendable {
     var frames: [FilmStripFrame]
     var paper: FilmStripPaper
+    /// 라이브 포토카드 합본의 배치. nil이면 칸을 위에서 아래로 쌓는다(필름 합본).
+    var layout: PrintLayout?
 }
 
 extension FilmStripSelection {

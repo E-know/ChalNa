@@ -1,7 +1,7 @@
 import Foundation
 import Photos
 
-/// 사진 인화의 움직이는 인화에 쓸 Live Photo 쌍 영상을 꺼낸다.
+/// 라이브 포토카드의 움직이는 인화에 쓸 Live Photo 쌍 영상을 꺼낸다.
 /// 사진 앱 읽기 권한 없이 시스템 선택기의 공급자가 넘겨주는 `PHLivePhoto` 만 쓴다.
 public enum PrintLivePhotoMotion {
     /// Live Photo가 아니거나 움직임을 끈 편집본이면 nil. 파일은 `folder` 안에 만든다.

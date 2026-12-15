@@ -97,7 +97,8 @@ struct PaletteCoverFeatureTests {
         await store.send(.coverPaperSelected(.palette)).finish()
         await store.send(.coverEditorChanged(false)).finish()
         let last = count - 1
-        await store.send(.positionChanged(index: last, position: 0.75)).finish()
+        store.send(.selectFrame(last))
+        await store.send(.cellFramingChanged(PrintCellFraming(y: 0.75))).finish()
         await store.send(.formatSelected(.feed)).finish()
         await store.send(.gradingChanged(true)).finish()
         await store.send(.printSelected(.silver)).finish()
@@ -132,7 +133,7 @@ struct PaletteCoverFeatureTests {
         let preview = try #require(store.jpeg)
         await store.send(.saveTapped).finish()
         #expect(singles.value.last == SharedStill(data: preview).data)
-        #expect(store.cover.title.isEmpty && store.strip?.frames.last?.position == 0.75)
+        #expect(store.cover.title.isEmpty && store.renderStrip?.frames.last?.cell.y == 0.75)
     }
 
     @Test func panoramaWritesOnlyBorderlessPagesAndRebuildsPaletteWithTheNewGradeOnReturn() async throws {
@@ -181,7 +182,7 @@ struct PaletteCoverFeatureTests {
             },
             stripJPEG: { strip, format, grade, cover in
                 let last = try #require(strip.frames.last)
-                return token("strip/\(strip.frames.count)/\(last.position)", format, grade, cover)
+                return token("strip/\(strip.frames.count)/\(last.cell.y)", format, grade, cover)
             },
             seriesJPEGs: { strip, format, grade, cover in
                 strip.frames.map { token("page/\(Int($0.seconds))", format, grade, cover) }

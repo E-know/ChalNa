@@ -18,7 +18,7 @@ public actor FilmStillRenderer {
         case photos(PrintPhotoSet)
     }
 
-    let input: Input
+    private(set) var input: Input
     private var video: StillVideo?
     private var rawFrames: [Double: CGImage] = [:]
     let context = CIContext(options: [.cacheIntermediates: false])
@@ -36,6 +36,13 @@ public actor FilmStillRenderer {
     }
 
     init(photos: PrintPhotoSet) {
+        input = .photos(photos)
+    }
+
+    /// 편집기에서 사진 묶음을 바꾸면 새 묶음으로 바꾼다. 늦게 도착한 옛 묶음은 받지 않는다.
+    func update(photos: PrintPhotoSet) {
+        guard case let .photos(current) = input, current.id == photos.id, photos.revision > current.revision
+        else { return }
         input = .photos(photos)
     }
 
@@ -105,7 +112,8 @@ public actor FilmStillRenderer {
         var photos: [Data] = []
         for (index, time) in times.enumerated() {
             try Task.checkCancellation()
-            if cover.paper == .none, let previous = times[..<index].firstIndex(of: time) {
+            if cover.paper == .none, let previous = times[..<index].firstIndex(of: time),
+               strip.frames[previous].grade == strip.frames[index].grade {
                 photos.append(photos[previous])
                 continue
             }
@@ -117,7 +125,7 @@ public actor FilmStillRenderer {
                 else { throw CocoaError(.coderInvalidValue) }
                 layout = framing[sourceIndex]
             }
-            photos.append(try fullFrameJPEG(frame, format: format, grade: grade, cover: cover,
+            photos.append(try fullFrameJPEG(frame, format: format, grade: strip.frames[index].grade ?? grade, cover: cover,
                                             framing: layout, page: index + 1, pageCount: times.count))
         }
         try Task.checkCancellation()
@@ -183,7 +191,7 @@ public actor FilmStillRenderer {
                    cover: PrintCover = .init()) async throws -> Data {
         try Task.checkCancellation()
         guard strip.frames.allSatisfy({
-            $0.position.isFinite && (0...1).contains($0.position)
+            $0.position.isFinite && (0...1).contains($0.position) && $0.cell.isValid
         }) else { throw CocoaError(.coderInvalidValue) }
         let frames = try await self.frames(for: strip)
 
@@ -205,36 +213,55 @@ public actor FilmStillRenderer {
     func stripComposition(_ keys: [CIImage], strip: FilmStripSelection, format: FilmStillFormat,
                           grade: FilmGrade, cover: PrintCover) throws -> PrintComposition {
         guard keys.count == strip.frames.count else { throw CocoaError(.coderInvalidValue) }
-        let geometry = FilmStripGeometry(format: format, paper: cover.paper, count: strip.frames.count)
         let canvas = CGRect(x: 0, y: 0, width: format.width, height: format.height)
+        let rects: [CGRect]
+        var layout: PrintLayout?
+        if case .photos = input, let chosen = strip.layout {
+            // 라이브 포토카드: 사진 비율로 칸을 계산한다. 미리보기의 칸 터치 영역도 같은 함수를 쓴다.
+            let area = PrintLayoutGeometry.area(format: format, paper: cover.paper)
+            rects = PrintLayoutGeometry.rects(chosen.shape, aspects: keys.map { $0.extent.width / $0.extent.height },
+                                              area: area, style: chosen.style)
+            guard rects.count == keys.count else { throw CocoaError(.coderInvalidValue) }
+            layout = chosen
+        } else {
+            let geometry = FilmStripGeometry(format: format, paper: cover.paper, count: strip.frames.count)
+            rects = strip.frames.indices.map(geometry.rect(for:))
+        }
         var cells: [PrintComposition.Cell] = []
         var rows: [CIImage] = []
         for (index, selection) in strip.frames.enumerated() {
             try Task.checkCancellation()
             // 색감은 사진에만 입힌다. 인화지와 칸 사이는 원래 색을 유지한다.
-            let source = grade.apply(to: keys[index])
-            let rect = geometry.rect(for: index)
+            let look = selection.grade ?? grade
+            let source = look.apply(to: keys[index])
+            let rect = rects[index]
             // 편집기는 좌상단, Core Image는 좌하단이 원점이다. 위치 0이면 왼쪽 또는 위쪽을 남긴다.
             let cell = CGRect(x: rect.minX, y: canvas.height - rect.maxY, width: rect.width, height: rect.height)
-            let scale = max(cell.width / source.extent.width, cell.height / source.extent.height)
-            let position = CGFloat(selection.position)
-            let overflowY = source.extent.height * scale - cell.height
-            var tx = cell.midX - source.extent.midX * scale
-            if case .photos = input, geometry.isHorizontal(aspect: source.extent.width / source.extent.height) {
-                let overflowX = source.extent.width * scale - cell.width
-                tx -= overflowX * (position - 0.5)
+            let transform: CGAffineTransform
+            if layout != nil {
+                transform = selection.cell.transform(from: source.extent, to: cell)
+            } else {
+                let geometry = FilmStripGeometry(format: format, paper: cover.paper, count: strip.frames.count)
+                let scale = max(cell.width / source.extent.width, cell.height / source.extent.height)
+                let position = CGFloat(selection.position)
+                let overflowY = source.extent.height * scale - cell.height
+                var tx = cell.midX - source.extent.midX * scale
+                if case .photos = input, geometry.isHorizontal(aspect: source.extent.width / source.extent.height) {
+                    let overflowX = source.extent.width * scale - cell.width
+                    tx -= overflowX * (position - 0.5)
+                }
+                transform = CGAffineTransform(
+                    a: scale, b: 0, c: 0, d: scale, tx: tx,
+                    ty: cell.minY - overflowY * (1 - position)
+                )
             }
-            let transform = CGAffineTransform(
-                a: scale, b: 0, c: 0, d: scale, tx: tx,
-                ty: cell.minY - overflowY * (1 - position)
-            )
             func place(_ image: CIImage) -> CIImage {
                 image.clampedToExtent().transformed(by: transform, highQualityDownsample: true).cropped(to: cell)
             }
             rows.append(place(source))
             let visible = cell.applying(transform.inverted()).intersection(keys[index].extent)
             cells.append(PrintComposition.Cell(reference: keys[index].extent, movingRect: cell, visible: visible) {
-                place(grade.apply(to: $0))
+                place(look.apply(to: $0))
             })
         }
         // 실제 칸에 남긴 영역만 위에서 아래 순서로 읽는다. CIImage는 압축 전의 연산을 공유한다.

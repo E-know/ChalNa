@@ -15,10 +15,27 @@ final class PhotoPrintUITests: XCTestCase {
     private func selectPhotos(in app: XCUIApplication, language: String = "ko", largeType: Bool = false,
                               order: (XCUIElementQuery) -> [XCUIElement]) throws {
         let photos = try openPicker(in: app, language: language, largeType: largeType)
-        for photo in order(photos) {
-            XCTAssertTrue(photo.waitForExistence(timeout: 10))
-            photo.tap()
-        }
+        for photo in order(photos) { pick(photo, in: app) }
+        confirmPicker(in: app)
+    }
+
+    /// 선택기 격자에서 화면에 보이는 칸인지. 격자는 보이는 칸 근처까지 요소로 만들어 두므로
+    /// 있다고 해서 화면 안에 있는 것은 아니다. 위 머리글과 아래 도구 막대를 뺀 자리만 본다.
+    private func isOnScreen(_ photo: XCUIElement, in app: XCUIApplication) -> Bool {
+        guard photo.exists else { return false }
+        let visible = app.windows.firstMatch.frame.inset(by: UIEdgeInsets(top: 170, left: 0, bottom: 110, right: 0))
+        return visible.contains(CGPoint(x: photo.frame.midX, y: photo.frame.midY))
+    }
+
+    /// 앞선 테스트가 저장한 인화가 보관함 위쪽에 쌓이면 Live Photo가 화면 아래로 밀린다. 찾을 때까지 내려 본다.
+    private func pick(_ photo: XCUIElement, in app: XCUIApplication) {
+        let grid = app.otherElements["PXGGridLayout-Group"].firstMatch
+        for _ in 0..<12 where !isOnScreen(photo, in: app) { grid.swipeUp() }
+        XCTAssertTrue(isOnScreen(photo, in: app))
+        photo.tap()
+    }
+
+    private func confirmPicker(in app: XCUIApplication) {
         let confirm = app.buttons.matching(NSPredicate(format: "label IN %@", ["추가", "완료", "Add", "Done"])).firstMatch
         XCTAssertTrue(confirm.wait(for: \.isEnabled, toEqual: true, timeout: 5))
         confirm.tap()
@@ -26,7 +43,7 @@ final class PhotoPrintUITests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["filmStill.timeline"].exists)
     }
 
-    /// 홈에서 사진 인화를 눌러 선택기를 연다. 필름 만들기처럼 전체 화면이어야 한다.
+    /// 홈에서 라이브 포토카드를 눌러 선택기를 연다. 필름 만들기처럼 전체 화면이어야 한다.
     private func openPicker(in app: XCUIApplication, language: String = "ko",
                             largeType: Bool = false) throws -> XCUIElementQuery {
         continueAfterFailure = false
@@ -108,8 +125,8 @@ final class PhotoPrintUITests: XCTestCase {
         try selectPhotos(2, in: app)
         let strip = app.buttons["filmStill.strip"].firstMatch
         XCTAssertTrue(strip.isSelected)
-        XCTAssertTrue(app.buttons["filmStill.cell.1"].firstMatch.waitForExistence(timeout: 8))
-        XCTAssertFalse(app.buttons["filmStill.cell.2"].exists)
+        XCTAssertTrue(app.buttons["photoPrint.cell.1"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["photoPrint.cell.2"].exists)
         let preview = XCTAttachment(screenshot: app.screenshot())
         preview.name = "photo-pair"
         preview.lifetime = .keepAlways
@@ -317,6 +334,44 @@ final class PhotoPrintUITests: XCTestCase {
         }
     }
 
+    /// 라이브 포토카드의 네 탭을 영어·일본어 큰 글자로 연다. 카탈로그에 없는 문구는 한국어 키가 그대로 나오므로
+    /// 한국어 실행에서는 보이지 않는다. 탭마다 새 컨트롤과 저장 버튼에 손이 닿아야 한다.
+    func testPhotocardTabsReadWellInEnglishAndJapaneseWithLargeType() throws {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        let expected: [(language: String, title: String, tabs: [String], replace: String, fill: String, all: String)] = [
+            ("en", "Live Photocard", ["Photo", "Layout", "Color", "Cover"], "Replace", "Fill", "All photos"),
+            ("ja", "ライブフォトカード", ["写真", "レイアウト", "色合い", "表紙"], "変更", "全面に表示", "すべての写真"),
+        ]
+        for (language, title, tabs, replace, fill, all) in expected {
+            try selectPhotos(3, in: app, language: language, largeType: true)
+            XCTAssertEqual(app.navigationBars.firstMatch.identifier, title)
+            let ids = ["filmStill.scene", "filmStill.layout", "filmStill.color", "filmStill.cover"]
+            let save = app.buttons["filmStill.save"].firstMatch
+            XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 15))
+            let checks: [(tab: Int, control: String, label: String)] = [
+                (0, "photoPrint.replace", replace), (1, "photoPrint.style.fill", fill), (2, "photoPrint.gradeScope.all", all),
+            ]
+            for (index, id) in ids.enumerated() {
+                let tab = app.buttons[id].firstMatch
+                if !tab.isHittable { app.scrollViews.firstMatch.swipeDown() }
+                tap(tab)
+                XCTAssertEqual(tab.label, tabs[index])
+                if let check = checks.first(where: { $0.tab == index }) {
+                    let control = app.buttons[check.control].firstMatch
+                    XCTAssertTrue(control.waitForExistence(timeout: 6), check.control)
+                    XCTAssertEqual(control.label, check.label)
+                    if !control.isHittable { app.scrollViews.firstMatch.swipeUp() }
+                    XCTAssertTrue(control.isHittable, check.control)
+                }
+                if !save.isHittable { app.scrollViews.firstMatch.swipeUp() }
+                XCTAssertTrue(save.wait(for: \.isHittable, toEqual: true, timeout: 6), id)
+                saveScreenshot("photocard-large-\(language)-\(index)", in: app)
+            }
+            app.terminate()
+        }
+    }
+
     /// Live Photo 두 장과 일반 사진 한 장을 Live, 일반, Live 순서로 고른다. 세 칸이 모두 움직인다.
     /// 일반 사진 칸은 천천히 확대·축소되고 안내 문구에 번호가 나온다.
     /// 시뮬레이터 보관함에 Live Photo가 없으면 건너뛴다(대표 JPEG와 쌍 MOV를 `simctl addmedia`로 넣는다).
@@ -327,16 +382,20 @@ final class PhotoPrintUITests: XCTestCase {
                           "Live Photo 두 장을 넣은 시뮬레이터에서만 실행합니다.")
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
-        try selectPhotos(in: app) { photos in
-            let live = photos.matching(NSPredicate(format: "label CONTAINS[c] %@", "Live"))
-            let plain = photos.matching(NSPredicate(format: "NOT (label CONTAINS[c] %@)", "Live"))
-            return [live.element(boundBy: 0), plain.element(boundBy: 0), live.element(boundBy: 1)]
-        }
+        let photos = try openPicker(in: app)
+        let live = photos.matching(NSPredicate(format: "label CONTAINS[c] %@", "Live"))
+        let plain = photos.matching(NSPredicate(format: "NOT (label CONTAINS[c] %@)", "Live"))
+        pick(live.element(boundBy: 0), in: app)
+        // Live Photo가 보이는 자리에서 화면 안의 일반 사진을 고른다.
+        let onScreenPlain = plain.allElementsBoundByIndex.first { isOnScreen($0, in: app) }
+        pick(try XCTUnwrap(onScreenPlain, "Live Photo 근처에 일반 사진이 없습니다."), in: app)
+        pick(live.element(boundBy: 1), in: app)
+        confirmPicker(in: app)
         // 켬·끔 특성이 있어 스위치로 보인다.
         let chip = app.switches["filmStill.motion"].firstMatch
         XCTAssertTrue(chip.waitForExistence(timeout: 10))
         XCTAssertEqual(chip.value as? String, "끔")
-        XCTAssertTrue(app.buttons["filmStill.cell.0"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["photoPrint.cell.0"].firstMatch.exists)
         tap(chip)
         XCTAssertEqual(chip.value as? String, "켬")
         let share = app.buttons["filmStill.share"].firstMatch
@@ -364,6 +423,92 @@ final class PhotoPrintUITests: XCTestCase {
         let added = savedVideos().filter { before[$0.key] == nil }
         XCTAssertEqual(added.values.sorted(), ["ChalNa-01.mp4", "ChalNa-02.mp4", "ChalNa-03.mp4"])
         // 편집기를 닫지 않는다. 앱이 종료돼도 임시 영상이 남아 호스트에서 검사 도구를 돌릴 수 있다.
+    }
+
+    /// 사진 줄에서 순서 바꾸기·빼기·추가·교체를 하고, 배치와 사진별 색감을 바꿔 저장한다.
+    /// 사진별 색감이 순서를 따라가는지는 색감 범위의 값(`따로 정한 색감`)으로 확인한다.
+    func testPhotocardTrayLayoutAndPerPhotoColor() throws {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        try selectPhotos(3, in: app)
+        XCTAssertEqual(app.navigationBars.firstMatch.identifier, "라이브 포토카드")
+        let scene = app.buttons["filmStill.scene"].firstMatch
+        let color = app.buttons["filmStill.color"].firstMatch
+        let layout = app.buttons["filmStill.layout"].firstMatch
+        XCTAssertTrue(scene.isSelected && layout.exists)
+        XCTAssertFalse(app.buttons["filmStill.framing"].exists)
+        let save = app.buttons["filmStill.save"].firstMatch
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 15))
+
+        // 세 번째 사진에만 색감을 준다.
+        tap(color)
+        tap(app.buttons["photoPrint.gradeScope.2"].firstMatch)
+        tap(app.buttons["filmStill.print.tide"].firstMatch)
+        let matchAll = app.buttons["photoPrint.gradeMatchAll"].firstMatch
+        XCTAssertTrue(matchAll.waitForExistence(timeout: 6))
+        XCTAssertEqual(app.buttons["photoPrint.gradeScope.2"].firstMatch.value as? String, "따로 정한 색감")
+        saveScreenshot("photocard-color-scope", in: app)
+
+        // 길게 눌러 맨 앞으로 끈다. 색감이 사진을 따라 1번이 된다.
+        tap(scene)
+        let last = app.buttons["photoPrint.slot.2"].firstMatch
+        let first = app.buttons["photoPrint.slot.0"].firstMatch
+        XCTAssertTrue(last.waitForExistence(timeout: 6))
+        // 시스템 끌어 놓기다. 시뮬레이터에서는 놓기 전에 잠시 머물러야 놓기가 전달된다(0.4초는 놓기가 오지 않았다, 실측).
+        last.press(forDuration: 0.8, thenDragTo: first, withVelocity: .slow, thenHoldForDuration: 1.5)
+        tap(color)
+        let movedScope = app.buttons["photoPrint.gradeScope.0"].firstMatch
+        let moved = NSPredicate { _, _ in movedScope.exists && movedScope.value as? String == "따로 정한 색감" }
+        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: moved, object: nil)], timeout: 6),
+                       .completed, "\(String(describing: movedScope.value))")
+        XCTAssertEqual(app.buttons["photoPrint.gradeScope.2"].firstMatch.value as? String, "")
+        tap(scene)
+        saveScreenshot("photocard-reordered", in: app)
+
+        // 빼면 두 컷, 더하면 다시 세 컷.
+        tap(app.buttons["photoPrint.slot.1"].firstMatch)
+        tap(app.buttons["photoPrint.remove"].firstMatch)
+        XCTAssertTrue(app.buttons["photoPrint.slot.2"].firstMatch.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(layout.exists)
+        tap(app.buttons["photoPrint.add"].firstMatch)
+        try pickInEditor(app, index: 4)
+        XCTAssertTrue(app.buttons["photoPrint.slot.2"].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["photoPrint.add"].exists)
+
+        // 교체는 한 장만 고른다.
+        tap(app.buttons["photoPrint.slot.2"].firstMatch)
+        tap(app.buttons["photoPrint.replace"].firstMatch)
+        try pickInEditor(app, index: 5)
+        XCTAssertTrue(app.buttons["photoPrint.slot.2"].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.staticTexts["photoPrint.loadFailed"].exists)
+
+        // 배치: 추천이 아닌 모양과 전체 보기를 고른다.
+        tap(layout)
+        let candidates = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "photoPrint.layout."))
+        XCTAssertTrue(candidates.firstMatch.waitForExistence(timeout: 6))
+        XCTAssertGreaterThanOrEqual(candidates.count, 2)
+        XCTAssertTrue(candidates.element(boundBy: 0).isSelected)
+        let other = candidates.element(boundBy: 1)
+        tap(other)
+        XCTAssertTrue(other.wait(for: \.isSelected, toEqual: true, timeout: 6))
+        let whole = app.buttons["photoPrint.style.whole"].firstMatch
+        tap(whole)
+        XCTAssertTrue(whole.wait(for: \.isSelected, toEqual: true, timeout: 6))
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 15))
+        XCTAssertTrue(save.isHittable)
+        saveScreenshot("photocard-layout-whole", in: app)
+        tap(save)
+        XCTAssertTrue(app.staticTexts["filmStill.saved"].firstMatch.waitForExistence(timeout: 12))
+    }
+
+    /// 편집기 안에서 다시 띄운 선택기에서 사진 한 장을 고른다. 한 장 선택은 고르는 즉시 닫힐 수 있다.
+    private func pickInEditor(_ app: XCUIApplication, index: Int) throws {
+        let photos = app.otherElements["PXGGridLayout-Group"].firstMatch.images
+        XCTAssertTrue(photos.firstMatch.waitForExistence(timeout: 10))
+        assertPickerCoversTheStatusBar(in: app)
+        photos.element(boundBy: index).tap()
+        let confirm = app.buttons.matching(NSPredicate(format: "label IN %@", ["추가", "완료", "Add", "Done"])).firstMatch
+        if confirm.waitForExistence(timeout: 2), confirm.isEnabled { confirm.tap() }
     }
 
     private func savedVideos() -> [String: String] {
@@ -398,7 +543,9 @@ final class PhotoPrintUITests: XCTestCase {
         let app = XCUIApplication()
         try selectPhotos(1, in: app)
         XCTAssertFalse(app.buttons["filmStill.strip"].exists)
-        XCTAssertFalse(app.buttons["filmStill.scene"].exists)
+        // 한 장에도 사진 탭이 있어 교체·추가할 수 있다. 배치 탭은 합본에만 있다.
+        XCTAssertTrue(app.buttons["filmStill.scene"].exists)
+        XCTAssertFalse(app.buttons["filmStill.layout"].exists)
         XCTAssertTrue(app.buttons["filmStill.color"].firstMatch.isSelected)
         app.buttons["filmStill.print.tide"].firstMatch.tap()
         app.buttons["filmStill.cover"].firstMatch.tap()
@@ -428,7 +575,7 @@ final class PhotoPrintUITests: XCTestCase {
     func testThreePhotosSwitchFromStripToSingleToSeries() throws {
         let app = XCUIApplication()
         try selectPhotos(3, in: app)
-        let thirdCell = app.buttons["filmStill.cell.2"].firstMatch
+        let thirdCell = app.buttons["photoPrint.cell.2"].firstMatch
         XCTAssertTrue(thirdCell.waitForExistence(timeout: 8))
         thirdCell.tap()
         app.buttons["filmStill.single"].firstMatch.tap()
@@ -443,10 +590,11 @@ final class PhotoPrintUITests: XCTestCase {
         XCTAssertTrue(app.buttons["photoPrint.slot.0"].firstMatch.exists)
         XCTAssertTrue(app.buttons["photoPrint.slot.1"].firstMatch.exists)
         XCTAssertTrue(third.exists)
+        // 색감 탭은 사진 줄 대신 색감 범위로 사진을 고른다.
         app.buttons["filmStill.color"].firstMatch.tap()
-        let first = app.buttons["photoPrint.slot.0"].firstMatch
+        let first = app.buttons["photoPrint.gradeScope.0"].firstMatch
         first.tap()
-        XCTAssertTrue(first.isSelected)
+        XCTAssertTrue(first.wait(for: \.isSelected, toEqual: true, timeout: 5))
         app.buttons["filmStill.cover"].firstMatch.tap()
         third.tap()
         XCTAssertTrue(third.isSelected)
@@ -555,12 +703,16 @@ final class PhotoPrintUITests: XCTestCase {
             format: "(label BEGINSWITH %@ OR label BEGINSWITH %@) AND NOT (label CONTAINS[c] %@)",
             "사진", "Photo", "Live"
         ))
-        XCTAssertTrue(photos.element(boundBy: 2).waitForExistence(timeout: 65),
-                      "시스템 선택기 상단에 일반 사진이 세 장 이상 필요합니다.")
+        XCTAssertTrue(grid.images.firstMatch.waitForExistence(timeout: 65))
+        // 앞선 테스트가 저장한 인화·영상이 보관함 위쪽에 쌓이면 일반 사진이 아래로 밀린다.
+        // 화면 안에 보이는 일반 사진이 충분해질 때까지 내려 본다.
+        let needed = (indices.max() ?? 0) + 1
+        var visible: [XCUIElement] { photos.allElementsBoundByIndex.filter { isOnScreen($0, in: app) } }
+        for _ in 0..<12 where visible.count < max(needed, 3) { grid.swipeUp() }
+        let chosen = visible
+        XCTAssertGreaterThanOrEqual(chosen.count, max(needed, 3), "시스템 선택기에 일반 사진이 세 장 이상 필요합니다.")
         for index in indices {
-            let photo = photos.element(boundBy: index)
-            XCTAssertTrue(photo.wait(for: \.isHittable, toEqual: true, timeout: 10))
-            photo.tap()
+            chosen[index].tap()
         }
         let done = app.buttons.matching(NSPredicate(
             format: "label IN %@", ["추가", "완료", "Add", "Done"]

@@ -182,8 +182,10 @@ struct PrintFramingFeatureTests {
             }
         }
         await store.send(.task).finish()
-        await store.send(.positionChanged(index: 1, position: 0.75)).finish()
-        let strip = try #require(store.strip)
+        store.send(.selectFrame(1))
+        await store.send(.cellFramingChanged(PrintCellFraming(zoom: 1.5, y: 0.75))).finish()
+        let strip = try #require(store.renderStrip)
+        #expect(strip.frames[1].cell == PrintCellFraming(zoom: 1.5, y: 0.75) && strip.layout != nil)
         await store.send(.stripModeChanged(false)).finish()
         await store.send(.framingTapped).finish()
         await store.send(.fillChanged(true)).finish()
@@ -218,7 +220,7 @@ struct PrintFramingFeatureTests {
         await saving.finish()
         #expect(store.saveStatus == .saved && batches.value == [shared.map(\.data)])
         await store.send(.stripModeChanged(true)).finish()
-        #expect(store.editor == .scene && !store.canFramePhoto && store.strip == strip && store.jpeg == Data([77]))
+        #expect(store.editor == .scene && !store.canFramePhoto && store.renderStrip == strip && store.jpeg == Data([77]))
         await store.send(.stripModeChanged(false)).finish()
         #expect(store.activeFraming == second && store.jpeg == preview)
         await store.send(.photoSelected(0)).finish()
