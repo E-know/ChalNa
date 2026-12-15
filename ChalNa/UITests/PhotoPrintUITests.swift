@@ -200,12 +200,12 @@ final class PhotoPrintUITests: XCTestCase {
         try selectPhotos(3, in: app)
         let scroll = app.scrollViews.firstMatch
         let save = app.buttons["filmStill.save"].firstMatch
-        let slider = app.sliders["framing.position"].firstMatch
+        let adjust = app.buttons["framing.adjust"].firstMatch
         let center = app.buttons["framing.center"].firstMatch
         let fit = app.buttons["framing.fit"].firstMatch
         let fill = app.buttons["framing.fill"].firstMatch
 
-        // 작은 기기에서는 채우기 선택 후 슬라이더와 저장 버튼이 화면 아래로 내려간다.
+        // 작은 기기에서는 채우기 선택 후 위치 조정과 저장 버튼이 화면 아래로 내려간다.
         func reveal(_ element: XCUIElement) {
             XCTAssertTrue(element.waitForExistence(timeout: 10))
             if !element.isHittable || element.frame.maxY > scroll.frame.maxY {
@@ -230,33 +230,36 @@ final class PhotoPrintUITests: XCTestCase {
         choose("filmStill.framing")
         choose("photoPrint.slot.0")
         XCTAssertTrue(fit.isSelected)
-        XCTAssertFalse(slider.exists)
+        XCTAssertFalse(adjust.exists)
         choose("framing.fill")
-        reveal(slider)
-        XCTAssertEqual(slider.value as? String, "50%")
-        XCTAssertTrue(center.waitForExistence(timeout: 6))
-        XCTAssertFalse(center.isEnabled)
-        slider.adjust(toNormalizedSliderPosition: 0.8)
-        XCTAssertTrue(center.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        reveal(adjust)
+        XCTAssertFalse(center.exists)
+        tap(adjust)
+        let moved = try adjustPhoto(in: app)
+        XCTAssertTrue(center.waitForExistence(timeout: 8))
         XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 20))
-        let moved = try XCTUnwrap(slider.value as? String)
-        XCTAssertNotEqual(moved, "50%")
         saveScreenshot("photo-framing-first-moved", in: app)
 
         choose("photoPrint.slot.1")
         XCTAssertTrue(fit.wait(for: \.isSelected, toEqual: true, timeout: 6))
         XCTAssertFalse(fill.isSelected)
-        XCTAssertTrue(slider.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(adjust.waitForNonExistence(timeout: 6))
         XCTAssertFalse(center.exists)
         saveScreenshot("photo-framing-second-fit", in: app)
 
+        // 첫 사진으로 돌아오면 그 사진의 위치가 그대로 있다.
         choose("photoPrint.slot.0")
         XCTAssertTrue(fill.wait(for: \.isSelected, toEqual: true, timeout: 6))
-        reveal(slider)
-        XCTAssertEqual(slider.value as? String, moved)
+        reveal(adjust)
+        tap(adjust)
+        let canvas = app.descendants(matching: .any)["photoAdjust.canvas"].firstMatch
+        XCTAssertTrue(canvas.waitForExistence(timeout: 8))
+        XCTAssertEqual(canvas.value as? String, moved)
+        tap(app.buttons["photoAdjust.cancel"].firstMatch)
+        XCTAssertTrue(canvas.waitForNonExistence(timeout: 8))
+        reveal(center)
         tap(center)
-        XCTAssertTrue(center.wait(for: \.isEnabled, toEqual: false, timeout: 6))
-        XCTAssertEqual(slider.value as? String, "50%")
+        XCTAssertTrue(center.waitForNonExistence(timeout: 6))
         XCTAssertTrue(fill.isSelected)
         XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 20))
         XCTAssertTrue(save.label.contains("세 장"), save.label)
@@ -300,28 +303,40 @@ final class PhotoPrintUITests: XCTestCase {
 
     func testSinglePrintFramingReadsWellInEnglishAndJapaneseWithLargeType() throws {
         let app = XCUIApplication()
-        for (language, cropLabel, fillLabel) in [("en", "Crop", "Fill"), ("ja", "構図", "全面に表示")] {
+        for (language, cropLabel, fillLabel, adjustLabel, applyLabel) in [
+            ("en", "Crop", "Fill", "Adjust position", "Apply"), ("ja", "構図", "全面に表示", "位置を調整", "適用"),
+        ] {
             try selectPhotos(1, in: app, language: language, largeType: true)
             let crop = app.buttons["filmStill.framing"].firstMatch
             let fit = app.buttons["framing.fit"].firstMatch
             let fill = app.buttons["framing.fill"].firstMatch
-            let slider = app.sliders["framing.position"].firstMatch
+            let adjust = app.buttons["framing.adjust"].firstMatch
             let save = app.buttons["filmStill.save"].firstMatch
             tap(crop)
             XCTAssertEqual(crop.label, cropLabel)
             XCTAssertTrue(fit.wait(for: \.isSelected, toEqual: true, timeout: 6))
-            XCTAssertFalse(slider.exists)
+            XCTAssertFalse(adjust.exists)
             XCTAssertEqual(fill.label, fillLabel)
             if !fill.isHittable { app.scrollViews.firstMatch.swipeUp() }
             tap(fill)
             XCTAssertTrue(fill.wait(for: \.isSelected, toEqual: true, timeout: 6))
-            XCTAssertTrue(slider.waitForExistence(timeout: 8))
+            XCTAssertTrue(adjust.waitForExistence(timeout: 8))
+            XCTAssertEqual(adjust.label, adjustLabel)
             if !save.isHittable { app.scrollViews.firstMatch.swipeUp() }
             XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 15))
             XCTAssertTrue(save.wait(for: \.isHittable, toEqual: true, timeout: 8))
-            XCTAssertTrue(slider.isHittable)
-            XCTAssertEqual(slider.value as? String, "50%")
+            XCTAssertTrue(adjust.isHittable)
             saveScreenshot("photo-framing-large-\(language)", in: app)
+            // 위치 조정 화면도 가장 큰 글자에서 적용·초기화에 손이 닿는다.
+            tap(adjust)
+            let apply = app.buttons["photoAdjust.apply"].firstMatch
+            XCTAssertTrue(apply.waitForExistence(timeout: 8))
+            XCTAssertTrue(app.navigationBars[adjustLabel].firstMatch.exists)
+            XCTAssertEqual(apply.label, applyLabel)
+            XCTAssertTrue(apply.isHittable && app.buttons["photoAdjust.reset"].firstMatch.isHittable)
+            saveScreenshot("photo-adjust-large-\(language)", in: app)
+            tap(app.buttons["photoAdjust.cancel"].firstMatch)
+            XCTAssertTrue(apply.waitForNonExistence(timeout: 8))
 
             tap(app.buttons["filmStill.panorama"].firstMatch)
             XCTAssertFalse(crop.exists)
@@ -329,7 +344,7 @@ final class PhotoPrintUITests: XCTestCase {
             tap(crop)
             XCTAssertTrue(fill.wait(for: \.isSelected, toEqual: true, timeout: 8))
             tap(fit)
-            XCTAssertTrue(slider.waitForNonExistence(timeout: 8))
+            XCTAssertTrue(adjust.waitForNonExistence(timeout: 8))
             app.terminate()
         }
     }
@@ -572,12 +587,58 @@ final class PhotoPrintUITests: XCTestCase {
         XCTAssertTrue(app.buttons["home.printPhotos"].firstMatch.waitForExistence(timeout: 6))
     }
 
+    /// 합본의 칸을 누르면 필름의 `화면 조정`처럼 그 사진만 크게 띄운 `위치 조정` 화면이 열린다.
+    /// 벌리고 밀면 값이 바뀌고, `적용`하면 칸에 남고 `취소`하면 버린다.
+    func testStripCellOpensAdjustScreenAndAppliesOnlyOnApply() throws {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        try selectPhotos(3, in: app)
+        let first = app.buttons["photoPrint.cell.0"].firstMatch
+        let second = app.buttons["photoPrint.cell.1"].firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 8))
+        XCTAssertEqual(first.value as? String, "1×")
+
+        tap(first)
+        XCTAssertTrue(app.navigationBars["위치 조정"].firstMatch.waitForExistence(timeout: 8))
+        saveScreenshot("photo-adjust-open", in: app)
+        _ = try adjustPhoto(in: app)
+        XCTAssertTrue(first.waitForExistence(timeout: 8))
+        XCTAssertNotEqual(first.value as? String, "1×")
+        XCTAssertTrue(first.isSelected)
+        let save = app.buttons["filmStill.save"].firstMatch
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 20))
+        saveScreenshot("photo-adjust-applied", in: app)
+
+        // 사진 탭의 위치 조정 버튼은 고른 칸을 연다. 취소하면 바꾼 것을 버린다.
+        tap(second)
+        let canvas = app.descendants(matching: .any)["photoAdjust.canvas"].firstMatch
+        XCTAssertTrue(canvas.waitForExistence(timeout: 8))
+        canvas.pinch(withScale: 2, velocity: 1)
+        XCTAssertNotEqual(canvas.value as? String, "확대 1× · 가로 50% · 세로 50%")
+        tap(app.buttons["photoAdjust.cancel"].firstMatch)
+        XCTAssertTrue(canvas.waitForNonExistence(timeout: 8))
+        XCTAssertEqual(second.value as? String, "1×")
+        let adjust = app.buttons["photoPrint.adjust"].firstMatch
+        if !adjust.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        tap(adjust)
+        XCTAssertTrue(canvas.waitForExistence(timeout: 8))
+        XCTAssertEqual(canvas.value as? String, "확대 1× · 가로 50% · 세로 50%")
+        tap(app.buttons["photoAdjust.cancel"].firstMatch)
+        XCTAssertTrue(canvas.waitForNonExistence(timeout: 8))
+    }
+
     func testThreePhotosSwitchFromStripToSingleToSeries() throws {
         let app = XCUIApplication()
         try selectPhotos(3, in: app)
         let thirdCell = app.buttons["photoPrint.cell.2"].firstMatch
         XCTAssertTrue(thirdCell.waitForExistence(timeout: 8))
+        // 칸을 누르면 그 칸이 골라지고 위치 조정이 열린다. 취소하면 그대로 돌아온다.
         thirdCell.tap()
+        let cancel = app.buttons["photoAdjust.cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 8))
+        cancel.tap()
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(thirdCell.isSelected)
         app.buttons["filmStill.single"].firstMatch.tap()
         let third = app.buttons["photoPrint.slot.2"].firstMatch
         XCTAssertTrue(third.waitForExistence(timeout: 5))
@@ -743,6 +804,26 @@ final class PhotoPrintUITests: XCTestCase {
         XCTAssertEqual(additions.count, 1)
         let assets = PHAsset.fetchAssets(withLocalIdentifiers: Array(additions), options: nil)
         return try XCTUnwrap(assets.firstObject)
+    }
+
+    /// 열린 `위치 조정` 화면에서 두 배로 벌리고 왼쪽 위로 민 뒤 `적용`한다. 적용한 화면의 값을 돌려준다.
+    private func adjustPhoto(in app: XCUIApplication) throws -> String {
+        let canvas = app.descendants(matching: .any)["photoAdjust.canvas"].firstMatch
+        XCTAssertTrue(canvas.waitForExistence(timeout: 8))
+        let start = try XCTUnwrap(canvas.value as? String)
+        let reset = app.buttons["photoAdjust.reset"].firstMatch
+        XCTAssertFalse(reset.isEnabled)
+        canvas.pinch(withScale: 2, velocity: 1)
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.4)))
+        let moved = try XCTUnwrap(canvas.value as? String)
+        XCTAssertNotEqual(moved, start)
+        XCTAssertTrue(reset.wait(for: \.isEnabled, toEqual: true, timeout: 4))
+        let apply = app.buttons["photoAdjust.apply"].firstMatch
+        XCTAssertTrue(apply.wait(for: \.isEnabled, toEqual: true, timeout: 4))
+        tap(apply)
+        XCTAssertTrue(canvas.waitForNonExistence(timeout: 8))
+        return moved
     }
 
     private func saveScreenshot(_ name: String, in app: XCUIApplication) {

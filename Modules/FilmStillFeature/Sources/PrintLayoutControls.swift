@@ -164,10 +164,12 @@ struct PrintLayoutThumbnail: View {
     }
 }
 
-/// 합본 미리보기 위의 칸. 누르면 그 사진을 고르고, 고른 칸은 두 손가락으로 벌리고 한 손가락으로 민다.
-/// 선택선과 제스처 영역은 JPEG 바깥의 편집 화면에서만 쓴다.
+/// 합본 미리보기 위의 칸. 누르면 그 사진을 고르고 `위치 조정` 화면을 연다. 확대·이동은 그 화면에서만 한다 —
+/// 미리보기에서 바로 끌면 편집기의 세로 스크롤과 다투고, 손가락마다 JPEG를 다시 만들어 늦게 따라왔다.
+/// 선택선과 누를 영역은 JPEG 바깥의 편집 화면에서만 쓴다.
 struct PrintLayoutOverlay: View {
     let store: StoreOf<FilmStillFeature>
+    let open: () -> Void
 
     var body: some View {
         GeometryReader { proxy in
@@ -177,12 +179,17 @@ struct PrintLayoutOverlay: View {
                 let rects = PrintLayoutGeometry.rects(store.layout.shape, aspects: photos.aspects,
                                                       area: area, style: store.layout.style)
                 ForEach(Array(rects.enumerated()), id: \.offset) { index, rect in
+                    let id = photos.photoIDs[index]
                     PrintLayoutCell(index: index, selected: store.selectedIndex == index,
-                                    framing: index == store.selectedIndex ? store.selectedCellFraming : PrintCellFraming(),
-                                    aspect: photos.aspects[index], cell: rect.size, scale: scale,
-                                    select: { store.send(.selectFrame(index)) },
-                                    update: { store.send(.cellFramingChanged($0)) },
-                                    center: { store.send(.cellCentered) })
+                                    framing: store.cellFramings[id] ?? PrintCellFraming(),
+                                    open: {
+                                        store.send(.selectFrame(index))
+                                        open()
+                                    },
+                                    center: {
+                                        store.send(.selectFrame(index))
+                                        store.send(.cellCentered)
+                                    })
                         .frame(width: rect.width * scale, height: rect.height * scale)
                         .position(x: rect.midX * scale, y: rect.midY * scale)
                 }
@@ -195,18 +202,8 @@ private struct PrintLayoutCell: View {
     let index: Int
     let selected: Bool
     let framing: PrintCellFraming
-    let aspect: CGFloat
-    let cell: CGSize
-    let scale: CGFloat
-    let select: () -> Void
-    let update: (PrintCellFraming) -> Void
+    let open: () -> Void
     let center: () -> Void
-    @State private var start: PrintCellFraming?
-    @State private var translation: CGSize = .zero
-    @State private var magnification: CGFloat = 1
-    @State private var dragging = false
-    @State private var pinching = false
-    @State private var lastUpdate: ContinuousClock.Instant?
 
     var body: some View {
         Rectangle()
@@ -215,70 +212,14 @@ private struct PrintLayoutCell: View {
             .overlay {
                 if selected { Rectangle().strokeBorder(ChalNaColor.accent, lineWidth: 2) }
             }
-            .onTapGesture(perform: select)
-            .highPriorityGesture(adjust, including: selected ? .all : .subviews)
+            .onTapGesture(perform: open)
             .accessibilityElement()
             .accessibilityLabel(Text("\(index + 1)번 칸"))
             .accessibilityValue(Text(framing.zoom, format: .number.precision(.fractionLength(0...1))) + Text(verbatim: "×"))
+            .accessibilityHint(Text("칸 안에서 사진을 옮기고 키워요"))
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-            .accessibilityAction(.default, select)
-            .accessibilityAdjustableAction { direction in
-                guard selected else { return select() }
-                switch direction {
-                case .increment: update(framing.zoomed(by: (framing.zoom + 0.25) / framing.zoom))
-                case .decrement: update(framing.zoomed(by: (framing.zoom - 0.25) / framing.zoom))
-                @unknown default: break
-                }
-            }
+            .accessibilityAction(.default, open)
             .accessibilityAction(named: Text("가운데 맞추기"), center)
             .accessibilityIdentifier("photoPrint.cell.\(index)")
-    }
-
-    private var adjust: some Gesture {
-        SimultaneousGesture(
-            DragGesture(minimumDistance: 5)
-                .onChanged { value in
-                    translation = value.translation
-                    dragging = true
-                    send(final: false)
-                }
-                .onEnded { value in
-                    translation = value.translation
-                    dragging = false
-                    send(final: !pinching)
-                },
-            MagnifyGesture()
-                .onChanged { value in
-                    magnification = value.magnification
-                    pinching = true
-                    send(final: false)
-                }
-                .onEnded { value in
-                    magnification = value.magnification
-                    pinching = false
-                    send(final: !dragging)
-                }
-        )
-    }
-
-    /// 손가락 이벤트마다 JPEG를 다시 만들지 않게 80ms마다 보내고, 두 손가락 모두 떼면 마지막 값을 보낸다.
-    private func send(final: Bool) {
-        let origin = start ?? framing
-        start = origin
-        let source = CGSize(width: aspect, height: 1)
-        let moved = CGSize(width: translation.width / scale, height: translation.height / scale)
-        let next = origin.zoomed(by: magnification).moved(by: moved, source: source, cell: cell)
-        let now = ContinuousClock.now
-        if final {
-            update(next)
-            start = nil
-            translation = .zero
-            magnification = 1
-            lastUpdate = nil
-            return
-        }
-        if let lastUpdate, now - lastUpdate < .milliseconds(80) { return }
-        lastUpdate = now
-        update(next)
     }
 }

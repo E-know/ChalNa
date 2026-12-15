@@ -279,9 +279,11 @@ enum PrintLayoutGeometry {
     }
 }
 
-/// 합본의 칸마다 사진을 확대하고 두 축으로 옮긴다. 사진 ID에 붙어 순서·배치를 바꿔도 유지된다.
+/// 칸 안에서 사진을 확대하고 두 축으로 옮긴다. 합본의 칸과 한 컷·따로 저장의 채우기가 같이 쓴다.
+/// 사진 ID에 붙어 순서·배치를 바꿔도 유지된다. 칸은 항상 사진으로 꽉 찬다 — 1배보다 작게 줄이거나
+/// 넘치는 양보다 멀리 밀 수 없다.
 public struct PrintCellFraming: Equatable, Sendable {
-    static let zoomRange: ClosedRange<Double> = 1...3
+    static let zoomRange: ClosedRange<Double> = 1...4
 
     /// 1배는 칸을 꽉 채운 상태다.
     var zoom: Double = 1

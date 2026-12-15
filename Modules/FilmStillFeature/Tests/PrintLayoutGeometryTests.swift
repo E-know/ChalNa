@@ -184,7 +184,7 @@ struct PrintLayoutGeometryTests {
         let cell = CGSize(width: 500, height: 500)
         let framing = PrintCellFraming().zoomed(by: 2)
         #expect(framing.zoom == 2)
-        #expect(PrintCellFraming().zoomed(by: 10).zoom == 3 && PrintCellFraming().zoomed(by: 0.1).zoom == 1)
+        #expect(PrintCellFraming().zoomed(by: 10).zoom == 4 && PrintCellFraming().zoomed(by: 0.1).zoom == 1)
         #expect(PrintCellFraming().zoomed(by: .nan) == PrintCellFraming())
         let extra = framing.overflow(source: source, cell: cell)
         #expect(extra.width == 500 && abs(extra.height - 833.333) < 0.01)
@@ -196,12 +196,14 @@ struct PrintLayoutGeometryTests {
         // 1배에서 넘치지 않는 축은 움직이지 않는다.
         let still = PrintCellFraming().moved(by: CGSize(width: 300, height: 0), source: source, cell: CGSize(width: 300, height: 400))
         #expect(still == PrintCellFraming())
-        for framing in [left, bottom, PrintCellFraming(zoom: 3, x: 1, y: 0)] {
+        for framing in [left, bottom, PrintCellFraming(zoom: 4, x: 1, y: 0)] {
             let rect = CGRect(x: 0, y: 0, width: 1000, height: 1000)
             let placed = CGRect(origin: .zero, size: source).applying(framing.transform(from: CGRect(origin: .zero, size: source), to: rect))
             #expect(placed.insetBy(dx: -0.001, dy: -0.001).contains(rect))
         }
-        #expect(!PrintCellFraming(zoom: 4).isValid && PrintCellFraming(zoom: 4).clamped().zoom == 3)
+        // 칸은 항상 꽉 찬다. 1배보다 작게 줄이지 못하고, 4배까지 키운다(`위치 조정`).
+        #expect(PrintCellFraming(zoom: 4).isValid && !PrintCellFraming(zoom: 4.5).isValid)
+        #expect(PrintCellFraming(zoom: 4.5).clamped().zoom == 4 && PrintCellFraming(zoom: 0.5).clamped().zoom == 1)
         #expect(!PrintCellFraming(x: .nan).isValid && PrintCellFraming(x: .nan).clamped().x == 0.5)
     }
 

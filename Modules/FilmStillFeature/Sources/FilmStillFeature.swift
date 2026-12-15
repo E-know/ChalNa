@@ -25,6 +25,19 @@ public struct FilmStillFeature {
             }
         }
     }
+    /// `위치 조정` 화면에 넘기는 사진 한 장. 화면은 이 값만으로 그리고 `적용`에서 `photoAdjusted`를 보낸다.
+    struct PhotoAdjustment: Identifiable {
+        /// 사진 ID. 화면을 연 뒤 다른 사진이 골라졌으면 `적용`을 받지 않는다.
+        let id: UUID
+        let image: CGImage
+        let grade: FilmGrade
+        /// 출력 픽셀의 칸 크기.
+        let cell: CGSize
+        let framing: PrintCellFraming
+
+        var aspect: CGFloat { CGFloat(image.width) / CGFloat(image.height) }
+        var cellAspect: CGFloat { cell.width / cell.height }
+    }
     /// 교체·추가한 사진을 읽는 중. 그 자리에 진행 표시를 두고 사진 줄 편집과 저장을 잠근다.
     struct PhotoEdit: Equatable, Sendable {
         enum Kind: Equatable, Sendable {
@@ -161,6 +174,25 @@ public struct FilmStillFeature {
         public var isFraming: Bool { editor == .framing }
         public var activeFraming: PrintFraming {
             canFramePhoto ? framings[selectedIndex] : PrintFraming()
+        }
+        /// `위치 조정` 화면에 넘길 사진. 합본은 사진 탭에서 고른 칸, 한 컷·따로 저장은 구도 탭의 채우기일 때만 있다.
+        /// 칸 크기는 출력 픽셀이고 화면은 비율만 쓴다.
+        var photoAdjustment: PhotoAdjustment? {
+            guard canEdit, photoEdit == nil, let photos, let id = selectedPhotoID,
+                  let index = photos.index(of: id) else { return nil }
+            let image = photos.images[index]
+            if isStrip {
+                guard editor == .scene, photos.images.count == layout.shape.count else { return nil }
+                let area = PrintLayoutGeometry.area(format: format, paper: cover.paper)
+                let rects = PrintLayoutGeometry.rects(layout.shape, aspects: photos.aspects, area: area, style: layout.style)
+                guard rects.indices.contains(index) else { return nil }
+                return PhotoAdjustment(id: id, image: image, grade: grade(at: index), cell: rects[index].size,
+                                       framing: selectedCellFraming)
+            }
+            guard canFramePhoto, isFraming, activeFraming.fill else { return nil }
+            return PhotoAdjustment(id: id, image: image, grade: grade(at: index),
+                                   cell: PrintCoverGeometry(format: format, paper: cover.paper).photo.size,
+                                   framing: activeFraming.crop)
         }
         public var framingAxis: PrintFraming.Axis? {
             guard canFramePhoto, let photos else { return nil }
@@ -347,6 +379,8 @@ public struct FilmStillFeature {
         case layoutSelected(PrintLayoutShape)
         case layoutStyleSelected(PrintLayoutStyle)
         case cellFramingChanged(PrintCellFraming)
+        /// `위치 조정` 화면의 `적용`. 화면을 연 사진이 그대로 골라져 있을 때만 받는다.
+        case photoAdjusted(id: UUID, PrintCellFraming)
         case cellCentered
         case photoMoved(from: Int, to: Int)
         case replaceTapped
@@ -586,6 +620,20 @@ public struct FilmStillFeature {
                 guard clamped != state.selectedCellFraming else { return .none }
                 state.cellFramings[id] = clamped.isCentered ? nil : clamped
                 return render(&state, delay: .milliseconds(16))
+
+            case let .photoAdjusted(id, framing):
+                guard state.photoAdjustment?.id == id else { return .none }
+                let clamped = framing.clamped()
+                if state.isStrip {
+                    guard clamped != state.selectedCellFraming else { return .none }
+                    state.cellFramings[id] = clamped.isCentered ? nil : clamped
+                } else {
+                    var next = state.activeFraming
+                    next.crop = clamped
+                    guard next != state.activeFraming else { return .none }
+                    state.framings[state.selectedIndex] = next
+                }
+                return render(&state)
 
             case .cellCentered:
                 guard state.canEdit, state.isStrip, let id = state.selectedPhotoID,
