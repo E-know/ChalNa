@@ -28,7 +28,8 @@ public struct MotionPrintOutput: Equatable, Sendable {
         let url: URL
         /// 0번 프레임과 같은 합성으로 만든 JPEG.
         let poster: Data
-        /// 한 주기의 프레임 수.
+        /// 영상 한 바퀴의 프레임 수. 칸마다 자기 주기로 반복하고, 모든 칸이 이만큼 지나면 처음으로 돌아온다
+        /// (칸 주기들의 최소공배수).
         let period: Int
 
         var periodSeconds: Double { Double(period) / Double(MotionLoop.fps) }
@@ -163,6 +164,7 @@ final class MotionFrameReader {
 /// 칸 하나의 출력 프레임을 차례로 만든다. 원본 창 전체를 보관하지 않고 겹침 프레임만 보관한다.
 /// 1) 대표 프레임부터 창 끝까지 읽으며 내보내고 마지막 겹침 길이만큼 보관한다.
 /// 2) 창 처음부터 대표 프레임 앞까지 읽으며 앞쪽 겹침은 보관한 프레임과 섞는다.
+/// 영상 한 바퀴가 칸의 주기보다 길면 주기마다 1)부터 다시 읽는다. 읽기는 앞으로만 진행한다.
 /// 반복할 영상이 없는 칸은 `drift` 로 대표 원본을 천천히 확대했다 되돌린다.
 final class MotionCellStream {
     private let still: CIImage
@@ -187,6 +189,10 @@ final class MotionCellStream {
     func next() throws -> CIImage {
         guard let plan, let clip else { return drifted() }
         let cycle = (plan.key + index) % plan.period
+        if index > 0, cycle == plan.key {
+            head = nil
+            body = nil
+        }
         index += 1
         let frame = plan.cycleFrame(cycle)
         if cycle >= plan.key {
@@ -196,9 +202,12 @@ final class MotionCellStream {
             return fitted(try reader.frame(plan.windowStart + frame.primary))
         }
         if body == nil {
-            let reader = try head ?? MotionFrameReader(
-                clip: clip, frames: (plan.windowStart + plan.key)..<plan.windowRange.upperBound)
-            tail = try (plan.period..<plan.windowCount).map { fitted(try reader.frame(plan.windowStart + $0)) }
+            // 끝 겹침 프레임은 주기마다 같으므로 처음 한 번만 읽어 둔다.
+            if tail.isEmpty {
+                let reader = try head ?? MotionFrameReader(
+                    clip: clip, frames: (plan.windowStart + plan.key)..<plan.windowRange.upperBound)
+                tail = try (plan.period..<plan.windowCount).map { fitted(try reader.frame(plan.windowStart + $0)) }
+            }
             head = nil
             body = try MotionFrameReader(clip: clip, frames: plan.windowStart..<(plan.windowStart + plan.key))
         }

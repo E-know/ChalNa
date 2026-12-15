@@ -2,7 +2,6 @@ import ComposableArchitecture
 import CoreGraphics
 import Foundation
 import Models
-import PhotosUI
 import SwiftUI
 import Testing
 @testable import FilmStillFeature
@@ -43,7 +42,12 @@ struct MotionPrintFeatureTests {
             return try #require(bitmap.makeImage())
         }
         return try PrintPhotoSet(images: images, thumbnails: live.indices.map { Data([UInt8($0 + 1)]) },
-                                 livePhotos: live.enumerated().map { $1 ? PhotosPickerItem(itemIdentifier: "live-\($0)") : nil })
+                                 livePhotos: live.enumerated().map { index, isLive in
+                                     guard isLive else { return nil }
+                                     let provider = NSItemProvider()
+                                     provider.suggestedName = "live-\(index)"
+                                     return PickedPrintPhoto(provider)
+                                 })
     }
 
     private func photoSource(
@@ -215,7 +219,7 @@ struct MotionPrintFeatureTests {
             $0.photoPrintSource = { _ in source }
             $0.printMotionLoader = { item, folder in
                 #expect(folder.lastPathComponent == "motion-live")
-                let id = item.itemIdentifier ?? ""
+                let id = item.provider.suggestedName ?? ""
                 loads.withValue { $0.append(id) }
                 return URL(fileURLWithPath: "/tmp/\(id).mov")
             }

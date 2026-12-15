@@ -1,7 +1,6 @@
 import ComposableArchitecture
 import Foundation
 import Models
-import PhotosUI
 import SwiftUI
 
 private enum StillWriterKey: TestDependencyKey {
@@ -34,9 +33,9 @@ private enum VideosWriterKey: TestDependencyKey {
     static let testValue: @Sendable ([URL]) async -> FilmPhotoBatchResult = { _ in .denied }
 }
 
-/// 사진 선택기 항목에서 Live Photo의 쌍 영상을 폴더 안에 꺼낸다. 실제 구현은 앱 셸이 PhotosService로 주입한다.
+/// 시스템 선택기가 넘겨준 사진에서 Live Photo의 쌍 영상을 폴더 안에 꺼낸다. 실제 구현은 앱 셸이 PhotosService로 주입한다.
 private enum PrintMotionLoaderKey: TestDependencyKey {
-    static let testValue: @Sendable (PhotosPickerItem, URL) async -> URL? = { _, _ in nil }
+    static let testValue: @Sendable (PickedPrintPhoto, URL) async -> URL? = { _, _ in nil }
 }
 
 public extension DependencyValues {
@@ -52,7 +51,7 @@ public extension DependencyValues {
         set { self[VideosWriterKey.self] = newValue }
     }
 
-    var printMotionLoader: @Sendable (PhotosPickerItem, URL) async -> URL? {
+    var printMotionLoader: @Sendable (PickedPrintPhoto, URL) async -> URL? {
         get { self[PrintMotionLoaderKey.self] }
         set { self[PrintMotionLoaderKey.self] = newValue }
     }

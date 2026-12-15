@@ -14,6 +14,21 @@ final class PhotoPrintUITests: XCTestCase {
     /// `order`는 선택기 격자의 사진 목록에서 탭할 사진을 고른 순서대로 돌려준다.
     private func selectPhotos(in app: XCUIApplication, language: String = "ko", largeType: Bool = false,
                               order: (XCUIElementQuery) -> [XCUIElement]) throws {
+        let photos = try openPicker(in: app, language: language, largeType: largeType)
+        for photo in order(photos) {
+            XCTAssertTrue(photo.waitForExistence(timeout: 10))
+            photo.tap()
+        }
+        let confirm = app.buttons.matching(NSPredicate(format: "label IN %@", ["추가", "완료", "Add", "Done"])).firstMatch
+        XCTAssertTrue(confirm.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(app.buttons["filmStill.save"].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.descendants(matching: .any)["filmStill.timeline"].exists)
+    }
+
+    /// 홈에서 사진 인화를 눌러 선택기를 연다. 필름 만들기처럼 전체 화면이어야 한다.
+    private func openPicker(in app: XCUIApplication, language: String = "ko",
+                            largeType: Bool = false) throws -> XCUIElementQuery {
         continueAfterFailure = false
         let simulator = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] ?? ""
         try XCTSkipUnless(simulator.hasPrefix("ChalNa-") && simulator.hasSuffix("-Studio"),
@@ -32,15 +47,60 @@ final class PhotoPrintUITests: XCTestCase {
         open.tap()
         let photos = app.otherElements["PXGGridLayout-Group"].firstMatch.images
         XCTAssertTrue(photos.firstMatch.waitForExistence(timeout: 10))
-        for photo in order(photos) {
-            XCTAssertTrue(photo.waitForExistence(timeout: 10))
-            photo.tap()
+        assertPickerCoversTheStatusBar(in: app)
+        return photos
+    }
+
+    /// 전체 화면이면 상태 막대 뒤까지 선택기의 흰 바탕(255)이다. 시트로 뜨면 그 자리에 뒤로 물러난 홈
+    /// (종이색 #F8F6F0 이하, 어둡게 가려짐)이 보인다. 홈 버튼은 전체 화면 커버 아래에서도 접근성 트리에
+    /// 남아 있어(`exists` 가 계속 true, 실측) 요소로는 구별할 수 없다.
+    private func assertPickerCoversTheStatusBar(in app: XCUIApplication,
+                                                file: StaticString = #filePath, line: UInt = #line) {
+        let window = app.windows.firstMatch.frame
+        let points = [CGPoint(x: 6, y: 24), CGPoint(x: window.width - 6, y: 24)]
+        var last: [Int] = []
+        let covered = NSPredicate { _, _ in
+            // 선택기는 다른 프로세스의 화면이라 앱 스크린샷이 아니라 화면 전체를 찍는다.
+            guard let image = XCUIScreen.main.screenshot().image.cgImage else { return false }
+            let scale = CGFloat(image.width) / window.width
+            last = points.map { point in
+                let rgba = Self.pixel(image, x: Int(point.x * scale), y: Int(point.y * scale))
+                return Int(rgba.min()!)
+            }
+            return last.allSatisfy { $0 >= 250 }
         }
-        let confirm = app.buttons["완료"].firstMatch
-        XCTAssertTrue(confirm.wait(for: \.isEnabled, toEqual: true, timeout: 5))
-        confirm.tap()
-        XCTAssertTrue(app.buttons["filmStill.save"].firstMatch.waitForExistence(timeout: 15))
-        XCTAssertFalse(app.descendants(matching: .any)["filmStill.timeline"].exists)
+        let result = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: covered, object: nil)], timeout: 6)
+        XCTAssertEqual(result, .completed, "선택기는 전체 화면으로 떠야 한다. 상태 막대 뒤 밝기 \(last)",
+                       file: file, line: line)
+    }
+
+    private static func pixel(_ image: CGImage, x: Int, y: Int) -> [UInt8] {
+        var rgba = [UInt8](repeating: 0, count: 4)
+        guard let crop = image.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)),
+              let context = CGContext(data: &rgba, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return [0, 0, 0] }
+        context.draw(crop, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return Array(rgba.prefix(3))
+    }
+
+    func testPickerCoversTheWholeScreenAndCancelReturnsHome() throws {
+        let app = XCUIApplication()
+        _ = try openPicker(in: app)
+        let picker = XCTAttachment(screenshot: app.screenshot())
+        picker.name = "print-picker-full-screen"
+        picker.lifetime = .keepAlways
+        add(picker)
+        let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["취소", "Cancel"])).firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        cancel.tap()
+        let open = app.buttons["home.printPhotos"].firstMatch
+        XCTAssertTrue(open.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        // 다시 열어도 같은 전체 화면 선택기다.
+        open.tap()
+        XCTAssertTrue(app.otherElements["PXGGridLayout-Group"].firstMatch.images.firstMatch.waitForExistence(timeout: 10))
+        assertPickerCoversTheStatusBar(in: app)
     }
 
     func testSelectTwoPhotosInOrderAndSaveBothPrints() throws {

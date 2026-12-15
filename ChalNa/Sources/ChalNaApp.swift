@@ -61,7 +61,9 @@ struct ChalNaApp: App {
             $0.seriesWriter = photos.saveJPEGsToPhotoLibrary
             $0.videoWriter = photos.saveVideoToPhotoLibrary
             $0.videosWriter = photos.saveVideosToPhotoLibrary
-            $0.printMotionLoader = { item, folder in await PrintLivePhotoMotion.pairedVideo(from: item, in: folder) }
+            $0.printMotionLoader = { photo, folder in
+                await PrintLivePhotoMotion.pairedVideo(from: photo.provider, in: folder)
+            }
             $0.filmVideo = FilmVideoClient(
                 availability: photos.videoAvailability,
                 loadPlayerItem: photos.loadPlayerItem,

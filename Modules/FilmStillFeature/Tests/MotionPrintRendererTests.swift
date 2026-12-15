@@ -181,6 +181,61 @@ struct MotionPrintRendererTests {
         #expect(paper.allSatisfy { abs($0 - paper[0]) <= 3 })
     }
 
+    /// 칸마다 자기 주기로 돈다. 80프레임과 60프레임 칸이면 영상 한 바퀴는 최소공배수인 240프레임(8초)이다.
+    /// 같은 주기로 자르던 예전 규칙이면 두 칸 모두 60프레임마다 같은 장면이었다.
+    @Test func stripCellsLoopOnTheirOwnPeriodsOverTheirLeastCommonMultiple() async throws {
+        let long = try await Self.movie(frames: 92, stillImageTime: 1.5)
+        // 짧은 쌍 영상은 빨간 장면이라 어느 칸인지 색으로 구별한다.
+        let short = try await Self.movie(frames: 72, cutAt: 0, stillImageTime: 1.0)
+        defer { for url in [long, short] { try? FileManager.default.removeItem(at: url) } }
+        let photos = try PrintPhotoSet(images: [Self.photo(gray: 90), Self.gradientPhoto(), Self.photo(gray: 90)],
+                                       thumbnails: [Data([1]), Data([2]), Data([3])])
+        let renderer = FilmStillRenderer(photos: photos)
+        let strip = FilmStripSelection(frames: (0..<3).map { FilmStripFrame(seconds: Double($0)) }, paper: .light)
+        let output = try await renderer.motionPrint(
+            MotionRequest(layout: .strip(strip), format: .story, grade: .init(), cover: .init(),
+                          clips: [long, nil, short]))
+        try Self.keep(output, name: "photo-strip-lcm")
+        let page = try #require(output.pages.first)
+        #expect(page.period == 240)
+        let frames = try await Self.read(page.url)
+        #expect(frames.count == 240)
+
+        let geometry = FilmStripGeometry(format: .story, paper: PrintCover().paper, count: 3)
+        func samples(_ index: Int, x: CGFloat? = nil) -> [(r: Int, g: Int)] {
+            let rect = geometry.rect(for: index)
+            return frames.map { frame in
+                let pixel = frame.pixel(x: Int(x ?? rect.midX), y: Int(rect.midY))
+                return (Int(pixel.r), Int(pixel.g))
+            }
+        }
+        let ends = [samples(0), samples(2)]
+        let redEnd = try #require(ends.firstIndex { $0[0].r - $0[0].g > 80 })
+        let shortCell = ends[redEnd].map(\.r), longCell = ends[1 - redEnd].map(\.r)
+        #expect((0..<160).allSatisfy { abs(longCell[$0] - longCell[$0 + 80]) <= 3 }, "긴 칸은 80프레임마다 반복")
+        #expect((0..<180).allSatisfy { abs(shortCell[$0] - shortCell[$0 + 60]) <= 3 }, "짧은 칸은 60프레임마다 반복")
+        #expect((0..<180).contains { abs(longCell[$0] - longCell[$0 + 60]) > 10 }, "긴 칸이 짧은 칸 주기로 잘리지 않음")
+        #expect((0..<160).contains { abs(shortCell[$0] - shortCell[$0 + 80]) > 10 })
+        // 두 칸 모두 0번 프레임은 대표 사진이다(긴 칸 45번, 짧은 칸 30번). 원본도 같은 색 관리를 거쳐 읽는다.
+        let longSource = try await Self.read(long), shortSource = try await Self.read(short)
+        #expect(abs(longCell[0] - Int(longSource[45].center.r)) <= 4)
+        #expect(abs(shortCell[0] - Int(shortSource[30].center.r)) <= 4)
+
+        // 확대·축소 칸은 한 바퀴를 나누어떨어지게 하는 80프레임 주기다.
+        let middle = geometry.rect(for: 1)
+        let edges = [middle.minX + middle.width * 0.05, middle.maxX - middle.width * 0.05].map { samples(1, x: $0).map(\.r) }
+        for edge in edges {
+            #expect((0..<160).allSatisfy { abs(edge[$0] - edge[$0 + 80]) <= 2 })
+        }
+        #expect(edges.map { abs($0[0] - $0[40]) }.max()! >= 4, "가운데 칸이 확대돼야 한다")
+        #if DEBUG
+        let layout = page.url.deletingLastPathComponent().appendingPathComponent("ChalNa.layout.json")
+        let json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: layout)) as? [String: Any])
+        #expect((json["cellPeriods"] as? [Double])?.map { Int(($0 * 30).rounded()) } == [80, 80, 60])
+        #expect(json["period"] as? Double == 8)
+        #endif
+    }
+
     @Test func filmCellTooShortToLoopZoomsInstead() async throws {
         // 0..<20 은 0.7초라 반복할 수 없다. 이 칸은 3초 동안 확대했다 돌아온다.
         let url = try await Self.movie(frames: 180, cutAt: 20)

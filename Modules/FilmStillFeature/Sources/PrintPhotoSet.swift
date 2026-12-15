@@ -1,20 +1,27 @@
 import CoreGraphics
-import CoreTransferable
 import Foundation
 import ImageIO
-import PhotosUI
-import SwiftUI
+import Photos
 import UniformTypeIdentifiers
+
+/// 시스템 선택기가 넘겨준 사진 한 장. 공급자는 어느 스레드에서든 불러오기를 요청할 수 있다.
+public struct PickedPrintPhoto: @unchecked Sendable {
+    public let provider: NSItemProvider
+
+    public init(_ provider: NSItemProvider) {
+        self.provider = provider
+    }
+}
 
 struct PrintPhotoSet: Equatable, Sendable {
     let id = UUID()
     let images: [CGImage]
     let thumbnails: [Data]
-    /// 사진 번호별 Live Photo 선택기 항목. 움직이는 인화를 켤 때만 쌍 영상을 꺼낸다.
-    let livePhotos: [PhotosPickerItem?]
+    /// 사진 번호별 Live Photo 선택 항목. 움직이는 인화를 켤 때만 쌍 영상을 꺼낸다.
+    let livePhotos: [PickedPrintPhoto?]
     var aspects: [CGFloat] { images.map { CGFloat($0.width) / CGFloat($0.height) } }
 
-    func livePhoto(_ index: Int) -> PhotosPickerItem? {
+    func livePhoto(_ index: Int) -> PickedPrintPhoto? {
         livePhotos.indices.contains(index) ? livePhotos[index] : nil
     }
 
@@ -22,7 +29,7 @@ struct PrintPhotoSet: Equatable, Sendable {
 
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
 
-    init(images: [CGImage], thumbnails: [Data], livePhotos: [PhotosPickerItem?] = []) throws {
+    init(images: [CGImage], thumbnails: [Data], livePhotos: [PickedPrintPhoto?] = []) throws {
         guard (1...3).contains(images.count), images.count == thumbnails.count,
             images.allSatisfy({ image in
                 let limit = PrintPhotoInput.maxSide(single: images.count == 1, landscape: image.width > image.height)
@@ -37,34 +44,45 @@ struct PrintPhotoSet: Equatable, Sendable {
     }
 
     static func load(
-        _ items: [PhotosPickerItem],
+        _ items: [PickedPrintPhoto],
         progress: @escaping @Sendable (_ loaded: Int, _ firstThumbnail: Data?) async -> Void
     ) async throws -> Self {
-        // 선택기는 Live Photo도 일반 이미지 형식(`public.jpeg` 등)으로만 알려 준다. 그래서 `PHLivePhoto`를
-        // 실제로 받아 본다. 일반 사진은 곧바로 실패하고 Live Photo도 1초 안쪽이라 사진을 읽는 동안 함께 확인한다.
-        // 쌍 영상은 움직임을 켤 때 꺼낸다.
+        // Live Photo는 `PHLivePhoto` 를 실제로 받아 본다. 일반 사진은 곧바로 실패하고 Live Photo도 1초 안쪽이라
+        // 사진을 읽는 동안 함께 확인한다. 쌍 영상은 움직임을 켤 때 꺼낸다.
         async let live = livePhotoItems(items)
+        let single = items.count == 1
         let photos = try await load(count: items.count, photoAt: { index in
-            try await PrintPhotoInput.receive { completion in
-                if items.count == 1 {
-                    return items[index].loadTransferable(type: SinglePhotoTransfer.self) { result in
-                        completion(result.map { $0?.photo })
-                    }
+            let provider = items[index].provider
+            let type = PrintPhotoInput.imageType(provider)
+            return try await PrintPhotoInput.receive { completion in
+                provider.loadFileRepresentation(for: type) { url, _, error in
+                    // 공급자가 준 URL은 이 클로저 안에서만 유효하다.
+                    guard let url else { return completion(.failure(error ?? CocoaError(.fileReadCorruptFile))) }
+                    completion(Result { try PrintPhotoInput(contentsOf: url, single: single) })
                 }
-                return items[index].loadTransferable(type: PrintPhotoInput.self, completionHandler: completion)
             }
         }, progress: progress)
         return try Self(images: photos.images, thumbnails: photos.thumbnails, livePhotos: await live)
     }
 
-    private static func livePhotoItems(_ items: [PhotosPickerItem]) async -> [PhotosPickerItem?] {
+    private static func livePhotoItems(_ items: [PickedPrintPhoto]) async -> [PickedPrintPhoto?] {
         await withTaskGroup(of: (Int, Bool).self) { group in
             for (index, item) in items.enumerated() {
-                group.addTask { (index, (try? await item.loadTransferable(type: PHLivePhoto.self)) != nil) }
+                group.addTask { (index, await isLivePhoto(item)) }
             }
-            var live = [PhotosPickerItem?](repeating: nil, count: items.count)
+            var live = [PickedPrintPhoto?](repeating: nil, count: items.count)
             for await (index, isLive) in group where isLive { live[index] = items[index] }
             return live
+        }
+    }
+
+    /// 공급자가 Live Photo를 내줄 수 있다고 알려도 실제로 받아 본다. 일반 사진은 곧바로 false다.
+    private static func isLivePhoto(_ item: PickedPrintPhoto) async -> Bool {
+        guard item.provider.canLoadObject(ofClass: PHLivePhoto.self) else { return false }
+        return await withCheckedContinuation { continuation in
+            _ = item.provider.loadObject(ofClass: PHLivePhoto.self) { object, _ in
+                continuation.resume(returning: object is PHLivePhoto)
+            }
         }
     }
 
@@ -89,18 +107,7 @@ struct PrintPhotoSet: Equatable, Sendable {
     }
 }
 
-/// 선택기 요청마다 별도 타입을 지정해 단일 사진의 해상도 설정이 다른 요청에 섞이지 않도록 한다.
-private struct SinglePhotoTransfer: Transferable {
-    let photo: PrintPhotoInput
-
-    static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(importedContentType: .image) { file in
-            SinglePhotoTransfer(photo: try PrintPhotoInput(contentsOf: file.file, single: true))
-        }
-    }
-}
-
-struct PrintPhotoInput: Transferable {
+struct PrintPhotoInput {
     let image: CGImage
     let thumbnail: Data
 
@@ -109,11 +116,11 @@ struct PrintPhotoInput: Transferable {
         single && landscape ? 3 * FilmStillFormat.feed.width : 1920
     }
 
-    static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(importedContentType: .image) { file in
-            // 선택기가 제공한 URL은 이 클로저 안에서만 유효하다.
-            try PrintPhotoInput(contentsOf: file.file)
-        }
+    /// 공급자에 등록된 사진 형식(HEIC·JPEG 등). Live Photo 묶음은 사진 파일이 아니라서 건너뛴다.
+    static func imageType(_ provider: NSItemProvider) -> UTType {
+        provider.registeredContentTypes.first { type in
+            type.conforms(to: .image) && !type.conforms(to: .livePhoto) && !type.conforms(to: .package)
+        } ?? .image
     }
 
     static func receive(

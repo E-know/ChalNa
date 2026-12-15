@@ -22,8 +22,11 @@ extension FilmStillRenderer {
         let name: String
         let composition: PrintComposition
         let streams: () throws -> [MotionCellStream]
-        let period: Int
+        let timing: MotionLoopTiming
         let windows: [ClosedRange<Double>?]
+
+        /// 한 바퀴의 프레임 수. 이만큼 인코딩하고 `timing.repeats` 번 이어 붙인다.
+        var length: Int { timing.length }
     }
 
     private struct MotionCell {
@@ -44,7 +47,7 @@ extension FilmStillRenderer {
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let pages = try await motionPages(request)
-            let total = Double(max(1, pages.reduce(0) { $0 + $1.period }))
+            let total = Double(max(1, pages.reduce(0) { $0 + $1.length }))
             var done = 0
             var output: [MotionPrintOutput.Page] = []
             for page in pages {
@@ -54,8 +57,8 @@ extension FilmStillRenderer {
                 let poster = try await writeMotion(page, to: url, in: directory) { frame in
                     progress(Double(base + frame) / total)
                 }
-                done += page.period
-                output.append(.init(url: url, poster: poster, period: page.period))
+                done += page.length
+                output.append(.init(url: url, poster: poster, period: page.length))
             }
             try Task.checkCancellation()
             return MotionPrintOutput(pages: output, windows: pages.flatMap(\.windows))
@@ -101,22 +104,24 @@ extension FilmStillRenderer {
         }
     }
 
-    /// 한 장의 칸들이 공통 주기로 반복하도록 계획한다. 반복할 영상이 없는 칸(일반 사진, 너무 짧은 장면)은
-    /// 같은 주기로 천천히 확대했다 돌아온다. 그런 칸만 있으면 주기는 3초다.
+    /// 한 장의 칸들이 저마다의 주기로 반복하도록 계획한다. 영상 한 바퀴는 주기들의 최소공배수다.
+    /// 반복할 영상이 없는 칸(일반 사진, 너무 짧은 장면)은 한 바퀴를 나누어떨어지게 하는 주기로 천천히
+    /// 확대했다 돌아온다. 그런 칸만 있으면 주기는 3초다.
     /// `firstSlot` 은 첫 칸의 확대 기준점 순서다. 연작은 장마다 한 칸이라 장 순서를 넘긴다.
     private func page(_ name: String, composition: PrintComposition, cells: [MotionCell],
                       firstSlot: Int = 0) -> MotionPage {
-        let shared = MotionLoop.sharedPeriod(available: cells.filter { $0.clip != nil }.map(\.range.count))
-        let period = shared ?? MotionLoop.maxPeriod
-        let plans = cells.map { cell -> MotionLoopPlan? in
-            guard cell.clip != nil, let shared else { return nil }
-            return MotionLoop.plan(range: cell.range, key: cell.key, period: shared)
+        let timing = MotionLoop.timing(longest: cells.map { cell in
+            cell.clip == nil ? nil : MotionLoop.period(available: cell.range.count)
+        })
+        let plans = zip(cells, timing.periods).map { cell, period -> MotionLoopPlan? in
+            guard cell.clip != nil, let period else { return nil }
+            return MotionLoop.plan(range: cell.range, key: cell.key, period: period)
         }
         let drifts = zip(plans, composition.cells).enumerated().map { slot, pair -> MotionDrift? in
             let (plan, cell) = pair
             guard plan == nil else { return nil }
             let visible = cell.visible.isEmpty || cell.visible.isNull ? cell.reference : cell.visible
-            return MotionDrift(visible: visible, slot: firstSlot + slot, period: period)
+            return MotionDrift(visible: visible, slot: firstSlot + slot, period: timing.driftPeriod)
         }
         let fps = Double(MotionLoop.fps)
         let windows = zip(cells, plans).map { cell, plan -> ClosedRange<Double>? in
@@ -130,7 +135,7 @@ extension FilmStillRenderer {
                     MotionCellStream(still: cells[$0].still, clip: cells[$0].clip, plan: plans[$0], drift: drifts[$0])
                 }
             },
-            period: period,
+            timing: timing,
             windows: windows
         )
     }
@@ -246,18 +251,21 @@ extension FilmStillRenderer {
 
     // MARK: - 쓰기
 
-    /// 한 주기를 인코딩하고 같은 구간을 이어 붙인다. 이어 붙이기에 실패하면 주기를 다시 렌더한다.
+    /// 한 바퀴를 인코딩하고 같은 구간을 이어 붙인다. 이어 붙이기에 실패하면 전체를 다시 렌더한다.
     private func writeMotion(_ page: MotionPage, to url: URL, in directory: URL,
                              progress: @escaping (Int) -> Void) async throws -> Data {
-        let cycleURL = directory.appendingPathComponent("\(page.name)-cycle.mp4")
-        defer { try? FileManager.default.removeItem(at: cycleURL) }
-        let poster = try await encode(page, cycles: 1, to: cycleURL, progress: progress)
-        do {
-            try await repeatCycle(cycleURL, period: page.period, to: url)
-        } catch {
-            try Task.checkCancellation()
-            try? FileManager.default.removeItem(at: url)
-            _ = try await encode(page, cycles: MotionLoop.cycles, to: url) { _ in }
+        let repeats = page.timing.repeats
+        let cycleURL = repeats == 1 ? url : directory.appendingPathComponent("\(page.name)-cycle.mp4")
+        defer { if cycleURL != url { try? FileManager.default.removeItem(at: cycleURL) } }
+        let poster = try await encode(page, repeats: 1, to: cycleURL, progress: progress)
+        if repeats > 1 {
+            do {
+                try await repeatLoop(cycleURL, length: page.length, count: repeats, to: url)
+            } catch {
+                try Task.checkCancellation()
+                try? FileManager.default.removeItem(at: url)
+                _ = try await encode(page, repeats: repeats, to: url) { _ in }
+            }
         }
         #if DEBUG
         writeInspectionLayout(page, poster: poster, next: url)
@@ -265,7 +273,7 @@ extension FilmStillRenderer {
         return poster
     }
 
-    private func encode(_ page: MotionPage, cycles: Int, to url: URL,
+    private func encode(_ page: MotionPage, repeats: Int, to url: URL,
                         progress: @escaping (Int) -> Void) async throws -> Data {
         let canvas = page.composition.canvas
         let width = Int(canvas.width), height = Int(canvas.height)
@@ -282,8 +290,8 @@ extension FilmStillRenderer {
             AVVideoCompressionPropertiesKey: [
                 AVVideoAverageBitRateKey: 12_000_000,
                 AVVideoExpectedSourceFrameRateKey: MotionLoop.fps,
-                // 주기마다 키프레임으로 시작해야 재인코딩 없이 이어 붙일 수 있다.
-                AVVideoMaxKeyFrameIntervalKey: page.period,
+                // 한 바퀴마다 키프레임으로 시작해야 재인코딩 없이 이어 붙일 수 있다.
+                AVVideoMaxKeyFrameIntervalKey: page.length,
                 AVVideoAllowFrameReorderingKey: false,
                 AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
             ] as [String: Any],
@@ -311,9 +319,9 @@ extension FilmStillRenderer {
         let base = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: canvas)
         var poster: Data?
         var frameNumber = 0
-        for _ in 0..<cycles {
+        for _ in 0..<repeats {
             let streams = try page.streams()
-            for index in 0..<page.period {
+            for index in 0..<page.length {
                 try Task.checkCancellation()
                 while !input.isReadyForMoreMediaData {
                     guard writer.status == .writing else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
@@ -337,7 +345,7 @@ extension FilmStillRenderer {
                     throw writer.error ?? CocoaError(.fileWriteUnknown)
                 }
                 frameNumber += 1
-                if cycles == 1 { progress(index + 1) }
+                if repeats == 1 { progress(index + 1) }
             }
         }
         try Task.checkCancellation()
@@ -350,8 +358,8 @@ extension FilmStillRenderer {
         return poster
     }
 
-    /// 재인코딩 없이 한 주기를 `cycles` 번 이어 붙인다.
-    private func repeatCycle(_ cycleURL: URL, period: Int, to url: URL) async throws {
+    /// 재인코딩 없이 한 바퀴를 `count` 번 이어 붙인다.
+    private func repeatLoop(_ cycleURL: URL, length: Int, count: Int, to url: URL) async throws {
         let cycle = AVURLAsset(url: cycleURL, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         guard let source = try await cycle.loadTracks(withMediaType: .video).first else {
             throw CocoaError(.fileReadCorruptFile)
@@ -360,8 +368,8 @@ extension FilmStillRenderer {
         guard let track = composition.addMutableTrack(withMediaType: .video,
                                                       preferredTrackID: kCMPersistentTrackID_Invalid)
         else { throw CocoaError(.fileWriteUnknown) }
-        let duration = CMTime(value: CMTimeValue(period), timescale: CMTimeScale(MotionLoop.fps))
-        for index in 0..<MotionLoop.cycles {
+        let duration = CMTime(value: CMTimeValue(length), timescale: CMTimeScale(MotionLoop.fps))
+        for index in 0..<count {
             try track.insertTimeRange(CMTimeRange(start: .zero, duration: duration), of: source,
                                       at: CMTimeMultiply(duration, multiplier: Int32(index)))
         }
@@ -377,14 +385,19 @@ extension FilmStillRenderer {
         let folder = url.deletingLastPathComponent()
         let height = page.composition.canvas.height
         let streams = (try? page.streams()) ?? []
-        let moving = zip(page.composition.cells, streams).compactMap { cell, stream -> [Double]? in
-            guard stream.moves else { return nil }
-            let rect = cell.movingRect
-            return [rect.minX, height - rect.maxY, rect.width, rect.height].map(Double.init)
-        }
+        let fps = Double(MotionLoop.fps)
+        let cells = zip(zip(page.composition.cells, streams), page.timing.cellPeriods)
+            .compactMap { pair, period -> (rect: [Double], period: Double)? in
+                let (cell, stream) = pair
+                guard stream.moves else { return nil }
+                let rect = cell.movingRect
+                return ([rect.minX, height - rect.maxY, rect.width, rect.height].map(Double.init), Double(period) / fps)
+            }
         let layout: [String: Any] = [
-            "moving": moving,
-            "period": Double(page.period) / Double(MotionLoop.fps),
+            "moving": cells.map(\.rect),
+            // 칸마다 자기 주기로 반복한다. 영상 전체는 `period`(최소공배수)마다 처음으로 돌아온다.
+            "cellPeriods": cells.map(\.period),
+            "period": Double(page.length) / fps,
             "still": "\(name).poster.jpg",
             "windows": page.windows.map { window in window.map { [$0.lowerBound, $0.upperBound] } ?? [] },
         ]

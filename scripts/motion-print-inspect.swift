@@ -10,7 +10,9 @@
 // 사용법:
 //   swift scripts/motion-print-inspect.swift <movie.mp4|mov>
 //         [--layout <layout.json>] 앱이 영상 옆에 남긴 배치 파일. 아래 세 옵션을 한 번에 채운다.
-//                                 {"moving": [[x,y,w,h], ...], "period": 3.0, "still": "poster.jpg"}
+//                                 {"moving": [[x,y,w,h], ...], "cellPeriods": [2.6, ...], "period": 5.2,
+//                                  "still": "poster.jpg"}
+//                                 cellPeriods 는 moving 칸마다의 반복 주기(초). 칸마다 자기 주기로 반복하는지 확인한다.
 //                                 still 의 상대 경로는 JSON 파일 위치 기준. 명령줄 옵션이 있으면 그쪽이 우선한다.
 //         [--moving x,y,w,h]...   움직여야 하는 사진 칸(출력 픽셀 좌표, 좌상단 원점). 여러 번 줄 수 있다.
 //         [--still <still.jpg>]   첫 프레임과 비교할 정지 미리보기 JPEG
@@ -35,6 +37,8 @@ struct Options {
     var movie: URL
     var still: URL?
     var moving: [CGRect] = []
+    /// `moving` 과 같은 순서의 칸 주기(초). 배치 파일에서만 받는다.
+    var cellPeriods: [Double] = []
     var period: Double?
     var out: URL
     var sheetCount = 8
@@ -104,6 +108,10 @@ func parseOptions() -> Options {
             }
         }
         if options.period == nil, let period = json["period"] as? Double, period > 0 { options.period = period }
+        if let periods = json["cellPeriods"] as? [Double], periods.count == options.moving.count,
+           periods.allSatisfy({ $0 > 0 }) {
+            options.cellPeriods = periods
+        }
         if options.still == nil, let still = json["still"] as? String {
             options.still = still.hasPrefix("/") ? URL(fileURLWithPath: still)
                 : layout.deletingLastPathComponent().appendingPathComponent(still)
@@ -432,9 +440,45 @@ if let period = options.period {
                              "lengthIsWholeCycles": frames.count % k == 0]
         check("주기마다 같은 장면", worst <= 8, "i 와 i+\(k) 프레임 p99 차이 최댓값 \(worst) ≤ 8")
         check("저장 길이가 주기의 정수 배", frames.count % k == 0, "\(frames.count)프레임 ÷ \(k)")
+    } else if k == frames.count {
+        // 영상이 한 바퀴뿐이면 뒤 바퀴와 비교할 수 없다. 끝→처음이 이어지는지는 "끝과 처음이 이어짐"이 본다.
+        metrics["period"] = ["frames": k, "lengthIsWholeCycles": true]
+        check("주기마다 같은 장면", true, "영상이 한 바퀴(\(k)프레임)라 끝과 처음 이음매로 확인")
+        check("저장 길이가 주기의 정수 배", true, "\(frames.count)프레임 ÷ \(k)")
     } else {
         check("주기마다 같은 장면", false, "주기 \(period)초(\(k)프레임)가 영상보다 깁니다")
     }
+}
+
+// 칸마다의 주기: 칸 안에서 i 번째와 i+칸 주기 프레임이 같아야 한다. 칸 주기가 영상 한 바퀴보다 짧으면
+// 칸이 한 바퀴 안에서 여러 번 돈다. 반 주기만큼 민 차이(halfShiftMaxP99Diff)는 참고값이다. 거의 멈춘
+// Live Photo 는 작게 나오므로 합격 기준으로 쓰지 않는다.
+for (index, (rect, seconds)) in zip(options.moving, options.cellPeriods).enumerated() {
+    let k = Int((seconds * fps).rounded())
+    let inside = rect.insetBy(dx: band * scale, dy: band * scale)
+    let include: (Int, Int) -> Bool = { x, y in
+        inside.contains(CGPoint(x: (CGFloat(x) + 0.5) * scale, y: (CGFloat(y) + 0.5) * scale))
+    }
+    let name = "칸 \(index + 1)"
+    guard k > 0, k < frames.count else {
+        check("\(name)이 자기 주기마다 같은 장면", false, "주기 \(seconds)초(\(k)프레임)가 영상보다 깁니다")
+        continue
+    }
+    var worst = 0
+    for i in 0..<(frames.count - k) { worst = max(worst, compare(frames[i], frames[i + k], where: include).percentile(0.99)) }
+    var cell: [String: Any] = ["frames": k, "worstP99Diff": worst]
+    check("\(name)이 자기 주기마다 같은 장면", worst <= 8, "칸 안 i 와 i+\(k) 프레임 p99 차이 최댓값 \(worst) ≤ 8")
+    let half = k / 2
+    if half > 0, half < frames.count {
+        var largest = 0
+        for i in 0..<(frames.count - half) {
+            largest = max(largest, compare(frames[i], frames[i + half], where: include).percentile(0.99))
+        }
+        cell["halfShiftMaxP99Diff"] = largest
+    }
+    var cells = metrics["cellPeriods"] as? [[String: Any]] ?? []
+    cells.append(cell)
+    metrics["cellPeriods"] = cells
 }
 
 // 정지 미리보기와 첫 프레임.

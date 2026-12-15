@@ -39,10 +39,63 @@ struct MotionLoopPlanTests {
         #expect(MotionLoop.plan(range: 0..<42, key: 20, period: 30) != nil)
     }
 
-    @Test func stripCellsShareTheShortestMovingPeriod() {
-        #expect(MotionLoop.sharedPeriod(available: [156, 90, 20]) == 78)
-        #expect(MotionLoop.sharedPeriod(available: [20, 10]) == nil)
-        #expect(MotionLoop.sharedPeriod(available: [500]) == 90)
+    /// 칸마다 자기 주기로 돌고, 영상 한 바퀴는 주기들의 최소공배수다.
+    @Test func eachCellKeepsItsOwnPeriodAndTheLoopIsTheirLeastCommonMultiple() {
+        let film = MotionLoop.timing(longest: [90, 45, 60])
+        #expect(film.periods == [90, 45, 60])
+        #expect(film.length == 180)
+        // 한 바퀴가 가장 긴 주기의 두 배라 한 번만 넣는다.
+        #expect(film.repeats == 1)
+
+        let live = MotionLoop.timing(longest: [80, nil, 60])
+        #expect(live.periods == [80, nil, 60])
+        #expect(live.length == 240)
+        // 확대·축소 칸은 한 바퀴를 나누는 3초 이하의 가장 긴 주기를 쓴다.
+        #expect(live.driftPeriod == 80)
+        #expect(live.cellPeriods == [80, 80, 60])
+        #expect(live.repeats == 1)
+    }
+
+    /// 같은 주기면 한 바퀴가 짧아서 저장 파일에 두 번 넣는다. 기존 규칙과 같다.
+    @Test func equalPeriodsLoopTwiceInTheFile() {
+        let timing = MotionLoop.timing(longest: [78, nil, 78])
+        #expect(timing.periods == [78, nil, 78])
+        #expect(timing.length == 78 && timing.driftPeriod == 78 && timing.repeats == 2)
+    }
+
+    /// 최소공배수가 10초를 넘으면 가장 짧은 칸은 그대로 두고 긴 칸만 필요한 만큼 줄인다.
+    @Test func longerCellsShortenOnlyAsMuchAsTheTenSecondLimitNeeds() {
+        // 78과 76의 최소공배수는 2964프레임(99초)이다.
+        let close = MotionLoop.timing(longest: [78, 76])
+        #expect(close.periods == [76, 76])
+        #expect(close.length == 76)
+        // 72와 60의 최소공배수는 360프레임(12초)이라 상한을 넘는다.
+        let apart = MotionLoop.timing(longest: [72, 60])
+        #expect(apart.periods == [60, 60])
+        // 짧은 칸부터 정하므로 나중 칸이 앞 칸과 잘 맞으면 줄이지 않는다.
+        let mixed = MotionLoop.timing(longest: [90, 72, 60])
+        #expect(mixed.periods == [90, 60, 60])
+        #expect(mixed.length == 180)
+        for longest in [[78, 76], [72, 60], [90, 72, 60], [89, 83, 79], [31, 90, 61]] {
+            let timing = MotionLoop.timing(longest: longest)
+            #expect(timing.length <= MotionLoop.maxLength)
+            for (period, limit) in zip(timing.periods, longest) {
+                guard let period else {
+                    Issue.record("움직이는 칸의 주기가 비었습니다: \(longest)")
+                    continue
+                }
+                #expect(period <= limit && period >= longest.min()! && timing.length % period == 0)
+            }
+        }
+    }
+
+    @Test func cellsWithoutMotionZoomOverThreeSeconds() {
+        let timing = MotionLoop.timing(longest: [nil, nil, nil])
+        #expect(timing.periods == [nil, nil, nil])
+        #expect(timing.length == 90 && timing.driftPeriod == 90 && timing.repeats == 2)
+        // 한 칸만 움직이면 그 칸의 주기가 한 바퀴다.
+        let single = MotionLoop.timing(longest: [MotionLoop.period(available: 500)])
+        #expect(single.periods == [90] && single.length == 90 && single.repeats == 2)
     }
 
     @Test func crossfadeBlendsTheTailIntoTheHead() throws {

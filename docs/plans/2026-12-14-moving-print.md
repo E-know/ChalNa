@@ -68,7 +68,8 @@
 | `maxPeriod` | 90프레임(3.0초) | 한 주기의 최대 길이 |
 | `minPeriod` | 30프레임(1.0초) | 이보다 짧게만 반복할 수 있는 칸은 확대·축소하는 칸 |
 | `crossfade` | 12프레임(0.4초) | 끝과 처음을 겹쳐 잇는 길이 |
-| `cycles` | 2 | 저장 파일에 넣는 주기 수. 인스타그램이 파일을 다시 처음부터 반복해도 이음매가 같다. |
+| `cycles` | 2 | 저장 파일에 가장 긴 주기가 적어도 이만큼 들어가게 한다. 인스타그램이 파일을 다시 처음부터 반복해도 이음매가 같다. |
+| `maxLength` | 300프레임(10.0초) | 영상 한 바퀴(칸 주기들의 최소공배수)의 최대 길이 |
 
 모든 계산은 30fps 프레임 번호로 한다. 원본이 30fps가 아니면(Live Photo 쌍 영상은 가변 프레임률일 수 있다) 출력 시각 `t`마다 표시 시각이 `t` 이하인 마지막 원본 프레임을 쓴다.
 
@@ -78,7 +79,9 @@
   - 필름은 대표 시각이 속한 클립의 범위다. 장면 전환을 감지해 구한다(아래 "입력별 움직임").
   - Live Photo는 쌍 영상 전체다.
 - 주기: `L = min(maxPeriod, N - crossfade)`. `L < minPeriod`이면 이 칸은 반복할 영상이 없는 칸이다(아래 "움직임이 없는 칸").
-- 합본은 영상으로 반복하는 칸들의 `L` 중 가장 작은 값을 모든 칸의 공통 주기로 쓴다. 확대·축소하는 칸은 계산에서 빼고 그 주기를 따른다. 영상으로 반복하는 칸이 없으면 주기는 `maxPeriod`다.
+- 합본은 칸마다 자기 주기 `L_i`로 반복한다. 영상 한 바퀴 `T`는 주기들의 최소공배수다. 모든 칸이 `T`마다 함께 처음 장면으로 돌아오므로 파일을 처음부터 다시 재생해도 이음매가 없다. 2026-12-15 사용자 결정이다(이전에는 가장 짧은 `L`로 모든 칸을 잘랐다). `MotionLoop.timing(longest:)`가 정한다.
+  - 최소공배수가 `maxLength`(10초)를 넘으면 짧은 칸부터 정한다. 가장 짧은 칸은 `L`을 그대로 쓰고, 다음 칸은 지금까지의 최소공배수와 합쳐도 10초를 넘지 않는 가장 긴 주기를 쓴다. 앞 칸의 주기를 그대로 쓰면 최소공배수가 그대로라 늘 답이 있고, 어느 칸도 가장 짧은 칸보다 짧아지지 않는다. 쌍 영상 길이가 비슷한 Live Photo끼리는 최소공배수가 수십 초가 되므로(78·76프레임이면 99초) 사실상 가장 짧은 주기로 맞춰진다.
+  - 확대·축소하는 칸은 `T`를 나누어떨어지게 하는 `maxPeriod` 이하의 가장 긴 주기로 움직인다. 움직이는 칸의 주기도 후보라 늘 답이 있다. 영상으로 반복하는 칸이 없으면 `T = maxPeriod`다.
 - 연작은 장마다 따로 정한다.
 - 읽을 창은 `W = F[w0 ..< w0 + L + X]`이다(`X = crossfade`). 대표 프레임 `κ`가 겹치지 않는 부분의 가운데에 오도록 정한다.
   - `w0 = clamp(κ - (X + L) / 2, a, b - L - X)` (정수 나눗셈)
@@ -99,7 +102,7 @@ C[i] = mix(F[L + i], F[i], t = (i + 1)/(X + 1)) (0 ≤ i < X)   // t 는 F[i] �
 - 섞기는 색감·구도를 적용하기 **전**의 원본 프레임끼리 한다(Core Image `CIDissolveTransition`).
 - 섞기는 sRGB 부호화 값에서 한다(`CILinearToSRGBToneCurve` → 섞기 → `CISRGBToneCurveToLinear`). Core Image 작업 공간(선형광)에서 그대로 섞으면 밝은 장면이 오래 남다가 겹침 끝에서 한 번에 떨어진다. 한 프레임에 1씩 밝아지는 합성 영상에서 마지막 겹침 프레임이 14 단계 뛰어 검사 도구가 장면 전환으로 잡았다.
 
-출력은 대표 프레임에서 시작하도록 돌린다. `O[j] = C[(k + j) mod L]`이고 `j = 0 ..< L × cycles`이다.
+출력은 대표 프레임에서 시작하도록 돌린다. `O[j] = C[(k + j) mod L]`이고 `j = 0 ..< T × r`이다. `r`은 저장 파일에 한 바퀴를 넣는 횟수로, 가장 긴 주기가 `cycles`번 이상 들어가는 가장 작은 수다(`T = L`이면 2, `T ≥ 2L`이면 1).
 
 ### 예시
 
@@ -118,6 +121,12 @@ Live Photo의 쌍 영상이 3.0초(90프레임)이고 대표 사진이 1.5초라
 - 출력은 156프레임, 5.2초다.
 - 상태 줄은 `2.6초 반복`이다.
 
+합본에서 첫 칸은 쌍 영상이 92프레임(`L = 80`), 셋째 칸은 72프레임(`L = 60`)이고 가운데는 일반 사진이라고 하자.
+
+- `T = lcm(80, 60) = 240`프레임, 8초다. 첫 칸은 한 바퀴에 3번, 셋째 칸은 4번 돈다.
+- 가운데 칸은 240을 나누는 90 이하의 가장 긴 주기인 80프레임으로 확대·축소한다.
+- 한 바퀴가 가장 긴 주기의 두 배 이상이라 파일은 240프레임 한 바퀴다. 상태 줄은 `8초 반복`이다.
+
 ### 메모리
 
 원본 프레임 창 전체를 메모리에 올리지 않는다. 칸마다 다음처럼 두 번 읽는다.
@@ -125,7 +134,7 @@ Live Photo의 쌍 영상이 3.0초(90프레임)이고 대표 사진이 1.5초라
 1. `F[k ..< L + X]`를 차례로 읽는다. `C[k ..< L]`은 바로 내보내고 `F[L ..< L + X]`(12프레임)만 보관한다.
 2. 이어서 `F[0 ..< k]`를 읽는다. 앞의 12프레임은 보관해 둔 프레임과 섞어 내보내고 나머지는 그대로 내보낸다.
 
-합본은 칸마다 이 두 읽기를 같은 보폭으로 진행해 같은 출력 프레임을 함께 만든다. 보관 프레임은 칸 크기로 줄인 뒤 보관한다.
+합본은 칸마다 이 두 읽기를 같은 보폭으로 진행해 같은 출력 프레임을 함께 만든다. 보관 프레임은 칸 크기로 줄인 뒤 보관한다. 한 바퀴 `T`가 칸의 주기보다 길면 그 칸은 주기마다 1부터 다시 읽는다(읽기는 앞으로만 진행한다). 보관한 끝 겹침 프레임은 주기마다 같으므로 다시 읽지 않는다.
 
 ## 출력 파일
 
@@ -133,10 +142,10 @@ Live Photo의 쌍 영상이 3.0초(90프레임)이고 대표 사진이 1.5초라
 | --- | --- |
 | 컨테이너 | `.mp4`, 오디오 트랙 없음, `preferredTransform` 항등 |
 | 크기 | 형식에 따라 1080×1920(스토리) 또는 1080×1350(피드). `FilmStillFormat`과 같다. |
-| 코덱 | H.264(`avc1`), `AVVideoAllowFrameReorderingKey = false`, `AVVideoMaxKeyFrameIntervalKey = L`, 평균 비트레이트 약 12Mbps |
+| 코덱 | H.264(`avc1`), `AVVideoAllowFrameReorderingKey = false`, `AVVideoMaxKeyFrameIntervalKey = T`, 평균 비트레이트 약 12Mbps |
 | 색 | 색 원색·전달 함수·YCbCr 행렬 모두 BT.709 태그. 렌더 색 공간은 이 태그에서 `CVImageBufferCreateColorSpaceFromAttachments`로 만든 색 공간이다. 재생기는 태그를 이 색 공간으로 해석하므로 정지 JPEG(sRGB)와 같은 밝기로 보인다. sRGB 수치를 그대로 쓰거나 `CGColorSpace.itur_709`(카메라 쪽 전달 함수)로 렌더하면 재생 화면이 각각 약 7·9 단계 밝아진다(회색 200 기준 실측). 검사 도구도 프레임을 태그대로 색 관리해 sRGB 수치로 읽는다. |
-| 길이 | `L × cycles` 프레임. 0번 프레임은 대표 프레임 |
-| 만드는 법 | 한 주기를 인코딩한 뒤 `AVMutableComposition`에 같은 구간을 `cycles`번 넣고 패스스루로 내보낸다(재인코딩 없음). 패스스루가 실패하면 주기를 다시 렌더해 이어 쓴다. |
+| 길이 | `T × r` 프레임(위 "한 주기와 출력 순서"). 0번 프레임은 대표 프레임 |
+| 만드는 법 | 한 바퀴를 인코딩한 뒤 `r > 1`이면 `AVMutableComposition`에 같은 구간을 `r`번 넣고 패스스루로 내보낸다(재인코딩 없음). 패스스루가 실패하면 전체를 다시 렌더해 이어 쓴다. |
 | 포스터 | 0번 프레임과 같은 합성으로 만든 JPEG. 공유 미리보기·동작 줄이기 첫 화면에 쓴다. 필름 입력에서는 꺼짐 상태의 JPEG와 같은 합성이다. |
 
 ## 입력별 움직임
@@ -152,9 +161,9 @@ Live Photo의 쌍 영상이 3.0초(90프레임)이고 대표 사진이 1.5초라
 
 ### Live Photo
 
-- 사진 입력은 `PhotosPicker(matching: .images)`라 Live Photo도 들어온다.
-- `PrintPhotoSet.load`에서 `PhotosPickerItem.supportedContentTypes`에 `UTType.livePhoto`가 있는지만 기록한다. 쌍 영상은 내려받지 않는다.
-- 칩을 처음 켤 때 `loadTransferable(type: PHLivePhoto.self)`로 받고 `PHAssetResource.assetResources(for:)`에서 쌍 영상을 고른다.
+- 사진 입력은 필름 만들기와 같은 시스템 선택기(`PHPickerViewController`, 필터 `.images`, 최대 3장, 고른 순서)를 전체 화면(`fullScreenCover`)으로 띄운다. 2026-12-15 사용자 결정이다(이전에는 SwiftUI `photosPicker` 시트였다). 보관함을 지정하지 않아 사진 앱 읽기 권한을 묻지 않고, 고르면 같은 화면에서 사진 준비 → 편집으로 넘어간다. 취소하면 홈으로 돌아간다. Live Photo도 들어온다.
+- `PrintPhotoSet.load`에서 공급자(`NSItemProvider`, `PickedPrintPhoto`로 감싼다)가 `PHLivePhoto`를 실제로 내주는지만 기록한다. 쌍 영상은 내려받지 않는다.
+- 칩을 처음 켤 때 같은 공급자에서 `PHLivePhoto`를 받고 `PHAssetResource.assetResources(for:)`에서 쌍 영상을 고른다.
   - 고르는 규칙은 `PhotosService`의 `MotionResourceSelection`(`PickedMediaLoader.swift:64`)과 같다. 편집된 쌍 영상(`.fullSizePairedVideo`)을 우선한다.
   - 사진 앱에서 움직임을 끈 사진은 일반 사진으로 취급한다.
 - 쌍 영상은 HDR(HLG)일 수 있다. 읽기 출력은 `kCVPixelFormatType_32BGRA`와 `AVVideoColorPropertiesKey`(BT.709)로 요청해 SDR로 바꾼 뒤 합성한다.
@@ -167,7 +176,7 @@ Live Photo의 쌍 영상이 3.0초(90프레임)이고 대표 사진이 1.5초라
 
 일반 사진, 쌍 영상을 불러오지 못한 Live Photo, 장면이 1.4초보다 짧은 필름 칸이다. 2026-12-15 사용자 결정으로 이 칸도 움직인다(합본의 세 컷이 모두 움직여야 한다). `MotionDrift`가 맡는다.
 
-- 칸에 보이는 원본 영역(`PrintComposition.Cell.visible`) 안의 기준점을 중심으로 천천히 확대했다 돌아온다. 배율은 `1 + 0.05 × (1 − cos 2πj/L) / 2`다(`j`는 출력 프레임 번호, `L`은 그 장의 주기).
+- 칸에 보이는 원본 영역(`PrintComposition.Cell.visible`) 안의 기준점을 중심으로 천천히 확대했다 돌아온다. 배율은 `1 + 0.05 × (1 − cos 2πj/L) / 2`다(`j`는 출력 프레임 번호, `L`은 확대·축소 주기. 한 바퀴 `T`를 나누는 3초 이하의 가장 긴 주기다).
 - 0번 프레임은 배율 1이라 정지 인화와 픽셀이 같다. 주기 끝과 처음에서 속도가 0이라 이어 붙여도 튀지 않는다.
 - 기준점이 보이는 영역 안에 있으므로 확대한 칸은 보이는 영역 밖을 읽지 않는다. 가장자리가 비거나 잘린 바깥이 드러나지 않는다.
 - 기준점은 칸 순서(연작은 장 순서)마다 가운데, 왼쪽 위, 오른쪽 아래(보이는 영역의 50%·50%, 35%·60%, 65%·40%, 좌하단 원점)를 돌아가며 쓴다. 같은 장의 칸들이 똑같이 커지지 않는다.
@@ -178,7 +187,7 @@ Live Photo의 쌍 영상이 3.0초(90프레임)이고 대표 사진이 1.5초라
 | 모드 | 지원 |
 | --- | --- |
 | 한 컷 | 지원 |
-| 합본(두·세 컷) | 지원. 공통 주기 |
+| 합본(두·세 컷) | 지원. 칸마다 자기 주기, 영상 한 바퀴는 최소공배수 |
 | 연작(두·세 장 따로) | 지원. 장마다 영상 하나 |
 | 이어 보기 | 미지원. 칩 숨김 |
 
@@ -227,7 +236,7 @@ Live Photo의 쌍 영상이 3.0초(90프레임)이고 대표 사진이 1.5초라
   - 버튼 `actionButtons` `:341`, 문구 `:325~339`
   - 상태 줄 `status`
   - 공유 `SharedStill` `:418`
-- `Modules/FilmStillFeature/Sources/PrintPhotoSet.swift`, `PhotoPrintButton.swift:45`(사진 선택기)
+- `Modules/FilmStillFeature/Sources/PrintPhotoSet.swift`, `PhotoPrintButton.swift`(`PhotoPrintPresentation`: 전체 화면 사진 선택기)
 - `Modules/PhotosService/Sources/PickedMediaLoader.swift`
   - Live Photo 쌍 영상 `:150~245`
   - `MotionResourceSelection` `:64`
@@ -263,12 +272,12 @@ struct PrintComposition: Sendable {
 
 | 타입 | 위치 | 역할 |
 | --- | --- | --- |
-| `MotionLoop` | FilmStillFeature | 위 상수와 순수 계산: `plan(range:key:sharedPeriod:) -> MotionLoopPlan?`, `outputIndex(j)`, 섞기 비중. 부수 효과 없음 |
+| `MotionLoop` | FilmStillFeature | 위 상수와 순수 계산: `timing(longest:) -> MotionLoopTiming`(칸 주기·한 바퀴·확대 주기·반복 횟수), `plan(range:key:period:) -> MotionLoopPlan?`, `outputFrame(j)`, 섞기 비중. 부수 효과 없음 |
 | `MotionRangeFinder` | FilmStillFeature | 이웃 프레임 변화 비율 배열 → `[a, b)`. 순수 함수 + 영상에서 비율을 뽑는 얇은 디코더 |
-| `MotionPrintWriter` | FilmStillFeature | `AVAssetReader`(칸별 두 번 읽기) → `PrintComposition` → `AVAssetWriter` 한 주기 → 패스스루로 `cycles`번 이어 붙이기. `FilmStillRenderer` actor 안에서 실행하거나 같은 actor 격리를 쓴다. **구현:** 별도 타입 대신 `FilmStillRenderer+Motion.swift`의 actor 확장(`motionPrint`)이고, 읽기는 `MotionPrint.swift`의 `MotionFrameReader`·`MotionCellStream`이다 |
-| `MotionPrintOutput` | FilmStillFeature | 결과 URL(장마다), 포스터 JPEG, 주기 초, 칸별 `movingRect`, 장면 띠 괄호 구간 |
+| `MotionPrintWriter` | FilmStillFeature | `AVAssetReader`(칸별 두 번 읽기) → `PrintComposition` → `AVAssetWriter` 한 바퀴 → 패스스루로 `r`번 이어 붙이기. `FilmStillRenderer` actor 안에서 실행하거나 같은 actor 격리를 쓴다. **구현:** 별도 타입 대신 `FilmStillRenderer+Motion.swift`의 actor 확장(`motionPrint`)이고, 읽기는 `MotionPrint.swift`의 `MotionFrameReader`·`MotionCellStream`이다 |
+| `MotionPrintOutput` | FilmStillFeature | 결과 URL(장마다), 포스터 JPEG, 한 바퀴 길이(`Page.period`, 칸 주기들의 최소공배수), 장면 띠 괄호 구간 |
 | `FilmStillSource.motion` | FilmStillFeature | `(MotionRequest, progress) async throws -> MotionPrintOutput` 클로저를 추가한다. 테스트는 가짜를 주입한다 |
-| `printMotionLoader` 의존성 | 키는 FilmStillFeature, 실제 구현은 PhotosService | `PhotosPickerItem → (videoURL, keySeconds)?`. PhotosService에 공개 함수로 만들고 `ChalNaApp.init`에서 주입한다(`stillWriter`와 같은 방식). FilmStillFeature → PhotosService 의존은 추가하지 않는다. **구현:** `(PhotosPickerItem, 폴더 URL) → URL?`(`PrintLivePhotoMotion.pairedVideo`)이다. 대표 시각은 렌더러가 쌍 영상에서 직접 읽는다(`FilmStillRenderer.stillImageTime`) — 시각을 들고 다니면 파일과 어긋날 수 있다. 폴더는 렌더러 세션 폴더의 `live/`라서 편집기를 닫으면 함께 지워진다 |
+| `printMotionLoader` 의존성 | 키는 FilmStillFeature, 실제 구현은 PhotosService | `PhotosPickerItem → (videoURL, keySeconds)?`. PhotosService에 공개 함수로 만들고 `ChalNaApp.init`에서 주입한다(`stillWriter`와 같은 방식). FilmStillFeature → PhotosService 의존은 추가하지 않는다. **구현:** `(PickedPrintPhoto, 폴더 URL) → URL?`(`PrintLivePhotoMotion.pairedVideo(from: NSItemProvider, in:)`)이다. 대표 시각은 렌더러가 쌍 영상에서 직접 읽는다(`FilmStillRenderer.stillImageTime`) — 시각을 들고 다니면 파일과 어긋날 수 있다. 폴더는 렌더러 세션 폴더의 `live/`라서 편집기를 닫으면 함께 지워진다 |
 | `videoWriter`, `videosWriter` 의존성 | 키는 FilmStillFeature | 앱 셸에서 `photos.saveVideoToPhotoLibrary`와 새 `saveVideosToPhotoLibrary`를 주입한다 |
 | `saveVideosToPhotoLibrary` | PhotosService `PhotoLibraryClient` | 2~3개 MP4를 한 번의 `performChanges`로 저장. `PhotoBatchWriter`처럼 먼저 모두 검사한다(1080 폭, 같은 높이 1920/1350, 영상 트랙 하나). 파일 이름은 `ChalNa-0N.mp4` |
 | `SharedMotion` | FilmStillView 옆 | `Transferable`, `FileRepresentation(exportedContentType: .mpeg4Movie)` |
@@ -293,12 +302,13 @@ struct PrintComposition: Sendable {
 DEBUG 빌드에서만 각 MP4 옆에 `layout.json`과 `poster.jpg`를 쓴다. 검사 도구가 칸 좌표를 손으로 받지 않게 하기 위해서다.
 
 ```json
-{ "moving": [[54, 54, 972, 1684]], "period": 3.0, "still": "poster.jpg",
+{ "moving": [[54, 54, 972, 1684]], "cellPeriods": [3.0], "period": 3.0, "still": "poster.jpg",
   "keySeconds": [12.4], "windows": [[10.7, 14.1]] }
 ```
 
 - `moving`: 출력 픽셀, 좌상단 원점. 칸마다 `movingRect`이다. 확대·축소하는 칸도 넣는다.
-- `period`: 주기(초).
+- `cellPeriods`: `moving`과 같은 순서의 칸 주기(초). 검사 도구가 칸마다 자기 주기로 반복하는지 확인한다.
+- `period`: 영상 한 바퀴(초). 칸 주기들의 최소공배수다.
 - `windows`: 원본에서 읽은 창(초).
 
 Release 빌드에서는 쓰지 않는다. `scripts/check-release-privacy.sh` 대상에 걸리지 않게 한다.
@@ -313,7 +323,7 @@ Release 빌드에서는 쓰지 않는다. `scripts/check-release-privacy.sh` 대
    - 합성 영상에 프레임 번호를 색으로 새겨 출력 프레임의 원본 번호와 섞기 비중을 확인한다.
    - 검사 도구를 테스트가 만든 MP4에 돌려 전부 PASS인지 확인한다.
 4. **리듀서와 화면.** 칩, 영상 재생, 잠금, 문구 세 언어, 동작 줄이기, 장면 띠 괄호를 만든다. TestStore 테스트를 작성한다. 시뮬레이터에서 필름으로 저장한 MP4를 검사 도구로 확인한다.
-5. **합본·연작.** 공통 주기, 장별 영상, `saveVideosToPhotoLibrary`, 연작 공유 파일 이름을 만든다.
+5. **합본·연작.** 칸별 주기와 최소공배수 한 바퀴, 장별 영상, `saveVideosToPhotoLibrary`, 연작 공유 파일 이름을 만든다.
 6. **Live Photo.** `printMotionLoader`, still-image-time 읽기, HDR→SDR, Live 표시, 일반 사진 안내 문구를 만든다. 실제 Live Photo로 검사 도구를 돌린다.
 7. **정리.**
    - 임시 폴더를 정리한다.
@@ -324,12 +334,12 @@ Release 빌드에서는 쓰지 않는다. `scripts/check-release-privacy.sh` 대
 ## 인수 기준
 
 1. 칩을 켜지 않으면 모든 모드의 정지 출력이 이 기능 이전과 바이트 단위로 같다. 기존 렌더러·리듀서 테스트는 수정 없이 통과한다.
-2. 필름 한 컷 스토리에서 칩을 켜고 저장한 MP4에 검사 도구를 `--layout`으로 `--strict` 실행하면 모든 항목이 PASS다(종료 코드 0). 형식 항목은 1080×1920, 30fps, 프레임 수 = 주기 × 2, 오디오 없음, H.264·BT.709이다.
+2. 필름 한 컷 스토리에서 칩을 켜고 저장한 MP4에 검사 도구를 `--layout`으로 `--strict` 실행하면 모든 항목이 PASS다(종료 코드 0). 형식 항목은 1080×1920, 30fps, 프레임 수 = 주기 × 2(한 칸이라 한 바퀴가 주기다), 오디오 없음, H.264·BT.709이다.
 3. 필름 입력에서 영상의 0번 프레임과 꺼짐 상태 정지 JPEG(같은 장면·색감·표지·형식)의 차이가 평균 4 이하, p99 24 이하다.
    - **측정 기록(2026-12-15, 사진 입력):** Live Photo 칸은 이 기준을 통과했다(평균 1.97·2.91, p99 9·20). 촘촘하고 채도가 높은 꽃밭 일반 사진 한 장은 평균 4.77, p99 33으로 넘었다. 원인은 H.264의 4:2:0 색 축소다 — 같은 포스터를 12·20·30 Mbps로 인코딩해도 p99가 35로 같고, 흑백으로 바꾸면 평균 1.08, p99 4다. 밝기·위치는 같고 진한 색 경계만 번진다. 사진 앱·인스타그램도 4:2:0으로 재생하므로 비트레이트를 올리지 않고, 이 기준은 필름 입력에만 적용한다.
 4. 표지 종이·제목·쪽 번호·합본 종이·흐린 여백 영역은 모든 프레임에서 p99.9 차이 8 이하다. 팔레트 종이를 쓴 결과도 같다.
 5. 클립이 바뀌고 0.2초 뒤의 장면을 골라도 영상에 장면 전환이 없다(검사 도구의 "중간에 장면이 끊기지 않음"). 마지막 프레임에서 첫 프레임으로 넘어갈 때 바뀌는 픽셀 비율은 평소 한 프레임 변화의 p90 대비 2배 이하다.
-6. 세 컷 합본에서 세 칸이 모두 같은 주기로 반복된다. 검사 도구의 "주기마다 같은 장면"이 그 주기로 통과한다. 쓸 수 있는 길이가 1.4초 미만인 칸은 확대·축소로 움직인다.
+6. 세 컷 합본에서 칸마다 자기 주기로 반복하고, 영상은 주기들의 최소공배수(10초 이하)마다 처음으로 돌아온다. 검사 도구의 "칸 N이 자기 주기마다 같은 장면"과 "주기마다 같은 장면"(한 바퀴)이 통과한다. 쓸 수 있는 길이가 1.4초 미만인 칸은 확대·축소로 움직인다.
 7. 사진 세 장(Live Photo, 일반, Live Photo)을 연작으로 저장하면 사진 앱에 영상 3개가 순서대로 들어가고 2번 영상은 천천히 확대했다 돌아온다. 화면에 `2번은 Live Photo 움직임이 없어 천천히 확대·축소돼요`가 보인다. 일반 사진만 골라도 칩이 있고 세 칸이 모두 확대·축소된다.
 8. 이어 보기로 바꾸면 칩이 사라지고 결과는 JPEG다. 다시 한 컷으로 오면 켠 상태와 영상이 돌아온다(영상은 다시 만들어도 된다).
 9. 영상을 만드는 중에 색감을 연속으로 바꾸면 마지막 편집의 영상만 남는다. 그 전까지 공유·저장은 잠겨 있다. 편집기를 닫으면 `tmp/ChalNaMotion` 아래 그 세션의 파일이 없다.
@@ -348,7 +358,7 @@ Release 빌드에서는 쓰지 않는다. `scripts/check-release-privacy.sh` 대
   - 예시 숫자(`w0 = 321`, `k = 51`, `L = 90`)
   - 클립 시작 직후의 대표 프레임 이동
   - `N`이 짧아 확대·축소하는 칸이 되는 경계(`N = 41`이면 확대·축소, `N = 42`면 `L = 30`)
-  - 합본 공통 주기
+  - 칸마다 자기 주기, 한 바퀴는 최소공배수, 10초를 넘으면 긴 칸만 줄이기, 확대 주기와 반복 횟수
   - `outputIndex`가 0번에서 대표 프레임을 가리키는지
   - 섞기 비중의 양 끝(`1/13`, `12/13`)
 - `MotionDriftTests`
@@ -396,7 +406,8 @@ swift scripts/motion-print-inspect.swift <output.mp4> --layout <layout.json> --s
   - 사진 칸이 실제로 움직임
   - 끝과 처음이 이어짐
   - 중간에 장면이 끊기지 않음
-  - 주기마다 같은 장면, 저장 길이가 주기의 정수 배
+  - 주기마다 같은 장면, 저장 길이가 주기의 정수 배(주기 = 한 바퀴)
+  - 칸 N이 자기 주기마다 같은 장면(`cellPeriods`가 있을 때)
   - 첫 프레임 = 정지 미리보기
   - 출력 크기, 30fps, 프레임 수, 소리 없음, 회전 없음, H.264·BT.709
 - `--layout` 없이 `--moving x,y,w,h`, `--still`, `--period`를 직접 줄 수 있다. 아무것도 주지 않아도 `report.json`의 `detectedMotion`이 실제로 움직인 범위를 알려 준다.
@@ -419,7 +430,8 @@ xcrun simctl get_app_container booted ios.inho.ChalNa data
   위 경로 아래 `tmp/ChalNaMotion/`을 본다.
 - Live Photo: 시뮬레이터 보관함에는 Live Photo가 없다. 대표 사진 JPEG와 쌍 MOV를 만들어 넣는 도우미가 필요하다.
   - **확인한 사실(2026-12-15):** 같은 content identifier를 넣은 JPEG·MOV를 `xcrun simctl addmedia <기기> a.JPG a.MOV`로 함께 넣으면 Live Photo가 된다(`PHAsset.mediaSubtypes`에 `.photoLive`). `PHAssetCreationRequest`를 쓰지 않아도 된다.
-  - **선택기 함정:** `PhotosPickerItem.supportedContentTypes`는 Live Photo도 `public.jpeg`만 알려 준다(`matching: .any(of: [.images, .livePhotos])`로 바꿔도 같다). 그래서 Live 여부는 `loadTransferable(type: PHLivePhoto.self)`를 실제로 시도해 정한다. 일반 사진은 1ms 안에 실패하고 Live Photo는 0.1~0.4초다. 사진을 읽는 동안 함께 확인한다(`PrintPhotoSet.load`).
+  - **선택기 함정:** SwiftUI `PhotosPickerItem.supportedContentTypes`는 Live Photo도 `public.jpeg`만 알려 줬다(`matching: .any(of: [.images, .livePhotos])`로 바꿔도 같았다). 지금은 `PHPickerViewController`의 `NSItemProvider`를 쓰지만, 같은 이유로 `canLoadObject(ofClass: PHLivePhoto.self)`만 믿지 않고 `PHLivePhoto`를 실제로 받아 본다. 일반 사진은 곧바로 실패하고 Live Photo는 0.1~0.4초다. 사진을 읽는 동안 함께 확인한다(`PrintPhotoSet.load`).
+  - **전체 화면 확인 함정:** 전체 화면 커버 아래에서도 홈 버튼(`home.printPhotos`)은 접근성 트리에 남는다(`exists` 가 계속 true, 2026-12-15 실측). 그래서 UI 테스트(`PhotoPrintUITests.assertPickerCoversTheStatusBar`)는 화면 전체 스크린샷에서 상태 막대 뒤 양 끝 픽셀이 선택기의 흰 바탕(250 이상)인지 본다. 시트면 그 자리에 뒤로 물러난 홈(종이색 #F8F6F0 이하)이 보여 실패한다. 선택기는 다른 프로세스 화면이라 앱 스크린샷이 아니라 `XCUIScreen.main.screenshot()`을 쓴다.
   - 두 파일에 같은 content identifier를 넣는다(JPEG는 Apple MakerNote 17번, MOV는 `com.apple.quicktime.content.identifier`와 still-image-time 메타데이터 트랙).
   - `PHAssetCreationRequest`에 `.photo`와 `.pairedVideo`로 함께 추가한다.
   - 넣은 뒤 `PHAsset.mediaSubtypes`에 `.photoLive`가 있는지 확인한다.

@@ -26,15 +26,9 @@ public struct PhotoPrintButton: View {
 }
 
 /// 홈의 가로·세로 레이아웃이 바뀌어도 선택기와 편집 세션은 같은 위치에서 유지한다.
+/// 필름 만들기처럼 시스템 선택기를 전체 화면으로 띄우고, 사진을 고르면 같은 화면에서 편집으로 넘어간다.
 public struct PhotoPrintPresentation: ViewModifier {
     @Binding private var picking: Bool
-    @State private var selected: [PhotosPickerItem] = []
-    @State private var batch: Batch?
-
-    private struct Batch: Identifiable {
-        let id = UUID()
-        let items: [PhotosPickerItem]
-    }
 
     public init(picking: Binding<Bool>) {
         _picking = picking
@@ -42,19 +36,59 @@ public struct PhotoPrintPresentation: ViewModifier {
 
     public func body(content: Content) -> some View {
         content
-            .photosPicker(isPresented: $picking, selection: $selected, maxSelectionCount: 3,
-                          selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .current)
-            .onChange(of: selected) { _, _ in openSelectionIfReady() }
-            .onChange(of: picking) { _, _ in openSelectionIfReady() }
-            .fullScreenCover(item: $batch) { batch in
-                PhotoPrintSession(items: batch.items)
+            .fullScreenCover(isPresented: $picking) {
+                PhotoPrintFlow()
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             }
     }
+}
 
-    private func openSelectionIfReady() {
-        guard !picking, batch == nil, !selected.isEmpty else { return }
-        batch = Batch(items: selected)
-        selected = []
+/// 선택기 → 사진 준비 → 편집. 선택기에서 취소하면 홈으로 돌아간다.
+private struct PhotoPrintFlow: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var picked: [PickedPrintPhoto]?
+
+    var body: some View {
+        if let picked {
+            PhotoPrintSession(items: picked)
+        } else {
+            PrintPhotoPicker { results in
+                if results.isEmpty { dismiss() } else { picked = results }
+            }
+            .ignoresSafeArea()
+        }
+    }
+}
+
+/// 고른 사진만 전달받는다. 보관함을 지정하지 않으므로 사진 앱 읽기 권한을 묻지 않는다.
+private struct PrintPhotoPicker: UIViewControllerRepresentable {
+    let onPicked: ([PickedPrintPhoto]) -> Void
+
+    func makeUIViewController(context: Context) -> PHPickerViewController {
+        var config = PHPickerConfiguration()
+        config.filter = .images
+        config.selection = .ordered
+        config.selectionLimit = 3
+        config.preferredAssetRepresentationMode = .current
+        let picker = PHPickerViewController(configuration: config)
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ controller: PHPickerViewController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator(onPicked: onPicked) }
+
+    final class Coordinator: NSObject, PHPickerViewControllerDelegate {
+        let onPicked: ([PickedPrintPhoto]) -> Void
+
+        init(onPicked: @escaping ([PickedPrintPhoto]) -> Void) {
+            self.onPicked = onPicked
+        }
+
+        func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+            onPicked(results.map { PickedPrintPhoto($0.itemProvider) })
+        }
     }
 }
 
@@ -65,7 +99,7 @@ private struct PhotoPrintSession: View {
     @State private var firstThumbnail: UIImage?
     @State private var failed = false
     @State private var attempt = 0
-    let items: [PhotosPickerItem]
+    let items: [PickedPrintPhoto]
 
     var body: some View {
         Group {
