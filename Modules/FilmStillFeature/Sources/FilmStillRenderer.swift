@@ -160,11 +160,16 @@ public actor FilmStillRenderer {
                 image.clampedToExtent().transformed(by: fill, highQualityDownsample: true).cropped(to: canvas)
             }
             sample = place(source)
-            cell = PrintComposition.Cell(reference: key.extent, movingRect: canvas) { place(grade.apply(to: $0)) }
+            let visible = canvas.applying(fill.inverted()).intersection(key.extent)
+            cell = PrintComposition.Cell(reference: key.extent, movingRect: canvas, visible: visible) {
+                place(grade.apply(to: $0))
+            }
         } else {
             let fit = FitLayout(source, canvas: canvas)
             sample = source
-            cell = PrintComposition.Cell(reference: key.extent, movingRect: fit.bounds) { fit.compose(grade.apply(to: $0)) }
+            cell = PrintComposition.Cell(reference: key.extent, movingRect: fit.bounds, visible: key.extent) {
+                fit.compose(grade.apply(to: $0))
+            }
         }
         // 잘린 바깥 부분과 전체 보기의 흐린 복제 여백은 색 표본에 포함하지 않는다.
         let palette = cover.paper == .palette
@@ -227,7 +232,8 @@ public actor FilmStillRenderer {
                 image.clampedToExtent().transformed(by: transform, highQualityDownsample: true).cropped(to: cell)
             }
             rows.append(place(source))
-            cells.append(PrintComposition.Cell(reference: keys[index].extent, movingRect: cell) {
+            let visible = cell.applying(transform.inverted()).intersection(keys[index].extent)
+            cells.append(PrintComposition.Cell(reference: keys[index].extent, movingRect: cell, visible: visible) {
                 place(grade.apply(to: $0))
             })
         }
@@ -362,6 +368,8 @@ struct PrintComposition {
         let reference: CGRect
         /// 실제로 움직이는 영역(Core Image 좌표, 좌하단 원점).
         let movingRect: CGRect
+        /// 칸에 보이는 원본 영역(`reference` 좌표). 움직임이 없는 칸은 이 안에서 확대한다.
+        let visible: CGRect
         /// 색감을 입히기 전의 원본 → 칸에 놓인 사진.
         let place: (CIImage) -> CIImage
     }

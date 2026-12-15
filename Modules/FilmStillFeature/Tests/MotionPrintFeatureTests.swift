@@ -15,8 +15,7 @@ struct MotionPrintFeatureTests {
     nonisolated private static func output(pages: Int, period: Int = 90, windows: [ClosedRange<Double>?]? = nil) -> MotionPrintOutput {
         let names = pages == 1 ? ["ChalNa"] : (1...pages).map { "ChalNa-0\($0)" }
         return MotionPrintOutput(
-            pages: names.map { .init(url: URL(fileURLWithPath: "/tmp/\($0).mp4"), poster: Data([9]),
-                                     period: period, moves: true) },
+            pages: names.map { .init(url: URL(fileURLWithPath: "/tmp/\($0).mp4"), poster: Data([9]), period: period) },
             windows: windows ?? Array(repeating: 1.0...4.0, count: pages))
     }
 
@@ -203,7 +202,7 @@ struct MotionPrintFeatureTests {
         await store.finish()
     }
 
-    @Test func livePhotosLoadOnceAndPlainPhotosStayStill() async throws {
+    @Test func livePhotosLoadOnceAndPlainPhotosZoomInstead() async throws {
         let input = try photos(live: [true, false, true])
         let loads = LockIsolated<[String]>([])
         let requests = LockIsolated<[MotionRequest]>([])
@@ -231,21 +230,23 @@ struct MotionPrintFeatureTests {
         await store.receive(\.motionLoaded)
         await store.receive(\.motionRendered)
         #expect(loads.value == ["live-0", "live-2"])
-        #expect(store.state.stillPhotoNumbers == [2])
+        #expect(store.state.zoomPhotoNumbers == [2])
         #expect(requests.value.last?.clips == [URL(fileURLWithPath: "/tmp/live-0.mov"), nil,
                                                URL(fileURLWithPath: "/tmp/live-2.mov")])
 
-        // 한 컷에서 일반 사진을 고르면 칩이 숨고 사진 인화로 돌아간다. 켠 상태는 남는다.
+        // 한 컷에서 일반 사진을 골라도 영상으로 남는다. 그 사진만 확대·축소 안내가 붙는다.
         await store.send(.stripModeChanged(false))
         await store.receive(\.frameRendered)
         await store.receive(\.motionRendered)
         await store.send(.photoSelected(1))
         await store.receive(\.frameRendered)
-        #expect(!store.state.canMove && !store.state.isMotionOutput && store.state.motion.isOn)
+        await store.receive(\.motionRendered)
+        #expect(store.state.canMove && store.state.isMotionOutput && store.state.zoomPhotoNumbers == [2])
+        #expect(requests.value.last.map { if case .single(1.0, _) = $0.layout { true } else { false } } == true)
         await store.send(.photoSelected(2))
         await store.receive(\.frameRendered)
         await store.receive(\.motionRendered)
-        #expect(store.state.isMotionOutput && store.state.motion.output != nil)
+        #expect(store.state.isMotionOutput && store.state.motion.output != nil && store.state.zoomPhotoNumbers.isEmpty)
         #expect(loads.value.count == 2)
         await store.finish()
     }
@@ -274,7 +275,36 @@ struct MotionPrintFeatureTests {
         #expect(!store.state.motion.loadFailed)
         await store.receive(\.motionLoaded)
         await store.receive(\.motionRendered)
-        #expect(store.state.isMotionOutput && store.state.stillPhotoNumbers == [2])
+        #expect(store.state.isMotionOutput && store.state.zoomPhotoNumbers == [2])
+        await store.finish()
+    }
+
+    @Test func plainPhotosAloneStillMoveByZooming() async throws {
+        let input = try photos(live: [false, false, false])
+        let requests = LockIsolated<[MotionRequest]>([])
+        let source = photoSource(input) { request, _ in
+            requests.withValue { $0.append(request) }
+            return Self.output(pages: 1)
+        }
+        let store = TestStore(initialState: FilmStillFeature.State(photos: input)) { FilmStillFeature() } withDependencies: {
+            $0.continuousClock = ImmediateClock()
+            $0.photoPrintSource = { _ in source }
+            $0.printMotionLoader = { _, _ in
+                Issue.record("일반 사진은 불러올 움직임이 없다")
+                return nil
+            }
+        }
+        store.exhaustivity = .off
+        await store.send(.task)
+        await store.receive(\.frameRendered)
+        #expect(store.state.isStrip && store.state.canMove)
+
+        await store.send(.motionToggled)
+        await store.receive(\.motionLoaded)
+        await store.receive(\.motionRendered)
+        #expect(store.state.isMotionOutput && !store.state.motion.loadFailed && store.state.motion.output != nil)
+        #expect(store.state.zoomPhotoNumbers == [1, 2, 3])
+        #expect(requests.value.count == 1 && requests.value[0].clips == [nil, nil, nil])
         await store.finish()
     }
 

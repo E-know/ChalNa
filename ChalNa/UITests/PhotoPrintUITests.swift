@@ -257,9 +257,10 @@ final class PhotoPrintUITests: XCTestCase {
         }
     }
 
-    /// Live Photo 두 장과 일반 사진 한 장을 Live, 일반, Live 순서로 고른다.
+    /// Live Photo 두 장과 일반 사진 한 장을 Live, 일반, Live 순서로 고른다. 세 칸이 모두 움직인다.
+    /// 일반 사진 칸은 천천히 확대·축소되고 안내 문구에 번호가 나온다.
     /// 시뮬레이터 보관함에 Live Photo가 없으면 건너뛴다(대표 JPEG와 쌍 MOV를 `simctl addmedia`로 넣는다).
-    func testLivePhotosBecomeMovingPrintsAndPlainPhotoStaysStill() throws {
+    func testLivePhotosAndPlainPhotoAllMoveInTheStrip() throws {
         let options = PHFetchOptions()
         options.predicate = NSPredicate(format: "(mediaSubtypes & %d) != 0", PHAssetMediaSubtype.photoLive.rawValue)
         try XCTSkipUnless(PHAsset.fetchAssets(with: .image, options: options).count >= 2,
@@ -283,9 +284,9 @@ final class PhotoPrintUITests: XCTestCase {
         XCTAssertTrue(share.wait(for: \.label, toEqual: "영상 공유", timeout: 10), share.label)
         XCTAssertTrue(share.wait(for: \.isEnabled, toEqual: true, timeout: 60))
         XCTAssertFalse(progress.exists)
-        let still = app.staticTexts["filmStill.stillPhotos"].firstMatch
-        XCTAssertTrue(still.exists)
-        XCTAssertTrue(still.label.contains("2번"), still.label)
+        let zoom = app.staticTexts["filmStill.zoomPhotos"].firstMatch
+        XCTAssertTrue(zoom.exists)
+        XCTAssertTrue(zoom.label.contains("2번") && zoom.label.contains("확대"), zoom.label)
         saveScreenshot("motion-strip", in: app)
 
         tap(app.buttons["filmStill.series"].firstMatch)
@@ -293,7 +294,7 @@ final class PhotoPrintUITests: XCTestCase {
         XCTAssertTrue(save.wait(for: \.label, toEqual: "영상 3개 저장", timeout: 10), save.label)
         XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 90))
         tap(app.buttons["photoPrint.slot.1"].firstMatch)
-        saveScreenshot("motion-series-still-page", in: app)
+        saveScreenshot("motion-series-zoom-page", in: app)
         let before = savedVideos()
         tap(save)
         XCTAssertTrue(app.staticTexts["filmStill.saved"].firstMatch.waitForExistence(timeout: 20))

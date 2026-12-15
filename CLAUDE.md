@@ -104,7 +104,8 @@ External(SPM): ComposableArchitecture(TCA) · FirebaseAnalytics
 - 단위 테스트에 `FilmStillFeatureTests`, `FilmDetailFeatureTests`를 포함한다.
 - **움직이는 인화**(설계: `docs/plans/2026-12-14-moving-print.md`, 저장소에 강제 추가된 유일한 `docs/` 파일)는 인화지·글자는 멈추고 사진 칸 안 장면만 반복하는 MP4를 만든다. 미리보기 좌상단 칩(기본 꺼짐, ‘내 사진 스타일’에 저장하지 않음)으로 켜고, 이어 보기에서는 숨긴다.
   - 정지 인화와 영상은 같은 배치 `PrintComposition`(한 컷 `fullFrameComposition`, 합본 `stripComposition`)을 쓴다. 정지 JPEG는 대표 프레임으로 `composition.image` 한 번, 영상은 프레임마다 같은 함수다 — WYSIWYG가 구조로 보장된다.
-  - 반복 계산은 `MotionLoop`(30fps · 최대 90 · 최소 30 · 겹침 12 · 2주기), 필름의 장면 전환 찾기는 `MotionRangeFinder` 순수 함수다. 쓰기는 `FilmStillRenderer+Motion`이 한 주기를 H.264로 인코딩한 뒤 패스스루로 2회 이어 붙인다.
+  - 반복 계산은 `MotionLoop`(30fps · 최대 90 · 최소 30 · 겹침 12 · 2주기), 필름의 장면 전환 찾기는 `MotionRangeFinder` 순수 함수다.
+  - **모든 칸이 움직인다.** 반복할 영상이 없는 칸(일반 사진, 쌍 영상을 못 받은 Live Photo, 1.4초 미만 필름 장면)은 `MotionDrift`가 보이는 영역(`PrintComposition.Cell.visible`) 안의 기준점에서 최대 5% 확대했다 돌아온다. 0번 프레임은 배율 1이라 정지 인화와 같고, 칩은 파노라마만 빼고 항상 보인다. 안내 문구는 `zoomPhotoNumbers`다. 쓰기는 `FilmStillRenderer+Motion`이 한 주기를 H.264로 인코딩한 뒤 패스스루로 2회 이어 붙인다.
   - **색**: 출력에 BT.709 태그를 붙이고 `CVImageBufferCreateColorSpaceFromAttachments`로 만든 색 공간으로 렌더한다. `CGColorSpace.itur_709`나 sRGB 수치 그대로는 재생 화면이 정지 JPEG보다 밝아진다. 겹침은 sRGB 부호화 값에서 섞는다(선형광에서 섞으면 겹침 끝에서 밝기가 한 번에 떨어진다).
   - 영상은 정지 렌더가 끝난 뒤에만 만들고(`renderMotion`), 편집하면 `stopMotion`으로 취소·폐기한다. 버튼 문구·상태 줄·저장 경로는 `State.isMotionOutput` 하나로 고른다.
   - 사진 입력의 Live Photo는 `PrintPhotoSet.livePhotos`(선택기 항목)로 기억하고, 칩을 처음 켤 때 `printMotionLoader`(앱 셸이 `PhotosService.PrintLivePhotoMotion` 주입, 읽기 권한 없이 `PHLivePhoto` 전송)로 쌍 영상을 꺼낸다. 대표 순간은 쌍 영상의 `still-image-time` 메타데이터다.

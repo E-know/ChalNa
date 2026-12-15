@@ -217,13 +217,13 @@ public struct FilmStillView: View {
             if store.isPanorama { PanoramaPagePicker(store: store) }
             StillTools(store: store)
                 .disabled(isSaving)
-            if !store.stillPhotoNumbers.isEmpty {
-                let numbers = store.stillPhotoNumbers.map(String.init).joined(separator: "·")
-                Text("\(numbers)번은 일반 사진이라 멈춘 채로 저장해요")
+            if !store.zoomPhotoNumbers.isEmpty {
+                let numbers = store.zoomPhotoNumbers.map(String.init).joined(separator: "·")
+                Text("\(numbers)번은 Live Photo 움직임이 없어 천천히 확대·축소돼요")
                     .font(ChalNaTypography.label)
                     .foregroundStyle(ChalNaColor.textSecondary)
                     .multilineTextAlignment(.center)
-                    .accessibilityIdentifier("filmStill.stillPhotos")
+                    .accessibilityIdentifier("filmStill.zoomPhotos")
             }
             if store.photoCount > 1, !store.isStrip, store.isGrading || store.isDesigningCover || store.isFraming {
                 PhotoStripSelector(store: store)

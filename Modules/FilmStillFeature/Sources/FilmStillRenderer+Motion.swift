@@ -23,7 +23,6 @@ extension FilmStillRenderer {
         let composition: PrintComposition
         let streams: () throws -> [MotionCellStream]
         let period: Int
-        let moves: Bool
         let windows: [ClosedRange<Double>?]
     }
 
@@ -56,7 +55,7 @@ extension FilmStillRenderer {
                     progress(Double(base + frame) / total)
                 }
                 done += page.period
-                output.append(.init(url: url, poster: poster, period: page.period, moves: page.moves))
+                output.append(.init(url: url, poster: poster, period: page.period))
             }
             try Task.checkCancellation()
             return MotionPrintOutput(pages: output, windows: pages.flatMap(\.windows))
@@ -96,18 +95,28 @@ extension FilmStillRenderer {
                 let composition = try fullFrameComposition(cell.still, format: request.format, grade: request.grade,
                                                            cover: request.cover, framing: framing,
                                                            page: index + 1, pageCount: keys.count)
-                return page(String(format: "ChalNa-%02d", index + 1), composition: composition, cells: [cell])
+                return page(String(format: "ChalNa-%02d", index + 1), composition: composition, cells: [cell],
+                            firstSlot: index)
             }
         }
     }
 
-    /// 한 장의 칸들이 공통 주기로 반복하도록 계획한다. 움직이는 칸이 없으면 3초 동안 멈춘 영상이다.
-    private func page(_ name: String, composition: PrintComposition, cells: [MotionCell]) -> MotionPage {
-        let moving = cells.filter { $0.clip != nil }
-        let period = MotionLoop.sharedPeriod(available: moving.map(\.range.count))
+    /// 한 장의 칸들이 공통 주기로 반복하도록 계획한다. 반복할 영상이 없는 칸(일반 사진, 너무 짧은 장면)은
+    /// 같은 주기로 천천히 확대했다 돌아온다. 그런 칸만 있으면 주기는 3초다.
+    /// `firstSlot` 은 첫 칸의 확대 기준점 순서다. 연작은 장마다 한 칸이라 장 순서를 넘긴다.
+    private func page(_ name: String, composition: PrintComposition, cells: [MotionCell],
+                      firstSlot: Int = 0) -> MotionPage {
+        let shared = MotionLoop.sharedPeriod(available: cells.filter { $0.clip != nil }.map(\.range.count))
+        let period = shared ?? MotionLoop.maxPeriod
         let plans = cells.map { cell -> MotionLoopPlan? in
-            guard cell.clip != nil, let period else { return nil }
-            return MotionLoop.plan(range: cell.range, key: cell.key, period: period)
+            guard cell.clip != nil, let shared else { return nil }
+            return MotionLoop.plan(range: cell.range, key: cell.key, period: shared)
+        }
+        let drifts = zip(plans, composition.cells).enumerated().map { slot, pair -> MotionDrift? in
+            let (plan, cell) = pair
+            guard plan == nil else { return nil }
+            let visible = cell.visible.isEmpty || cell.visible.isNull ? cell.reference : cell.visible
+            return MotionDrift(visible: visible, slot: firstSlot + slot, period: period)
         }
         let fps = Double(MotionLoop.fps)
         let windows = zip(cells, plans).map { cell, plan -> ClosedRange<Double>? in
@@ -116,9 +125,12 @@ extension FilmStillRenderer {
         }
         return MotionPage(
             name: name, composition: composition,
-            streams: { zip(cells, plans).map { MotionCellStream(still: $0.still, clip: $0.clip, plan: $1) } },
-            period: plans.contains { $0 != nil } ? (period ?? MotionLoop.maxPeriod) : MotionLoop.maxPeriod,
-            moves: plans.contains { $0 != nil },
+            streams: {
+                cells.indices.map {
+                    MotionCellStream(still: cells[$0].still, clip: cells[$0].clip, plan: plans[$0], drift: drifts[$0])
+                }
+            },
+            period: period,
             windows: windows
         )
     }

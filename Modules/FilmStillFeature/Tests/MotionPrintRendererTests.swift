@@ -23,7 +23,7 @@ struct MotionPrintRendererTests {
         let output = try await renderer.motionPrint(request)
         try Self.keep(output, name: "film-single")
         let page = try #require(output.pages.first)
-        #expect(output.pages.count == 1 && page.period == 90 && page.moves)
+        #expect(output.pages.count == 1 && page.period == 90)
         // 0..<180 전체가 한 장면이다. 대표 90번이 가운데에 오도록 39번부터 읽는다.
         let window = try #require(output.windows.first ?? nil)
         #expect(abs(window.lowerBound - 39.0 / 30) < 1e-9 && abs(window.upperBound - 141.0 / 30) < 1e-9)
@@ -106,17 +106,17 @@ struct MotionPrintRendererTests {
             MotionRequest(layout: .series(strip, framings: []), format: .feed, grade: .init(),
                           cover: .init(paper: .white, title: "")))
         #expect(output.pages.map(\.url.lastPathComponent) == ["ChalNa-01.mp4", "ChalNa-02.mp4", "ChalNa-03.mp4"])
-        #expect(output.pages.allSatisfy { $0.moves && $0.period == 90 })
+        #expect(output.pages.allSatisfy { $0.period == 90 })
         for page in output.pages {
             #expect(FileManager.default.fileExists(atPath: page.url.path))
             #expect(try await Self.read(page.url, stride: 30).first?.height == 1350)
         }
     }
 
-    @Test func livePhotoMovesFromItsStillImageTimeAndPlainPhotosStayStill() async throws {
+    @Test func livePhotoMovesFromItsStillImageTimeAndPlainPhotosZoomGently() async throws {
         let live = try await Self.movie(frames: 90, stillImageTime: 1.0)
         defer { try? FileManager.default.removeItem(at: live) }
-        let photos = try PrintPhotoSet(images: [Self.photo(gray: 90), Self.photo(gray: 200), Self.photo(gray: 90)],
+        let photos = try PrintPhotoSet(images: [Self.photo(gray: 90), Self.gradientPhoto(), Self.photo(gray: 90)],
                                        thumbnails: [Data([1]), Data([2]), Data([3])])
         let renderer = FilmStillRenderer(photos: photos)
         let clip = try await FilmStillRenderer.livePhotoClip(live)
@@ -128,7 +128,6 @@ struct MotionPrintRendererTests {
             MotionRequest(layout: .series(strip, framings: []), format: .story, grade: .init(),
                           cover: .init(), clips: [live, nil, live]))
         try Self.keep(output, name: "live-series")
-        #expect(output.pages.map(\.moves) == [true, false, true])
         // 3초 쌍 영상이면 2.6초 주기, 대표 사진은 30번 프레임이다.
         #expect(output.pages[0].period == 78)
         #expect(output.windows.allSatisfy { $0 == nil })
@@ -136,9 +135,69 @@ struct MotionPrintRendererTests {
         let first = try await Self.read(output.pages[0].url)
         #expect(abs(Int(first[0].center.r) - Int(source[30].center.r)) <= 4)
         #expect(Set(first.map { Int($0.center.r) / 8 }).count > 4)
+        // 일반 사진 장은 3초 동안 확대했다 돌아온다. 0번은 정지 인화와 같고 둘째 주기는 첫째와 같다.
+        #expect(output.pages[1].period == 90)
         let plain = try await Self.read(output.pages[1].url)
         #expect(plain.count == 180)
-        #expect(plain.allSatisfy { abs(Int($0.center.r) - 200) <= 4 })
+        let photo = PrintCoverGeometry(format: .story, paper: PrintCover().paper).photoInCoreImage
+        // 기준점(가로 35%)에서 먼 오른쪽 끝은 확대할수록 더 왼쪽(어두운 쪽) 원본을 보여 준다.
+        let x = Int(photo.maxX - photo.width * 0.05), y = plain[0].height / 2
+        let edge = plain.map { Int($0.pixel(x: x, y: y).r) }
+        let still = try Self.decode(output.pages[1].poster)
+        #expect(abs(edge[0] - Int(Self.pixel(still, x: x, y: y).r)) <= 3)
+        #expect(edge[0] - edge[45] >= 4, "가운데 주기에서 확대돼야 한다: \(edge[0]) → \(edge[45])")
+        #expect(abs(edge[0] - edge[90]) <= 2 && abs(edge[45] - edge[135]) <= 2)
+        // 한 프레임씩 조금씩 바뀌고 주기 경계에서 튀지 않는다.
+        let steps = (1..<edge.count).map { abs(edge[$0] - edge[$0 - 1]) }
+        #expect(steps.allSatisfy { $0 <= 3 }, "\(steps)")
+    }
+
+    @Test func photoStripMovesEveryCellEvenWithoutLivePhotos() async throws {
+        let photos = try PrintPhotoSet(images: [Self.gradientPhoto(), Self.gradientPhoto(), Self.gradientPhoto()],
+                                       thumbnails: [Data([1]), Data([2]), Data([3])])
+        let renderer = FilmStillRenderer(photos: photos)
+        let strip = FilmStripSelection(frames: (0..<3).map { FilmStripFrame(seconds: Double($0)) }, paper: .light)
+        let output = try await renderer.motionPrint(
+            MotionRequest(layout: .strip(strip), format: .story, grade: .init(), cover: .init(), clips: [nil, nil, nil]))
+        try Self.keep(output, name: "photo-strip-zoom")
+        let page = try #require(output.pages.first)
+        #expect(page.period == 90 && output.windows == [nil, nil, nil])
+        let frames = try await Self.read(page.url)
+        #expect(frames.count == 180)
+        let geometry = FilmStripGeometry(format: .story, paper: PrintCover().paper, count: 3)
+        for index in 0..<3 {
+            let rect = geometry.rect(for: index)
+            // 칸마다 기준점이 달라 더 먼 쪽 가장자리가 더 많이 바뀐다.
+            let shifts = [rect.minX + rect.width * 0.05, rect.maxX - rect.width * 0.05].map { x -> Int in
+                let values = frames.map { Int($0.pixel(x: Int(x), y: Int(rect.midY)).r) }
+                #expect(abs(values[0] - values[90]) <= 2 && abs(values[45] - values[135]) <= 2, "칸 \(index) 둘째 주기")
+                return abs(values[0] - values[45])
+            }
+            #expect(shifts.max()! >= 4, "칸 \(index)가 확대돼야 한다: \(shifts)")
+        }
+        // 칸 사이 종이는 멈춰 있다.
+        let gap = Int(geometry.rect(for: 0).maxY) + 6
+        let paper = frames.map { Int($0.pixel(x: 540, y: gap).r) }
+        #expect(paper.allSatisfy { abs($0 - paper[0]) <= 3 })
+    }
+
+    @Test func filmCellTooShortToLoopZoomsInstead() async throws {
+        // 0..<20 은 0.7초라 반복할 수 없다. 이 칸은 3초 동안 확대했다 돌아온다.
+        let url = try await Self.movie(frames: 180, cutAt: 20)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let renderer = FilmStillRenderer(url: url)
+        let output = try await renderer.motionPrint(
+            MotionRequest(layout: .single(key: 10.0 / 30, framing: .init()), format: .story,
+                          grade: .init(), cover: .init()))
+        let page = try #require(output.pages.first)
+        #expect(page.period == 90 && output.windows == [nil])
+        #expect(try await Self.read(page.url, stride: 30).count == 6)
+        #if DEBUG
+        // 검사 도구는 이 칸을 움직이는 칸으로 검사한다.
+        let layout = page.url.deletingLastPathComponent().appendingPathComponent("ChalNa.layout.json")
+        let json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: layout)) as? [String: Any])
+        #expect((json["moving"] as? [[Double]])?.count == 1)
+        #endif
     }
 
     @Test func newRequestsReplaceTheFilesOfTheOldOne() async throws {
@@ -223,12 +282,12 @@ struct MotionPrintRendererTests {
         return try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
     }
 
-    private static func pixel(_ image: CGImage) -> (r: UInt8, g: UInt8, b: UInt8) {
+    private static func pixel(_ image: CGImage, x: Int? = nil, y: Int? = nil) -> (r: UInt8, g: UInt8, b: UInt8) {
         var rgba = [UInt8](repeating: 0, count: 4)
         let context = CGContext(data: &rgba, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
                                 space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-        let crop = image.cropping(to: CGRect(x: image.width / 2, y: image.height / 2, width: 1, height: 1))!
+        let crop = image.cropping(to: CGRect(x: x ?? image.width / 2, y: y ?? image.height / 2, width: 1, height: 1))!
         context.draw(crop, in: CGRect(x: 0, y: 0, width: 1, height: 1))
         return (rgba[0], rgba[1], rgba[2])
     }
@@ -240,6 +299,20 @@ struct MotionPrintRendererTests {
         let value = CGFloat(gray) / 255
         context.setFillColor(CGColor(srgbRed: value, green: value, blue: value, alpha: 1))
         context.fill(CGRect(x: 0, y: 0, width: 360, height: 640))
+        return try #require(context.makeImage())
+    }
+
+    /// 왼쪽 검정에서 오른쪽 흰색으로 밝아지는 사진. 확대하면 칸 가장자리의 밝기가 바뀐다.
+    private static func gradientPhoto() throws -> CGImage {
+        let width = 360, height = 640
+        let context = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                             space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        for column in 0..<width {
+            let value = CGFloat(column) / CGFloat(width - 1)
+            context.setFillColor(CGColor(srgbRed: value, green: value, blue: value, alpha: 1))
+            context.fill(CGRect(x: column, y: 0, width: 1, height: height))
+        }
         return try #require(context.makeImage())
     }
 

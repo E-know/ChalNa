@@ -127,26 +127,23 @@ public struct FilmStillFeature {
             }
         }
 
-        func photoMoves(_ index: Int) -> Bool {
+        /// Live Photo의 움직임을 쓰는 사진인지. 불러오기 전에는 선택기에서 확인한 값을 쓴다.
+        func photoHasLiveMotion(_ index: Int) -> Bool {
             guard let photos else { return true }
             if let clips = motion.clips { return clips.indices.contains(index) && clips[index] != nil }
             return photos.isLive(index)
         }
 
-        /// 칩 표시. 필름은 항상, 사진은 현재 결과에 Live Photo가 있을 때만 움직일 수 있다.
-        public var canMove: Bool {
-            guard isReady, mode != .panorama else { return false }
-            guard photos != nil else { return true }
-            return outputPhotoIndices.contains(where: photoMoves)
-        }
+        /// 칩 표시. 파노라마를 뺀 모든 결과가 움직인다. Live Photo가 아닌 칸은 천천히 확대·축소된다.
+        public var canMove: Bool { isReady && mode != .panorama }
 
         /// 버튼 문구·상태 줄·저장 경로를 고르는 단일 기준.
         public var isMotionOutput: Bool { motion.isOn && canMove }
 
-        /// 움직이는 결과에서 멈춘 채로 저장되는 사진 번호(1부터).
-        public var stillPhotoNumbers: [Int] {
+        /// 움직이는 결과에서 Live Photo 움직임 대신 천천히 확대·축소되는 사진 번호(1부터).
+        public var zoomPhotoNumbers: [Int] {
             guard isMotionOutput, !motion.isLoading else { return [] }
-            return outputPhotoIndices.filter { !photoMoves($0) }.map { $0 + 1 }
+            return outputPhotoIndices.filter { !photoHasLiveMotion($0) }.map { $0 + 1 }
         }
 
         /// 지금 미리보기에 보이는 장의 영상.
@@ -535,8 +532,8 @@ public struct FilmStillFeature {
                 guard state.motion.isLoading, let photos = state.photos, clips.count == photos.images.count else { return .none }
                 state.motion.isLoading = false
                 let live = photos.images.indices.filter(photos.isLive)
-                if live.allSatisfy({ clips[$0] == nil }) {
-                    // 다음에 칩을 켜면 다시 불러온다.
+                if !live.isEmpty, live.allSatisfy({ clips[$0] == nil }) {
+                    // Live Photo를 하나도 받지 못했다(대개 오프라인). 다음에 칩을 켜면 다시 불러온다.
                     state.motion.isOn = false
                     state.motion.loadFailed = true
                     return .none
