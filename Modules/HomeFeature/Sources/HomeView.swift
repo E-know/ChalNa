@@ -242,16 +242,10 @@ public struct HomeView: View {
     }
 
     private var primaryAction: some View {
-        // 두 버튼은 같은 너비다. 한 줄에 다 들어가지 않으면 주 행동인 새 필름 만들기를 위로 쌓는다.
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                PhotoPrintButton { pickingPhotos = true }.frame(maxWidth: .infinity)
-                makeFilmButton.frame(maxWidth: .infinity)
-            }
-            VStack(spacing: 8) {
-                makeFilmButton
-                PhotoPrintButton { pickingPhotos = true }
-            }
+        // 두 버튼은 같은 너비다. 글자를 줄여도 한 줄에 들어가지 않으면 주 행동인 새 필름 만들기를 위로 쌓는다.
+        HomeActionRow(spacing: 8) {
+            PhotoPrintButton { pickingPhotos = true }
+            makeFilmButton
         }
     }
 
@@ -279,5 +273,54 @@ public struct HomeView: View {
         }
         .buttonStyle(.chalNa(.primary, size: .lg, fillWidth: true))
         .accessibilityIdentifier("home.newFilm")
+    }
+}
+
+/// 버튼 둘을 같은 너비로 한 줄에 놓는다. 버튼마다 자연 너비의 `shrink` 배까지는 글자를 줄여(버튼의
+/// `minimumScaleFactor`) 한 줄에 두고, 그보다 좁으면 둘째 버튼을 위로 올려 위아래로 쌓는다.
+/// `ViewThatFits`는 자연 너비로만 견줘서 이름이 긴 언어나 펼친 화면의 좁은 열에서 너무 일찍 쌓였다.
+private struct HomeActionRow: Layout {
+    var spacing: CGFloat
+    /// 버튼 안 글자가 0.72~0.74배까지 줄어드는 것을 버튼 전체 너비(여백·아이콘 포함)로 옮긴 값.
+    var shrink: CGFloat = 0.8
+
+    private func fitsRow(width: CGFloat, subviews: Subviews) -> Bool {
+        guard subviews.count > 1 else { return true }
+        let natural = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        return natural * shrink <= columnWidth(width, count: subviews.count)
+    }
+
+    private func columnWidth(_ width: CGFloat, count: Int) -> CGFloat {
+        max(0, (width - spacing * CGFloat(count - 1)) / CGFloat(count))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let natural = subviews.map { $0.sizeThatFits(.unspecified) }
+        let width = proposal.width ?? (natural.map(\.width).max() ?? 0) * CGFloat(subviews.count)
+            + spacing * CGFloat(max(0, subviews.count - 1))
+        if fitsRow(width: width, subviews: subviews) {
+            let column = ProposedViewSize(width: columnWidth(width, count: subviews.count), height: nil)
+            return CGSize(width: width, height: subviews.map { $0.sizeThatFits(column).height }.max() ?? 0)
+        }
+        let row = ProposedViewSize(width: width, height: nil)
+        let heights = subviews.map { $0.sizeThatFits(row).height }
+        return CGSize(width: width, height: heights.reduce(0, +) + spacing * CGFloat(max(0, subviews.count - 1)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        if fitsRow(width: bounds.width, subviews: subviews) {
+            let column = columnWidth(bounds.width, count: subviews.count)
+            for (index, subview) in subviews.enumerated() {
+                subview.place(at: CGPoint(x: bounds.minX + CGFloat(index) * (column + spacing), y: bounds.minY),
+                              proposal: ProposedViewSize(width: column, height: bounds.height))
+            }
+            return
+        }
+        var y = bounds.minY
+        for subview in subviews.reversed() {
+            let size = subview.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+            subview.place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(width: bounds.width, height: size.height))
+            y += size.height + spacing
+        }
     }
 }
