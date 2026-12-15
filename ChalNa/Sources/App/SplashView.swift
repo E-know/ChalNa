@@ -1,4 +1,5 @@
 import DesignSystem
+import Models
 import SwiftUI
 
 /// 부팅 화면 ‘셔터’.
@@ -14,10 +15,12 @@ struct SplashView: View {
     var body: some View {
         ChalNaShutterView(
             progress: progress,
-            // 닫히기 전은 어느 언어에서나 ‘찰나’, 다시 열린 뒤는 앱 언어의 이름이다
-            // (문자열 카탈로그의 `찰나` 항목: 영어·일본어 ChalNa).
+            // 닫히기 전은 어느 언어에서나 ‘찰나’, 다시 열린 뒤는 앱에서 고른 언어의 이름이다
+            // (문자열 카탈로그의 `찰나` 항목: 영어·일본어 ChalNa). 고른 적이 없으면 기기 언어를 따른다.
+            // 이 뷰는 RootView 바깥이라 `\.locale` 환경값을 받지 못한다. `Text("찰나")` 로 두면
+            // 기기 언어를 따라가므로 고른 언어의 번들에서 직접 읽는다.
             title: Text(verbatim: "찰나"),
-            invertedTitle: Text("찰나"),
+            invertedTitle: Text(verbatim: String(localized: "찰나", bundle: AppLocalization.bundle)),
             movesBlades: !reduceMotion
         )
         .ignoresSafeArea()

@@ -4,24 +4,50 @@ import XCTest
 final class SplashUITests: XCTestCase {
     func testKorean_NameStaysChalNaInHangul() {
         continueAfterFailure = false
-        let app = launch(language: "ko", locale: "ko_KR")
+        let app = launch(system: "ko", app: "ko")
         XCTAssertEqual(settledTitle(in: app, expected: "찰나"), "찰나")
         reachHome(in: app)
     }
 
     func testEnglish_NameBecomesTheEnglishAppName() {
         continueAfterFailure = false
-        let app = launch(language: "en", locale: "en_US")
+        let app = launch(system: "en", app: "en")
         XCTAssertEqual(settledTitle(in: app, expected: "ChalNa"), "ChalNa")
         reachHome(in: app)
     }
 
-    private func launch(language: String, locale: String) -> XCUIApplication {
+    /// 기기는 한국어인데 앱 언어만 영어로 바꾼 경우. 이름은 기기 언어가 아니라 앱 언어를 따른다.
+    func testAppLanguageEnglishOnKoreanDevice_NameFollowsTheAppLanguage() {
+        continueAfterFailure = false
+        let app = launch(system: "ko", app: "en")
+        XCTAssertEqual(settledTitle(in: app, expected: "ChalNa"), "ChalNa")
+    }
+
+    func testAppLanguageKoreanOnEnglishDevice_NameFollowsTheAppLanguage() {
+        continueAfterFailure = false
+        let app = launch(system: "en", app: "ko")
+        XCTAssertEqual(settledTitle(in: app, expected: "찰나"), "찰나")
+    }
+
+    /// 앱 언어를 고른 적이 없으면(처음 실행) 기기 언어를 따른다.
+    func testNoAppLanguageChosen_NameFollowsTheDeviceLanguage() {
+        continueAfterFailure = false
+        let app = launch(system: "ja", app: "system")
+        XCTAssertEqual(settledTitle(in: app, expected: "ChalNa"), "ChalNa")
+    }
+
+    /// - Parameters:
+    ///   - system: 기기 언어.
+    ///   - app: 앱에서 고른 언어. `system` 은 고른 적이 없는 처음 상태와 같다.
+    private func launch(system: String, app language: String) -> XCUIApplication {
+        let locales = ["ko": "ko_KR", "en": "en_US", "ja": "ja_JP"]
         let app = XCUIApplication()
         app.launchEnvironment["CHALNA_APP_MODE"] = "devMock"
         // 이름을 읽을 동안 부팅 화면을 붙잡아 둔다. 테스트 러너가 앱이 한가해지기를 기다리는 데만 3~4초를 쓴다.
         app.launchEnvironment["CHALNA_SPLASH_HOLD"] = "12"
-        app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", locale, "-appLanguage", language]
+        app.launchArguments = [
+            "-AppleLanguages", "(\(system))", "-AppleLocale", locales[system] ?? "ko_KR", "-appLanguage", language,
+        ]
         app.launch()
         return app
     }

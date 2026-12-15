@@ -68,22 +68,73 @@ struct ChalNaShutterTests {
         #expect(covered.count == points.count)
     }
 
-    @Test func testBlades_FourMeetLikeAPinwheel() {
+    @Test func testBlades_MeetLikeAPinwheel() {
         let size = sizes[0]
-        for opening in [CGFloat(0), 0.2, 0.5] {
-            let shutter = ChalNaShutter(size: size, opening: opening)
-            var seen = Set<Int>()
-            for point in grid(size, step: 11) {
-                let blade = shutter.blade(at: point)
-                #expect((blade != nil) == shutter.covers(point), "열림 \(opening), \(point)")
-                guard let blade else { continue }
-                seen.insert(blade)
-                // 가운데를 축으로 사분의 일 바퀴 돌린 자리는 다음 날개가 가린다.
-                let dx = point.x - shutter.center.x, dy = point.y - shutter.center.y
-                let turned = CGPoint(x: shutter.center.x - dy, y: shutter.center.y + dx)
-                #expect(shutter.blade(at: turned) == (blade + 1) % 4, "열림 \(opening), \(point)")
+        for count in [4, 6] {
+            for opening in [CGFloat(0), 0.2, 0.5] {
+                let shutter = ChalNaShutter(size: size, opening: opening, blades: count)
+                let turn = 2 * CGFloat.pi / CGFloat(count)
+                var seen = Set<Int>()
+                for point in grid(size, step: 11) {
+                    let blade = shutter.blade(at: point)
+                    #expect((blade != nil) == shutter.covers(point), "열림 \(opening), \(point)")
+                    let dx = point.x - shutter.center.x, dy = point.y - shutter.center.y
+                    // 다 닫힌 한가운데는 모든 날개가 겹치는 점이라 뺀다.
+                    guard let blade, dx * dx + dy * dy > 16 else { continue }
+                    seen.insert(blade)
+                    // 가운데를 축으로 날개 한 장만큼 돌린 자리는 다음 날개가 가린다.
+                    let turned = CGPoint(
+                        x: shutter.center.x + dx * cos(turn) - dy * sin(turn),
+                        y: shutter.center.y + dx * sin(turn) + dy * cos(turn)
+                    )
+                    #expect(shutter.blade(at: turned) == (blade + 1) % count, "날개 \(count), 열림 \(opening), \(point)")
+                }
+                #expect(seen == Set(0..<count), "날개 \(count), 열림 \(opening)")
             }
-            #expect(seen == [0, 1, 2, 3], "열림 \(opening)")
+        }
+    }
+
+    /// 날개 안쪽 모서리는 직선이 아니라 구멍을 감싸는 둥근 선이다.
+    @Test func testBlades_InnerEdgeIsCurvedAroundTheHole() {
+        let shutter = ChalNaShutter(size: sizes[0], opening: 0.4)
+        for index in 0..<shutter.blades {
+            let tip = shutter.tip(index), root = shutter.root(index)
+            let outward = CGVector(dx: (root.x - tip.x) / shutter.reach, dy: (root.y - tip.y) / shutter.reach)
+            // 날개 끝에서 조금만 바깥이면 날개 밑이고, 조금만 안쪽이면 구멍이다.
+            #expect(shutter.isUnder(index, CGPoint(x: tip.x + outward.dx, y: tip.y + outward.dy)))
+            #expect(!shutter.isUnder(index, CGPoint(x: tip.x - outward.dx, y: tip.y - outward.dy)))
+            // 끝에서 옆으로 가면 날개가 가운데 쪽으로 휘어 들어와 구멍을 감싼다.
+            // 모서리가 직선이라면 끝과 같은 깊이까지만 가려진다.
+            let side: CGFloat = 120
+            let depth = side * side / (2 * shutter.edgeRadius)
+            #expect(depth > 5)
+            for sign in [CGFloat(-1), 1] {
+                let along = CGPoint(x: tip.x - outward.dy * side * sign, y: tip.y + outward.dx * side * sign)
+                #expect(shutter.isUnder(index, CGPoint(x: along.x - outward.dx * (depth - 1),
+                                                      y: along.y - outward.dy * (depth - 1))))
+                #expect(!shutter.isUnder(index, CGPoint(x: along.x - outward.dx * (depth + 1),
+                                                       y: along.y - outward.dy * (depth + 1))))
+            }
+        }
+    }
+
+    /// 날개는 곧장 밀려 들어오지 않고 돌면서 들어온다. 닫히는 내내 같은 방향으로 돈다.
+    @Test func testBlades_TurnWhileClosing() {
+        let size = sizes[0]
+        var previous = ChalNaShutter(size: size, opening: 1).rotation
+        for step in stride(from: 99, through: 0, by: -1) {
+            let rotation = ChalNaShutter(size: size, opening: CGFloat(step) / 100).rotation
+            #expect(rotation > previous)
+            previous = rotation
+        }
+        let turned = (previous - ChalNaShutter(size: size, opening: 1).rotation) * 180 / .pi
+        #expect((40...60).contains(turned), "\(turned)")
+    }
+
+    @Test func testSixBlades_OpenAndClosedLikeFour() {
+        for size in sizes {
+            #expect(!grid(size).contains { ChalNaShutter(size: size, opening: 1, blades: 6).covers($0) })
+            #expect(grid(size).allSatisfy { ChalNaShutter(size: size, opening: 0, blades: 6).covers($0) })
         }
     }
 

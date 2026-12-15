@@ -16,11 +16,12 @@ struct ChalNaShutterRenderTests {
     private let ink = (r: 0x21, g: 0x1F, b: 0x1C)
 
     private func image(
-        progress: CGFloat, size: CGSize, inverted: String = "ChalNa", movesBlades: Bool = true, scale: CGFloat = 1
+        progress: CGFloat, size: CGSize, inverted: String = "ChalNa", movesBlades: Bool = true, scale: CGFloat = 1,
+        blades: Int = ChalNaShutter.bladeCount
     ) throws -> CGImage {
         let view = ChalNaShutterView(
             progress: progress, title: Text(verbatim: "찰나"), invertedTitle: Text(verbatim: inverted),
-            movesBlades: movesBlades
+            movesBlades: movesBlades, blades: blades
         )
         .frame(width: size.width, height: size.height)
         let renderer = ImageRenderer(content: view)
@@ -47,10 +48,8 @@ struct ChalNaShutterRenderTests {
         abs(a.r - b.r) <= 3 && abs(a.g - b.g) <= 3 && abs(a.b - b.b) <= 3
     }
 
-    private func bladeColors() -> [(r: Int, g: Int, b: Int)] {
-        (ChalNaShutterPalette.bladeHexes + [ChalNaShutterPalette.edgeHex]).map {
-            (Int(($0 >> 16) & 0xFF), Int(($0 >> 8) & 0xFF), Int($0 & 0xFF))
-        }
+    private func progress(at seconds: Double) -> CGFloat {
+        CGFloat(seconds / ChalNaShutterTimeline.duration)
     }
 
     /// 첫 프레임은 글자 없는 종이색이다. 런치 화면과 같은 그림이다.
@@ -64,7 +63,7 @@ struct ChalNaShutterRenderTests {
     }
 
     @Test func testBeforeTheShutter_PaperWithInkTitle() throws {
-        let image = try image(progress: 0.45, size: size)
+        let image = try image(progress: 0.4, size: size)
         #expect(isNear(try pixel(image, x: 4, y: 4), paper))
         // 가운데 줄 어딘가에 먹색 글자가 있다.
         let row = image.height / 2
@@ -72,20 +71,37 @@ struct ChalNaShutterRenderTests {
         #expect(hasInk)
     }
 
-    @Test func testShut_BladesCoverEverything() throws {
-        // 닫힌 채 머무는 사이의 한가운데
-        let shutAt = CGFloat((0.25 + 0.4 + 0.24 + 0.03) / ChalNaShutterTimeline.duration)
-        #expect(ChalNaShutterTimeline.opening(progress: shutAt) == 0)
-        let image = try image(progress: shutAt, size: size)
-        let blades = bladeColors()
-        for y in stride(from: 3, to: image.height, by: 13) {
-            for x in stride(from: 3, to: image.width, by: 13) {
-                let color = try pixel(image, x: x, y: y)
-                #expect(!isNear(color, paper) && !isNear(color, ink), "(\(x), \(y)): \(color)")
-                // 날개 모서리의 가는 선은 이웃 색과 섞이므로 밝기 범위로 본다.
-                let low = blades.map(\.r).min()! - 3, high = blades.map(\.r).max()! + 3
-                #expect((low...high).contains(color.r), "(\(x), \(y)): \(color)")
+    /// 다 닫힌 사이에는 날개만 보인다. 화면이 뒤집히기 직전과 직후의 그림이 같아야 뒤집힘이 보이지 않는다.
+    @Test func testShut_BladesHideTheFlip() throws {
+        let before = progress(at: ChalNaShutterTimeline.shutStart + 0.01)
+        let after = progress(at: ChalNaShutterTimeline.openStart - 0.01)
+        #expect(ChalNaShutterTimeline.opening(progress: before) == 0)
+        #expect(ChalNaShutterTimeline.opening(progress: after) == 0)
+        #expect(!ChalNaShutterTimeline.isInverted(progress: before))
+        #expect(ChalNaShutterTimeline.isInverted(progress: after))
+        let paperSide = try image(progress: before, size: size), inkSide = try image(progress: after, size: size)
+        let brightest = Int((ChalNaShutterPalette.edgeHex >> 16) & 0xFF) + 3
+        var tones = Set<Int>()
+        for y in stride(from: 1, to: paperSide.height, by: 9) {
+            for x in stride(from: 1, to: paperSide.width, by: 9) {
+                let color = try pixel(paperSide, x: x, y: y)
+                #expect(color == (try pixel(inkSide, x: x, y: y)), "(\(x), \(y))")
+                #expect(color.r <= brightest, "(\(x), \(y)): \(color)")
+                tones.insert(color.r)
             }
+        }
+        // 날개는 한 색으로 칠한 면이 아니다. 끝에서 뿌리로 어두워지고 이웃 날개의 그림자를 받는다.
+        #expect(tones.count >= 8, "\(tones.sorted())")
+    }
+
+    /// 닫히는 중에는 가운데가 뚫려 있고 화면 모퉁이는 날개에 덮여 있다.
+    @Test func testClosing_HoleInTheMiddleAndBladesAtTheCorners() throws {
+        let seconds = ChalNaShutterTimeline.closeStart
+            + (ChalNaShutterTimeline.shutStart - ChalNaShutterTimeline.closeStart) * 0.8
+        let image = try image(progress: progress(at: seconds), size: size)
+        #expect(isNear(try pixel(image, x: image.width / 2, y: image.height / 2 - 40), paper))
+        for (x, y) in [(3, 3), (image.width - 4, 3), (3, image.height - 4), (image.width - 4, image.height - 4)] {
+            #expect(try pixel(image, x: x, y: y).r < 0x80, "(\(x), \(y))")
         }
     }
 
@@ -100,15 +116,13 @@ struct ChalNaShutterRenderTests {
 
     /// 동작 줄이기: 날개가 없고, 가운데쯤에서 두 화면이 섞여 있다.
     @Test func testWithoutBlades_CrossFades() throws {
-        #expect(isNear(try pixel(try image(progress: 0.45, size: size, movesBlades: false), x: 4, y: 4), paper))
+        #expect(isNear(try pixel(try image(progress: 0.4, size: size, movesBlades: false), x: 4, y: 4), paper))
         #expect(isNear(try pixel(try image(progress: 1, size: size, movesBlades: false), x: 4, y: 4), ink))
-        let middle = try pixel(try image(progress: 0.75, size: size, movesBlades: false), x: 4, y: 4)
-        #expect(middle.r > ink.r + 20 && middle.r < paper.r - 20, "\(middle)")
-        let blades = bladeColors()
-        let mid = try image(progress: 0.72, size: size, movesBlades: false)
-        let corner = try pixel(mid, x: 4, y: 4), other = try pixel(mid, x: mid.width - 5, y: 4)
-        // 날개가 있으면 모퉁이마다 색이 다르다. 겹침에서는 바탕이 한 색이다.
-        #expect(isNear(corner, other), "\(corner) / \(other) / \(blades)")
+        let mid = try image(progress: 0.75, size: size, movesBlades: false)
+        let corner = try pixel(mid, x: 4, y: 4), other = try pixel(mid, x: mid.width - 5, y: mid.height - 5)
+        #expect(corner.r > ink.r + 20 && corner.r < paper.r - 20, "\(corner)")
+        // 날개가 있으면 자리마다 밝기가 다르다. 겹침에서는 바탕이 한 색이다.
+        #expect(isNear(corner, other), "\(corner) / \(other)")
     }
 
     @Test(.enabled(if: inspectDirectory != nil))
@@ -116,22 +130,30 @@ struct ChalNaShutterRenderTests {
         let directory = URL(fileURLWithPath: try #require(Self.inspectDirectory), isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let portrait = CGSize(width: 393, height: 852)
-        func write(_ name: String, progress: CGFloat, size: CGSize, inverted: String = "ChalNa",
-                   movesBlades: Bool = true) throws {
-            let image = try image(progress: progress, size: size, inverted: inverted,
-                                  movesBlades: movesBlades, scale: 2)
+        func write(_ name: String, at seconds: Double, size: CGSize = portrait, inverted: String = "ChalNa",
+                   movesBlades: Bool = true, blades: Int = ChalNaShutter.bladeCount) throws {
+            let image = try image(progress: progress(at: seconds), size: size, inverted: inverted,
+                                  movesBlades: movesBlades, scale: 2, blades: blades)
             let data = try #require(UIImage(cgImage: image).pngData())
             try data.write(to: directory.appendingPathComponent("\(name).png"))
         }
-        let duration = ChalNaShutterTimeline.duration
-        let times: [Double] = [0, 0.12, 0.45, 0.73, 0.81, 0.87, 0.92, 0.98, 1.04, 1.14, duration]
+        let closeStart = ChalNaShutterTimeline.closeStart, shutStart = ChalNaShutterTimeline.shutStart
+        let openStart = ChalNaShutterTimeline.openStart, duration = ChalNaShutterTimeline.duration
+        func closing(_ x: Double) -> Double { closeStart + (shutStart - closeStart) * x }
+        func opening(_ x: Double) -> Double { openStart + (duration - openStart) * x }
+        let times: [Double] = [
+            0, closeStart, closing(0.4), closing(0.6), closing(0.78), closing(0.92), shutStart + 0.01,
+            openStart - 0.01, opening(0.06), opening(0.16), opening(0.3), opening(0.5), duration,
+        ]
         for (index, time) in times.enumerated() {
-            try write(String(format: "shutter-%02d", index), progress: CGFloat(time / duration), size: portrait)
-            try write(String(format: "fade-%02d", index), progress: CGFloat(time / duration), size: portrait,
-                      movesBlades: false)
+            try write(String(format: "shutter-%02d", index), at: time)
+            try write(String(format: "six-%02d", index), at: time, blades: 6)
         }
-        try write("end-ko", progress: 1, size: portrait, inverted: "찰나")
-        try write("landscape-mid", progress: CGFloat(0.81 / duration), size: CGSize(width: 852, height: 393))
-        try write("landscape-end", progress: 1, size: CGSize(width: 852, height: 393))
+        for (index, time) in [closeStart, closing(0.6), shutStart, opening(0.3), duration].enumerated() {
+            try write(String(format: "fade-%02d", index), at: time, movesBlades: false)
+        }
+        try write("end-ko", at: duration, inverted: "찰나")
+        try write("landscape-mid", at: closing(0.78), size: CGSize(width: 852, height: 393))
+        try write("landscape-end", at: duration, size: CGSize(width: 852, height: 393))
     }
 }
