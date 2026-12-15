@@ -10,6 +10,7 @@ public enum AnalyticsEvent: Sendable, Equatable {
     case timelineOpened
     case exportScreenOpened
     case filmDetailOpened(filmID: UUID)
+    case livePhotoGuideOpened(source: LivePhotoGuideSourceTag)
 
     // 미디어 선택 funnel
     case clipsConfirmed(count: Int)
@@ -43,6 +44,7 @@ public enum AnalyticsEvent: Sendable, Equatable {
         case .timelineOpened:      return "timeline_opened"
         case .exportScreenOpened:  return "export_screen_opened"
         case .filmDetailOpened:    return "film_detail_opened"
+        case .livePhotoGuideOpened: return "live_photo_guide_opened"
         case .clipsConfirmed:      return "clips_confirmed"
         case .exportStarted:       return "export_started"
         case .exportCompleted:     return "export_completed"
@@ -63,6 +65,8 @@ public enum AnalyticsEvent: Sendable, Equatable {
         case .homeViewed, .newVlogTapped, .timelineOpened, .exportScreenOpened, .vlogSavedToLibrary, .settingsOpened:
             return [:]
         case let .mediaPickerOpened(source):
+            return ["source": .string(source.rawValue)]
+        case let .livePhotoGuideOpened(source):
             return ["source": .string(source.rawValue)]
         case let .clipsConfirmed(count):
             return ["count": .int(count)]
@@ -92,6 +96,12 @@ public enum AnalyticsEvent: Sendable, Equatable {
 public enum MediaPickerSourceTag: String, Sendable {
     case photoLibrary = "photo_library"
     case devFixtures = "dev_fixtures"
+}
+
+/// 촬영 안내를 연 자리.
+public enum LivePhotoGuideSourceTag: String, Sendable {
+    case homeEmpty = "home_empty"
+    case home = "home"
 }
 
 /// Analytics 파라미터에 허용되는 primitive value.

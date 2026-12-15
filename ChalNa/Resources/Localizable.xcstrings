@@ -9084,6 +9084,516 @@
           }
         }
       }
+    },
+    "Live Photo 찍는 법" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How to shoot Live Photos"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live Photosの撮り方"
+          }
+        }
+      }
+    },
+    "%lld단계" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Step %lld"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ステップ%lld"
+          }
+        }
+      }
+    },
+    "LIVE 표시가 사라질 때까지 그대로" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hold still until LIVE disappears"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LIVE表示が消えるまでそのまま"
+          }
+        }
+      }
+    },
+    "Live Photo가 켜지지 않을 때" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If Live Photo won't turn on"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live Photosがオンにならないとき"
+          }
+        }
+      }
+    },
+    "Live Photo는 셔터를 누르기 1.5초 전부터 누른 뒤 1.5초까지, 3초를 소리와 함께 담아요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Live Photo captures 3 seconds with sound: 1.5 seconds before you tap the shutter and 1.5 seconds after."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live Photosは、シャッターを押す1.5秒前から押した1.5秒後までの3秒間を、音と一緒に記録します。"
+          }
+        }
+      }
+    },
+    "ProRAW나 HEIF 최대가 켜져 있으면 Live Photo를 찍을 수 없어요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live Photo isn't available when ProRAW or HEIF Max is on."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ProRAWまたはHEIF（最大）がオンのときは、Live Photosを撮影できません。"
+          }
+        }
+      }
+    },
+    "길게 누르면 동영상 촬영이 시작돼요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Holding it down starts recording a video."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "長押しするとビデオ撮影が始まります。"
+          }
+        }
+      }
+    },
+    "꺼 둔 Live Photo가 계속 꺼져 있다면 설정 > 카메라 > 설정 유지에서 Live Photo를 확인해 보세요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If Live Photo stays off after you've turned it off, check Live Photo in Settings > Camera > Preserve Settings."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オフにしたLive Photosがオフのままのときは、「設定」＞「カメラ」＞「設定を保持」で「Live Photos」を確認してください。"
+          }
+        }
+      }
+    },
+    "꺼짐" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オフ"
+          }
+        }
+      }
+    },
+    "누르기 전 1.5초" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1.5 s before"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "押す前の1.5秒"
+          }
+        }
+      }
+    },
+    "누르기 전 1.5초도 함께 담겨요. 구도를 잡고 하나, 둘 센 뒤 눌러 보세요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The 1.5 seconds before you tap are captured too. Frame the shot, count one, two, then tap."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "押す前の1.5秒も一緒に記録されます。構図を決めて、いち、に、と数えてから押してみましょう。"
+          }
+        }
+      }
+    },
+    "누르기 전에도 잠깐 멈추기" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pause before you tap, too"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "押す前にも少し止まる"
+          }
+        }
+      }
+    },
+    "누른 뒤 1.5초" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1.5 s after"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "押した後の1.5秒"
+          }
+        }
+      }
+    },
+    "버튼에 빗금이 있으면 꺼진 상태예요. 눌러서 켜 주세요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If the button has a slash through it, Live Photo is off. Tap it to turn it on."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ボタンに斜線が入っていたらオフです。タップしてオンにしてください。"
+          }
+        }
+      }
+    },
+    "버튼이 보이지 않으면 사진 모드 글자를 위로 쓸어올려 Live를 켜세요. 설정 > 카메라 > 표시기에서 Live Photo를 켜 두면 버튼이 항상 보여요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If you don't see the button, swipe up from Photo mode and turn on Live. To keep the button on screen, go to Settings > Camera > Indicators and turn on Live Photo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ボタンが見当たらないときは、写真モードの文字を上にスワイプして「LIVE」をオンにします。「設定」＞「カメラ」＞「インジケータ」で「Live Photos」をオンにしておくと、ボタンが常に表示されます。"
+          }
+        }
+      }
+    },
+    "셔터 앞뒤 1.5초까지 담는 요령" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capture the 1.5 seconds around the shutter"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "シャッター前後の1.5秒まで残すコツ"
+          }
+        }
+      }
+    },
+    "셔터 앞뒤의 소리가 같이 녹음돼요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sound from before and after the shutter is recorded along with it."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "シャッター前後の音も一緒に録音されます。"
+          }
+        }
+      }
+    },
+    "셔터를 짧게 한 번 눌러요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tap the shutter once, briefly."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "シャッターを短く1回タップします。"
+          }
+        }
+      }
+    },
+    "소리도 함께 담겨요" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sound is captured too"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音も一緒に記録されます"
+          }
+        }
+      }
+    },
+    "움직임이 있는 순간 고르기" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pick moments that move"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "動きのある瞬間を選ぶ"
+          }
+        }
+      }
+    },
+    "잘 찍는 법" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How to shoot well"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上手に撮るコツ"
+          }
+        }
+      }
+    },
+    "찍는 법" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How to shoot"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "撮り方"
+          }
+        }
+      }
+    },
+    "찍은 사진은 사진 앱에서 길게 누르면 움직임을 볼 수 있어요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In the Photos app, touch and hold a photo to see it move."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "撮った写真は、写真アプリで長押しすると動きを確認できます。"
+          }
+        }
+      }
+    },
+    "카메라 화면 그림. 화면 위쪽에 Live Photo 버튼이 있어요. 켜져 있으면 빗금이 없고, 꺼져 있으면 빗금이 있어요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Illustration of the camera screen. The Live Photo button is at the top. It has no slash when on and a slash through it when off."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カメラ画面のイラスト。画面上部に「Live Photos」ボタンがあります。オンのときは斜線がなく、オフのときは斜線が入ります。"
+          }
+        }
+      }
+    },
+    "카메라를 열고 사진 모드로 맞춰요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Camera and switch to Photo mode."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カメラを開いて写真モードにします。"
+          }
+        }
+      }
+    },
+    "켜짐" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オン"
+          }
+        }
+      }
+    },
+    "파도, 바람에 날리는 머리카락, 웃는 얼굴처럼 움직이는 장면이 잘 어울려요. 이 3초가 찰나의 움직이는 사진이 돼요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waves, hair in the wind, a laughing face: scenes with motion work best. These 3 seconds become your moving photo in ChalNa."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "波、風になびく髪、笑顔のように動きのある場面がよく合います。この3秒がChalNaの動く写真になります。"
+          }
+        }
+      }
+    },
+    "화면 위쪽의 Live Photo 버튼을 확인해요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check the Live Photo button at the top of the screen."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面上部の「Live Photos」ボタンを確認します。"
+          }
+        }
+      }
+    },
+    "셔터를 누르면 화면 위에 노란 LIVE 표시가 떠요. 표시가 떠 있는 동안은 아직 녹화 중이에요. 사라질 때까지 카메라를 내리지 마세요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When you tap the shutter, a yellow LIVE badge appears at the top of the screen. While it's showing, the camera is still recording. Keep the camera up until it's gone."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "シャッターを押すと、画面上部に黄色いLIVE表示が出ます。表示が出ている間はまだ録画中です。消えるまでカメラを下ろさないでください。"
+          }
+        }
+      }
+    },
+    "셔터를 누르면 화면 위에 노란 LIVE 표시가 1.5초 동안 떠 있다가 사라지는 그림." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Illustration: after the shutter is tapped, a yellow LIVE badge stays at the top of the screen for 1.5 seconds, then disappears."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "シャッターを押すと、画面上部に黄色いLIVE表示が1.5秒間出てから消えるイラスト。"
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

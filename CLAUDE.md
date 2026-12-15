@@ -113,6 +113,13 @@ External(SPM): ComposableArchitecture(TCA) · FirebaseAnalytics
   - 저장은 `videoWriter`(한 장)·`videosWriter`(연작, `VideoBatchWriter`가 먼저 모두 검사)다. 임시 파일은 `tmp/ChalNaMotion/<편집기>/<요청>/`이고 렌더러 해제와 앱 시작(`MotionPrintFiles.removeAll`)에서 지운다.
   - **영상은 눈으로 볼 수 없으므로 `scripts/motion-print-inspect.swift`로 검사한다**(DEBUG 빌드는 MP4 옆에 `layout.json`·`poster.jpg`를 남긴다). `MotionPrintRendererTests`는 `TEST_RUNNER_MOTION_INSPECT_DIR`를 주면 결과를 복사해 두므로 그 폴더에 검사 도구를 `--layout ... --strict`로 돌린다.
 
+### 촬영 안내 (Live Photo 찍는 법)
+
+- 설계는 `docs/plans/2026-12-15-live-photo-guide.md`다. 홈의 `LivePhotoGuideRow`(빈 보관함에서는 안내 문구 아래, 필름이 있으면 목록 맨 아래)가 `HomeFeature.State.showsLivePhotoGuide`를 켜고, `LivePhotoGuidePresentation`이 시트로 `LivePhotoGuideView`를 띄운다. 세 타입 모두 `FilmStillFeature`에 있어 편집기에도 같은 안내를 붙일 수 있다.
+- 카메라 그림은 Apple의 화면 그림을 쓰지 않고 SwiftUI로 직접 그린다(`LivePhotoGuideCamera.swift`). 그림은 글자 크기 설정에 따라 커지지 않고, 노란색은 그림 전용 토큰 `ChalNaColor.liveIndicator` 하나다.
+- iOS 26부터 카메라의 Live Photo 버튼 자리와 색이 달라서 `LivePhotoGuide.CameraStyle`이 그림과 2단계 도움말을 고른다. ‘잘 찍는 법’ 그림의 시간표는 순수 타입 `LivePhotoGuide.CaptureLoop`이고 `FilmStillFeatureTests/LivePhotoGuideTests`가 숫자로 검사한다. 동작 줄이기에서는 `LIVE` 표시가 떠 있는 `stillTime`의 멈춘 그림을 보인다.
+- 문구는 스펙의 출처 표에서 확인한 사실만 쓴다. `ChalNaUITests/LivePhotoGuideUITests`는 홈 → 시트 → 닫기의 도달성, 가장 큰 글자에서 `확인`이 화면 안에 있는지, 영어·일본어 제목을 확인한다.
+
 ### 런타임 흐름 (반드시 숙지)
 1. `ChalNaApp`(`@main`) `init` 에서 **Firebase 설정 + TCA dependency override + 저장 언어 적용(`AppLanguageStore` 초기화) + 구 설정 키 정리(`RemovedSettingsCleanup.run()`)**:
    - `GoogleService-Info.plist`(번들: `ChalNa/Resources/`)가 있으면 `FirebaseApp.configure()` 후 `FirebaseAnalyticsTracker`, 없으면 `NoopAnalyticsTracker` 로 `prepareDependencies { $0.analyticsTracker = ... }`.
