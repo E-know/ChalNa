@@ -18,7 +18,7 @@ struct MotionPrintRendererTests {
         let url = try await Self.movie(frames: 180)
         defer { try? FileManager.default.removeItem(at: url) }
         let renderer = FilmStillRenderer(url: url)
-        let request = MotionRequest(layout: .single(key: 3.0, framing: .init()), format: .story,
+        let request = MotionRequest(layout: .single(key: 3.0), format: .story,
                                     grade: .init(), cover: .init())
         let output = try await renderer.motionPrint(request)
         try Self.keep(output, name: "film-single")
@@ -56,7 +56,7 @@ struct MotionPrintRendererTests {
         let url = try await Self.movie(frames: 180, cutAt: 100)
         defer { try? FileManager.default.removeItem(at: url) }
         let renderer = FilmStillRenderer(url: url)
-        let request = MotionRequest(layout: .single(key: 110.0 / 30, framing: .init()), format: .feed,
+        let request = MotionRequest(layout: .single(key: 110.0 / 30), format: .feed,
                                     grade: .init(), cover: .init())
         let output = try await renderer.motionPrint(request)
         try Self.keep(output, name: "film-cut")
@@ -103,7 +103,7 @@ struct MotionPrintRendererTests {
         let renderer = FilmStillRenderer(url: url)
         let strip = FilmStripSelection(frames: [0.5, 2.0, 3.5].map { FilmStripFrame(seconds: $0) }, paper: .light)
         let output = try await renderer.motionPrint(
-            MotionRequest(layout: .series(strip, framings: []), format: .feed, grade: .init(),
+            MotionRequest(layout: .series(strip), format: .feed, grade: .init(),
                           cover: .init(paper: .white, title: "")))
         #expect(output.pages.map(\.url.lastPathComponent) == ["ChalNa-01.mp4", "ChalNa-02.mp4", "ChalNa-03.mp4"])
         #expect(output.pages.allSatisfy { $0.period == 90 })
@@ -113,7 +113,8 @@ struct MotionPrintRendererTests {
         }
     }
 
-    @Test func livePhotoMovesFromItsStillImageTimeAndPlainPhotosZoomGently() async throws {
+    /// Live Photo 칸은 대표 사진 시각부터 돌고, `길이 조절` 구간을 주면 그 안에서만 반복한다.
+    @Test func livePhotoCellStartsAtItsStillImageTimeAndTrimKeepsTheLoopInside() async throws {
         let live = try await Self.movie(frames: 90, stillImageTime: 1.0)
         defer { try? FileManager.default.removeItem(at: live) }
         let photos = try PrintPhotoSet(images: [Self.photo(gray: 90), Self.gradientPhoto(), Self.photo(gray: 90)],
@@ -122,41 +123,40 @@ struct MotionPrintRendererTests {
         let clip = try await FilmStillRenderer.livePhotoClip(live)
         let time = try #require(await FilmStillRenderer.stillImageTime(clip.asset))
         #expect(abs(time.seconds - 1.0) < 0.001)
-
-        let strip = FilmStripSelection(frames: (0..<3).map { FilmStripFrame(seconds: Double($0)) }, paper: .light)
-        let output = try await renderer.motionPrint(
-            MotionRequest(layout: .series(strip, framings: []), format: .story, grade: .init(),
-                          cover: .init(), clips: [live, nil, live]))
-        try Self.keep(output, name: "live-series")
-        // 3초 쌍 영상이면 2.6초 주기, 대표 사진은 30번 프레임이다.
-        #expect(output.pages[0].period == 78)
-        #expect(output.windows.allSatisfy { $0 == nil })
+        var strip = FilmStripSelection(frames: (0..<3).map { FilmStripFrame(seconds: Double($0)) }, paper: .light)
+        strip.layout = PrintLayout(shape: .threeRows)
+        // 같은 비율 세 장의 세 줄 채우기는 필름의 세 컷과 같은 칸이다.
+        let cell = FilmStripGeometry(format: .story, paper: PrintCover().paper, count: 3).rect(for: 0)
         let source = try await Self.read(live)
-        let first = try await Self.read(output.pages[0].url)
-        #expect(abs(Int(first[0].center.r) - Int(source[30].center.r)) <= 4)
-        #expect(Set(first.map { Int($0.center.r) / 8 }).count > 4)
-        // 일반 사진 장은 3초 동안 확대했다 돌아온다. 0번은 정지 인화와 같고 둘째 주기는 첫째와 같다.
-        #expect(output.pages[1].period == 90)
-        let plain = try await Self.read(output.pages[1].url)
-        #expect(plain.count == 180)
-        let photo = PrintCoverGeometry(format: .story, paper: PrintCover().paper).photoInCoreImage
-        // 기준점(가로 35%)에서 먼 오른쪽 끝은 확대할수록 더 왼쪽(어두운 쪽) 원본을 보여 준다.
-        let x = Int(photo.maxX - photo.width * 0.05), y = plain[0].height / 2
-        let edge = plain.map { Int($0.pixel(x: x, y: y).r) }
-        let still = try Self.decode(output.pages[1].poster)
-        #expect(abs(edge[0] - Int(Self.pixel(still, x: x, y: y).r)) <= 3)
-        #expect(edge[0] - edge[45] >= 4, "가운데 주기에서 확대돼야 한다: \(edge[0]) → \(edge[45])")
-        #expect(abs(edge[0] - edge[90]) <= 2 && abs(edge[45] - edge[135]) <= 2)
-        // 한 프레임씩 조금씩 바뀌고 주기 경계에서 튀지 않는다.
-        let steps = (1..<edge.count).map { abs(edge[$0] - edge[$0 - 1]) }
-        #expect(steps.allSatisfy { $0 <= 3 }, "\(steps)")
+
+        // 길이를 조절하지 않으면 3초 쌍 영상에서 2.6초 주기로, 대표 사진(30번)부터 돈다.
+        let whole = try await renderer.motionPrint(
+            MotionRequest(layout: .strip(strip), format: .story, grade: .init(), cover: .init(), clips: [live, nil, nil]))
+        try Self.keep(whole, name: "live-whole")
+        #expect(whole.pages[0].period == 78 && whole.windows == [nil, nil, nil])
+        let first = try await Self.read(whole.pages[0].url, stride: 30)[0].pixel(x: Int(cell.midX), y: Int(cell.midY))
+        #expect(abs(Int(first.r) - Int(source[30].center.r)) <= 4)
+
+        // 1.5~2.9초(45~86번)로 자르면 그 42프레임 안에서만 1초 주기로 돈다.
+        // 대표 사진이 구간 밖이라 구간 앞쪽에서 시작한다.
+        let trimmed = try await renderer.motionPrint(
+            MotionRequest(layout: .strip(strip), format: .story, grade: .init(), cover: .init(), clips: [live, nil, nil],
+                          trims: [1.5...2.9, nil, nil]))
+        try Self.keep(trimmed, name: "live-trim")
+        #expect(trimmed.pages[0].period == 30)
+        let values = try await Self.read(trimmed.pages[0].url).map { Int($0.pixel(x: Int(cell.midX), y: Int(cell.midY)).r) }
+        let low = Int(source[45].center.r), high = Int(source[86].center.r)
+        #expect(values.allSatisfy { $0 >= low - 4 && $0 <= high + 4 }, "\(low)...\(high) \(values)")
+        #expect(Set(values.map { $0 / 4 }).count > 3, "구간 안에서는 움직여야 한다")
+        #expect((0..<(values.count - 30)).allSatisfy { abs(values[$0] - values[$0 + 30]) <= 3 }, "1초마다 반복")
     }
 
     @Test func photoStripMovesEveryCellEvenWithoutLivePhotos() async throws {
         let photos = try PrintPhotoSet(images: [Self.gradientPhoto(), Self.gradientPhoto(), Self.gradientPhoto()],
                                        thumbnails: [Data([1]), Data([2]), Data([3])])
         let renderer = FilmStillRenderer(photos: photos)
-        let strip = FilmStripSelection(frames: (0..<3).map { FilmStripFrame(seconds: Double($0)) }, paper: .light)
+        var strip = FilmStripSelection(frames: (0..<3).map { FilmStripFrame(seconds: Double($0)) }, paper: .light)
+        strip.layout = PrintLayout(shape: .threeRows)
         let output = try await renderer.motionPrint(
             MotionRequest(layout: .strip(strip), format: .story, grade: .init(), cover: .init(), clips: [nil, nil, nil]))
         try Self.keep(output, name: "photo-strip-zoom")
@@ -225,7 +225,8 @@ struct MotionPrintRendererTests {
         let photos = try PrintPhotoSet(images: [Self.photo(gray: 90), Self.gradientPhoto(), Self.photo(gray: 90)],
                                        thumbnails: [Data([1]), Data([2]), Data([3])])
         let renderer = FilmStillRenderer(photos: photos)
-        let strip = FilmStripSelection(frames: (0..<3).map { FilmStripFrame(seconds: Double($0)) }, paper: .light)
+        var strip = FilmStripSelection(frames: (0..<3).map { FilmStripFrame(seconds: Double($0)) }, paper: .light)
+        strip.layout = PrintLayout(shape: .threeRows)
         let output = try await renderer.motionPrint(
             MotionRequest(layout: .strip(strip), format: .story, grade: .init(), cover: .init(),
                           clips: [long, nil, short]))
@@ -276,7 +277,7 @@ struct MotionPrintRendererTests {
         defer { try? FileManager.default.removeItem(at: url) }
         let renderer = FilmStillRenderer(url: url)
         let output = try await renderer.motionPrint(
-            MotionRequest(layout: .single(key: 10.0 / 30, framing: .init()), format: .story,
+            MotionRequest(layout: .single(key: 10.0 / 30), format: .story,
                           grade: .init(), cover: .init()))
         let page = try #require(output.pages.first)
         #expect(page.period == 90 && output.windows == [nil])
@@ -293,7 +294,7 @@ struct MotionPrintRendererTests {
         let url = try await Self.movie(frames: 90)
         defer { try? FileManager.default.removeItem(at: url) }
         let renderer = FilmStillRenderer(url: url)
-        let request = MotionRequest(layout: .single(key: 1.0, framing: .init()), format: .feed,
+        let request = MotionRequest(layout: .single(key: 1.0), format: .feed,
                                     grade: .init(), cover: .init())
         let first = try await renderer.motionPrint(request)
         let second = try await renderer.motionPrint(request)

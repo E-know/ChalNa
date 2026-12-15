@@ -17,33 +17,21 @@ public extension FilmPrint {
 struct StillTools: View {
     let store: StoreOf<FilmStillFeature>
 
-    /// 라이브 포토카드 합본에만 배치 탭이 있다.
-    private var showsLayout: Bool { store.photoCount > 1 && store.isStrip }
+    /// 라이브 포토카드에만 배치 탭이 있다.
+    private var showsLayout: Bool { store.photos != nil }
 
-    private var tabCount: Int {
-        if store.isPanorama { return 2 }
-        return 3 + (store.canFramePhoto || showsLayout ? 1 : 0)
-    }
+    private var tabCount: Int { 3 + (showsLayout ? 1 : 0) }
 
     var body: some View {
         HStack(spacing: 0) {
-            if store.isPanorama {
-                tab("구도", selected: !store.isGrading, id: "composition", action: .gradingChanged(false))
-            } else {
-                tab(store.photoCount == 0 ? "장면" : "사진",
-                    selected: !store.isGrading && !store.isDesigningCover && !store.isFraming && !store.isLayoutEditing,
-                    id: "scene", action: .gradingChanged(false))
-            }
-            if store.canFramePhoto {
-                tab("구도", selected: store.isFraming, id: "framing", action: .framingTapped)
-            }
+            tab(store.photos == nil ? "장면" : "사진",
+                selected: !store.isGrading && !store.isDesigningCover && !store.isLayoutEditing,
+                id: "scene", action: .gradingChanged(false))
             if showsLayout {
                 tab("배치", selected: store.isLayoutEditing, id: "layout", action: .layoutEditorChanged(true))
             }
             tab("색감", selected: store.isGrading, id: "color", action: .gradingChanged(true))
-            if !store.isPanorama {
-                tab("표지", selected: store.isDesigningCover, id: "cover", action: .coverEditorChanged(true))
-            }
+            tab("표지", selected: store.isDesigningCover, id: "cover", action: .coverEditorChanged(true))
         }
         .background(alignment: .bottom) { Rectangle().fill(ChalNaColor.border).frame(height: 1) }
     }
@@ -81,7 +69,7 @@ struct FilmPrintControls: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if store.photoCount > 1 { GradeScopeControls(store: store) }
+            if store.photos != nil { GradeScopeControls(store: store) }
             FilmColorPicker(grade: store.activeGrade, swatches: store.swatches, idPrefix: "filmStill",
                             select: { store.send(.printSelected($0)) },
                             intensityChanged: { store.send(.intensityChanged($0)) })
@@ -119,9 +107,7 @@ struct GradeScopeControls: View {
     @ViewBuilder private var note: some View {
         let numbers = store.overriddenPhotoNumbers
         if numbers.isEmpty {
-            if store.isStrip || store.isSeries {
-                Text(store.photoCount == 2 ? LocalizedStringKey("두 컷에 같은 색감을 적용해요") : "세 컷에 같은 색감을 적용해요")
-            }
+            Text(store.photoCount == 4 ? LocalizedStringKey("네 컷에 같은 색감을 적용해요") : "세 컷에 같은 색감을 적용해요")
         } else {
             Text("\(numbers.map(String.init).joined(separator: "·"))번 사진은 따로 정한 색감이에요")
         }
@@ -144,7 +130,8 @@ struct GradeScopeControls: View {
             .font(ChalNaTypography.label)
             .fontWeight(selected ? .bold : .medium)
             .foregroundStyle(selected ? ChalNaColor.textPrimary : ChalNaColor.textSecondary)
-            .frame(maxWidth: index == nil ? .infinity : 72, minHeight: 38)
+            // 네 장이면 번호 칸을 좁혀 `모든 사진`이 가장 작은 아이폰 폭에서도 한 줄에 남게 한다.
+            .frame(maxWidth: index == nil ? .infinity : (store.photoCount == 4 ? 56 : 72), minHeight: 38)
             .background(selected ? ChalNaColor.surfaceRaised : .clear, in: RoundedRectangle(cornerRadius: ChalNaRadius.xs))
             .contentShape(Rectangle())
         }

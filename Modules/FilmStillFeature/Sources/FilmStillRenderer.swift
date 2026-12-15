@@ -57,56 +57,15 @@ public actor FilmStillRenderer {
     }
 
     func jpeg(at seconds: Double, format: FilmStillFormat, grade: FilmGrade,
-              cover: PrintCover = .init(), framing: PrintFraming = .init()) async throws -> Data {
+              cover: PrintCover = .init()) async throws -> Data {
         guard let frame = try await frames(at: [seconds])[seconds] else { throw CocoaError(.fileReadCorruptFile) }
-        return try fullFrameJPEG(frame, format: format, grade: grade, cover: cover, framing: framing)
-    }
-
-    /// 같은 구도와 색감의 한 사진에서 4:5 페이지를 왼쪽부터 잘라 낸다.
-    func panoramaJPEGs(count: Int, position: Double, grade: FilmGrade) async throws -> [Data] {
-        try Task.checkCancellation()
-        guard case let .photos(photos) = input, photos.images.count == 1,
-              (2...3).contains(count), position.isFinite, (0...1).contains(position)
-        else { throw CocoaError(.coderInvalidValue) }
-
-        let source = grade.apply(to: sourceImage(photos.images[0]))
-        let format = FilmStillFormat.feed
-        let page = CGRect(x: 0, y: 0, width: format.width, height: format.height)
-        let width = page.width * CGFloat(count)
-        let scale = max(width / source.extent.width, page.height / source.extent.height)
-        let extraX = max(0, source.extent.width * scale - width)
-        let extraY = max(0, source.extent.height * scale - page.height)
-        // Core Image의 원점은 좌하단이다. 위치 0에서 왼쪽이나 위쪽이 보이도록 한다.
-        let transform = CGAffineTransform(
-            a: scale, b: 0, c: 0, d: scale,
-            tx: -extraX * CGFloat(position), ty: -extraY * CGFloat(1 - position)
-        )
-        let panorama = source.clampedToExtent().transformed(by: transform, highQualityDownsample: true)
-        var pages: [Data] = []
-        for index in 0..<count {
-            try Task.checkCancellation()
-            // 원본에서 각 경계를 반올림하면 이어지는 픽셀이 어긋난다. 출력 좌표에서만 자른다.
-            let data = try autoreleasepool {
-                let rect = page.offsetBy(dx: page.width * CGFloat(index), dy: 0)
-                let tile = panorama.cropped(to: rect)
-                    .transformed(by: CGAffineTransform(translationX: -rect.minX, y: 0))
-                return try context.filmJPEG(tile, colorSpace: colorSpace, quality: 0.95)
-            }
-            guard !data.isEmpty else { throw CocoaError(.fileWriteUnknown) }
-            pages.append(data)
-        }
-        try Task.checkCancellation()
-        return pages
+        return try fullFrameJPEG(frame, format: format, grade: grade, cover: cover)
     }
 
     /// 칸의 순서를 지키고 합본 구도는 적용하지 않는다. 표지가 있으면 각 사진의 순번을 새긴다.
     func seriesJPEGs(_ strip: FilmStripSelection, format: FilmStillFormat, grade: FilmGrade = .init(),
-                     cover: PrintCover = .init(), framing: [PrintFraming] = []) async throws -> [Data] {
+                     cover: PrintCover = .init()) async throws -> [Data] {
         try Task.checkCancellation()
-        if case let .photos(set) = input, !framing.isEmpty {
-            guard framing.count == set.images.count, framing.allSatisfy(\.isValid)
-            else { throw CocoaError(.coderInvalidValue) }
-        }
         let times = strip.frames.map(\.seconds)
         let sources = try await frames(for: strip)
         var photos: [Data] = []
@@ -118,15 +77,8 @@ public actor FilmStillRenderer {
                 continue
             }
             guard let frame = sources[time] else { throw CocoaError(.fileReadCorruptFile) }
-            // 구도는 연작의 쪽 번호가 아닌 선택 당시의 사진 인덱스에 귀속된다.
-            var layout = PrintFraming()
-            if case .photos = input, !framing.isEmpty {
-                guard let sourceIndex = Int(exactly: time), framing.indices.contains(sourceIndex)
-                else { throw CocoaError(.coderInvalidValue) }
-                layout = framing[sourceIndex]
-            }
             photos.append(try fullFrameJPEG(frame, format: format, grade: strip.frames[index].grade ?? grade, cover: cover,
-                                            framing: layout, page: index + 1, pageCount: times.count))
+                                            page: index + 1, pageCount: times.count))
         }
         try Task.checkCancellation()
         return photos
@@ -134,12 +86,12 @@ public actor FilmStillRenderer {
 
     /// 한 장씩 압축하고 다음 장을 시작하기 전에 중간 렌더링 자원을 해제한다.
     private func fullFrameJPEG(_ frame: CGImage, format: FilmStillFormat, grade: FilmGrade,
-                               cover: PrintCover, framing: PrintFraming, page: Int? = nil, pageCount: Int = 3) throws -> Data {
+                               cover: PrintCover, page: Int? = nil, pageCount: Int = 3) throws -> Data {
         try Task.checkCancellation()
         let data = try autoreleasepool {
             let source = sourceImage(frame)
             let composition = try fullFrameComposition(source, format: format, grade: grade, cover: cover,
-                                                       framing: framing, page: page, pageCount: pageCount)
+                                                       page: page, pageCount: pageCount)
             try Task.checkCancellation()
             return try context.filmJPEG(composition.image([source]), colorSpace: colorSpace, quality: 0.95)
         }
@@ -147,41 +99,21 @@ public actor FilmStillRenderer {
         return data
     }
 
-    /// 대표 프레임으로 고정된 인화지·팔레트·흐린 여백을 정하고, 사진 칸에 놓는 변환을 만든다.
+    /// 필름의 한 컷과 따로 저장. 대표 프레임으로 고정된 인화지·팔레트·흐린 여백을 정하고, 장면을 놓는 변환을 만든다.
+    /// 필름에서 뽑은 장면은 이미 구도와 글자가 확정되어 있어 자르지 않는다.
     /// 정지 JPEG와 움직이는 인화의 모든 프레임이 이 배치를 공유한다.
     func fullFrameComposition(_ key: CIImage, format: FilmStillFormat, grade: FilmGrade,
-                              cover: PrintCover, framing: PrintFraming, page: Int? = nil,
-                              pageCount: Int = 3) throws -> PrintComposition {
+                              cover: PrintCover, page: Int? = nil, pageCount: Int = 3) throws -> PrintComposition {
         // 같은 원본에 먼저 색감을 적용해야 피드의 흐린 여백도 같은 톤이 된다.
         let canvas = PrintCoverGeometry(format: format, paper: cover.paper).photoInCoreImage
         let source = grade.apply(to: key)
-        var fill: CGAffineTransform?
-        // 필름에서 뽑은 장면은 이미 구도와 글자가 확정되어 있다.
-        if case .photos = input, framing.fill {
-            guard framing.isValid else { throw CocoaError(.coderInvalidValue) }
-            fill = framing.fillTransform(from: source.extent, to: canvas)
+        let fit = FitLayout(source, canvas: canvas)
+        let cell = PrintComposition.Cell(reference: key.extent, movingRect: fit.bounds, visible: key.extent) {
+            fit.compose(grade.apply(to: $0))
         }
-        let cell: PrintComposition.Cell
-        let sample: CIImage
-        if let fill {
-            func place(_ image: CIImage) -> CIImage {
-                image.clampedToExtent().transformed(by: fill, highQualityDownsample: true).cropped(to: canvas)
-            }
-            sample = place(source)
-            let visible = canvas.applying(fill.inverted()).intersection(key.extent)
-            cell = PrintComposition.Cell(reference: key.extent, movingRect: canvas, visible: visible) {
-                place(grade.apply(to: $0))
-            }
-        } else {
-            let fit = FitLayout(source, canvas: canvas)
-            sample = source
-            cell = PrintComposition.Cell(reference: key.extent, movingRect: fit.bounds, visible: key.extent) {
-                fit.compose(grade.apply(to: $0))
-            }
-        }
-        // 잘린 바깥 부분과 전체 보기의 흐린 복제 여백은 색 표본에 포함하지 않는다.
+        // 흐린 복제 여백은 색 표본에 포함하지 않는다.
         let palette = cover.paper == .palette
-            ? try PrintPalette(photos: [sample], context: context, colorSpace: colorSpace) : nil
+            ? try PrintPalette(photos: [source], context: context, colorSpace: colorSpace) : nil
         let sheet = try cover.background(format: format, page: page, pageCount: pageCount, palette: palette)
         return PrintComposition(canvas: CGRect(x: 0, y: 0, width: format.width, height: format.height),
                                 background: sheet, cells: [cell], cropsToCanvas: false)
@@ -216,8 +148,9 @@ public actor FilmStillRenderer {
         let canvas = CGRect(x: 0, y: 0, width: format.width, height: format.height)
         let rects: [CGRect]
         var layout: PrintLayout?
-        if case .photos = input, let chosen = strip.layout {
+        if case .photos = input {
             // 라이브 포토카드: 사진 비율로 칸을 계산한다. 미리보기의 칸 터치 영역도 같은 함수를 쓴다.
+            guard let chosen = strip.layout else { throw CocoaError(.coderInvalidValue) }
             let area = PrintLayoutGeometry.area(format: format, paper: cover.paper)
             rects = PrintLayoutGeometry.rects(chosen.shape, aspects: keys.map { $0.extent.width / $0.extent.height },
                                               area: area, style: chosen.style)
@@ -241,17 +174,12 @@ public actor FilmStillRenderer {
             if layout != nil {
                 transform = selection.cell.transform(from: source.extent, to: cell)
             } else {
-                let geometry = FilmStripGeometry(format: format, paper: cover.paper, count: strip.frames.count)
+                // 필름의 세 컷은 장면을 위아래로만 민다.
                 let scale = max(cell.width / source.extent.width, cell.height / source.extent.height)
                 let position = CGFloat(selection.position)
                 let overflowY = source.extent.height * scale - cell.height
-                var tx = cell.midX - source.extent.midX * scale
-                if case .photos = input, geometry.isHorizontal(aspect: source.extent.width / source.extent.height) {
-                    let overflowX = source.extent.width * scale - cell.width
-                    tx -= overflowX * (position - 0.5)
-                }
                 transform = CGAffineTransform(
-                    a: scale, b: 0, c: 0, d: scale, tx: tx,
+                    a: scale, b: 0, c: 0, d: scale, tx: cell.midX - source.extent.midX * scale,
                     ty: cell.minY - overflowY * (1 - position)
                 )
             }
@@ -286,7 +214,8 @@ public actor FilmStillRenderer {
         case .movie:
             guard times.count == 3 else { throw CocoaError(.coderInvalidValue) }
         case let .photos(photos):
-            guard (2...3).contains(times.count), times.count == photos.images.count, Set(times).count == times.count
+            guard PrintPhotoSet.counts.contains(times.count), times.count == photos.images.count,
+                  Set(times).count == times.count
             else { throw CocoaError(.coderInvalidValue) }
         }
         return try await frames(at: times)
@@ -301,7 +230,8 @@ public actor FilmStillRenderer {
     /// 사진은 선택할 때 이미 축소했다. 영상은 현재 선택의 원본만 최대 세 장 보관한다.
     func frames(at seconds: [Double]) async throws -> [Double: CGImage] {
         try Task.checkCancellation()
-        guard seconds.allSatisfy(\.isFinite), seconds.count <= 3 else { throw CocoaError(.coderInvalidValue) }
+        guard seconds.allSatisfy(\.isFinite), seconds.count <= PrintPhotoSet.counts.upperBound
+        else { throw CocoaError(.coderInvalidValue) }
         let requested = Set(seconds)
         if case let .photos(photos) = input {
             return try requested.reduce(into: [:]) { result, time in

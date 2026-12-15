@@ -90,27 +90,6 @@ struct PhotoAdjustTests {
         #expect(PrintPhotoAdjust.nudged(PrintCellFraming(x: 1), dx: 0.1, dy: 0).x == 1)
     }
 
-    // MARK: - 한 컷의 채우기
-
-    @Test func singleFillZoomUsesTheCellTransform() throws {
-        let source = CGRect(x: 0, y: 0, width: 1600, height: 900)
-        let canvas = CGRect(x: 40, y: 60, width: 1000, height: 1000)
-        let framing = PrintFraming(fill: true, horizontal: 0.3, vertical: 0.8, zoom: 2.5)
-        #expect(framing.fillTransform(from: source, to: canvas) == framing.crop.transform(from: source, to: canvas))
-        // 1배의 예전 채우기와 같은 식이다.
-        let plain = PrintFraming(fill: true, horizontal: 0.3)
-        let transform = try #require(plain.fillTransform(from: source, to: canvas))
-        let scale = canvas.height / source.height
-        #expect(abs(transform.a - scale) < 0.0001)
-        #expect(abs(transform.tx - (canvas.minX - (source.width * scale - canvas.width) * 0.3)) < 0.001)
-        // 비율이 같으면 1배는 자를 것이 없어 전체 보기 경로를 쓰고, 키우면 자른다.
-        let square = CGRect(x: 0, y: 0, width: 800, height: 800)
-        #expect(PrintFraming(fill: true).fillTransform(from: square, to: canvas) == nil)
-        #expect(PrintFraming(fill: true, zoom: 2).fillTransform(from: square, to: canvas) != nil)
-        #expect(PrintFraming(fill: false, zoom: 2).fillTransform(from: square, to: canvas) == nil)
-        #expect(!PrintFraming(fill: true, zoom: 5).isValid && PrintFraming(fill: false, zoom: 5).isValid)
-    }
-
     // MARK: - 편집기
 
     private func photos(_ sizes: [(Int, Int)]) throws -> PrintPhotoSet {
@@ -124,16 +103,12 @@ struct PhotoAdjustTests {
         return try PrintPhotoSet(images: images, thumbnails: images.indices.map { Data([UInt8($0)]) })
     }
 
-    private nonisolated static func source(_ photos: PrintPhotoSet,
-                                           singles: LockIsolated<[PrintFraming]>) -> FilmStillSource {
+    private nonisolated static func source(_ photos: PrintPhotoSet) -> FilmStillSource {
         FilmStillSource(
             url: nil, photoID: photos.id, duration: { throw CocoaError(.featureUnsupported) },
-            jpeg: { key, _, _, _, framing in
-                singles.withValue { $0.append(framing) }
-                return Data("single-\(key)-\(framing.zoom)".utf8)
-            },
+            jpeg: { _, _, _, _ in throw CocoaError(.featureUnsupported) },
             stripJPEG: { strip, _, _, _ in Data("strip-\(strip.frames.map(\.cell.zoom))".utf8) },
-            seriesJPEGs: { _, _, _, _, framings in framings.map { Data("series-\($0.zoom)".utf8) } },
+            seriesJPEGs: { _, _, _, _ in throw CocoaError(.featureUnsupported) },
             swatches: { _ in FilmPrint.allCases.map { _ in Data([7]) } },
             thumbnails: { _ in [] }
         )
@@ -141,9 +116,8 @@ struct PhotoAdjustTests {
 
     @Test func stripCellOpensWithItsOwnCellAndKeepsTheAppliedFraming() async throws {
         let input = try photos([(16, 9), (9, 16), (12, 12)])
-        let singles = LockIsolated<[PrintFraming]>([])
         let store = Store(initialState: FilmStillFeature.State(photos: input)) { FilmStillFeature() } withDependencies: {
-            $0.photoPrintSource = { Self.source($0, singles: singles) }
+            $0.photoPrintSource = { Self.source($0) }
             $0.continuousClock = ContinuousClock()
         }
         await store.send(.task).finish()
@@ -159,7 +133,7 @@ struct PhotoAdjustTests {
         let applied = PrintCellFraming(zoom: 2.5, x: 0.2, y: 0.9)
         await store.send(.photoAdjusted(id: adjustment.id, applied)).finish()
         #expect(store.selectedCellFraming == applied && store.renderStrip?.frames[1].cell == applied)
-        #expect(store.photoAdjustment?.framing == applied)
+        #expect(store.photoAdjustment?.framing == applied && store.jpeg == Data("strip-[1.0, 2.5, 1.0]".utf8))
         // 화면을 연 뒤 다른 사진이 골라졌으면 받지 않는다.
         store.send(.selectFrame(0))
         await store.send(.photoAdjusted(id: adjustment.id, PrintCellFraming(zoom: 4))).finish()
@@ -171,34 +145,5 @@ struct PhotoAdjustTests {
         // 다른 탭에서는 칸 구도를 열지 않는다.
         await store.send(.gradingChanged(true)).finish()
         #expect(store.photoAdjustment == nil)
-    }
-
-    @Test func singleFillOpensWithThePhotoAreaAndRendersTheZoom() async throws {
-        let input = try photos([(16, 9), (9, 16)])
-        let singles = LockIsolated<[PrintFraming]>([])
-        let store = Store(initialState: FilmStillFeature.State(photos: input)) { FilmStillFeature() } withDependencies: {
-            $0.photoPrintSource = { Self.source($0, singles: singles) }
-            $0.continuousClock = ContinuousClock()
-        }
-        await store.send(.task).finish()
-        await store.send(.stripModeChanged(false)).finish()
-        await store.send(.framingTapped).finish()
-        // 전체 보기에서는 옮길 것이 없다.
-        #expect(store.isFraming && !store.activeFraming.fill && store.photoAdjustment == nil)
-        let id = input.photoIDs[store.selectedIndex]
-        await store.send(.photoAdjusted(id: id, PrintCellFraming(zoom: 2))).finish()
-        #expect(store.activeFraming == PrintFraming())
-
-        await store.send(.fillChanged(true)).finish()
-        let adjustment = try #require(store.photoAdjustment)
-        #expect(adjustment.cell == PrintCoverGeometry(format: store.format, paper: store.cover.paper).photo.size)
-        #expect(adjustment.framing == PrintCellFraming())
-        await store.send(.photoAdjusted(id: id, PrintCellFraming(zoom: 2, x: 0.25, y: 0.75))).finish()
-        let expected = PrintFraming(fill: true, horizontal: 0.25, vertical: 0.75, zoom: 2)
-        #expect(store.activeFraming == expected && singles.value.last == expected)
-        #expect(store.jpeg == Data("single-\(Double(store.selectedIndex))-2.0".utf8))
-        // 범위를 벗어난 값은 잘라서 받는다.
-        await store.send(.photoAdjusted(id: id, PrintCellFraming(zoom: 9, x: 2, y: -1))).finish()
-        #expect(store.activeFraming == PrintFraming(fill: true, horizontal: 1, vertical: 0, zoom: 4))
     }
 }

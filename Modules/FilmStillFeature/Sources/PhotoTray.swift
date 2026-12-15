@@ -3,14 +3,12 @@ import DesignSystem
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 라이브 포토카드의 사진 줄. 선택하고, 길게 눌러 끌어 순서를 바꾸고, 끝의 `+` 로 사진을 더한다.
-/// 사진 탭이 아닌 곳에서는 선택만 한다(`editable == false`).
+/// 라이브 포토카드의 사진 줄. 선택하고, 길게 눌러 끌어 순서를 바꾸고, 3장이면 끝의 `+` 로 한 장 더한다.
 ///
 /// 순서 바꾸기는 시스템 끌어 놓기다. 길게 누르기 뒤 끌기를 이은 SwiftUI 제스처는 편집기 세로 스크롤 안에서
 /// 손가락이 움직이자마자 취소됐다(실측: 끌기 쪽 값이 한 번도 오지 않음). 시스템 끌어 놓기는 스크롤과 함께 동작한다.
 struct PhotoTray: View {
     let store: StoreOf<FilmStillFeature>
-    var editable = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 끌기를 시작한 사진. 다음 끌기가 덮어쓰므로 사진 줄 밖에 놓아도 따로 비우지 않는다.
     @State private var dragging: UUID?
@@ -35,24 +33,24 @@ struct PhotoTray: View {
         return Drag(index: index, center: hoverX)
     }
 
-    /// 사진 비율을 따르는 칸 너비. 세로 사진 48, 가로 사진 83.
+    /// 사진 비율을 따르는 칸 너비. 세로 사진 48, 가로 사진 74.
     static func width(aspect: CGFloat) -> CGFloat {
         guard aspect.isFinite, aspect > 0 else { return 48 }
-        return min(max((height * aspect).rounded(), 48), 83)
+        return min(max((height * aspect).rounded(), 48), 74)
     }
 
     var body: some View {
         let ids = store.photoIDs
         let widths = self.widths
-        // 사진은 최대 3장이라 가로 사진 셋(83×3 + 사이 20)도 가장 작은 아이폰 폭(327pt)에 들어간다.
+        // 사진은 최대 4장이라 가로 사진 넷(74×4 + 사이 30)도 가장 작은 아이폰 폭(327pt)에 들어간다.
         HStack(spacing: Self.spacing) {
             ForEach(Array(ids.enumerated()), id: \.element) { index, id in
                 tile(index: index, id: id, widths: widths)
             }
-            if editable, case let .add(count)? = store.photoEdit?.kind {
+            if case let .add(count)? = store.photoEdit?.kind {
                 ForEach(0..<count, id: \.self) { _ in placeholder }
             }
-            if editable, store.photoCount < 3, store.photoEdit == nil {
+            if store.canAddPhoto, store.photoEdit == nil {
                 addTile
             }
         }
@@ -123,7 +121,7 @@ struct PhotoTray: View {
             .contentShape(Rectangle())
             .contentShape(.dragPreview, shape)
             .onTapGesture { select(index) }
-            .reorderable(editable && store.photoCount > 1 && store.canEditPhotos) {
+            .reorderable(store.canEditPhotos) {
                 dragging = id
                 select(index)
                 return NSItemProvider(object: id.uuidString as NSString)
@@ -137,23 +135,21 @@ struct PhotoTray: View {
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { select(index) }
             .accessibilityActions {
-                if editable {
-                    Button("교체") {
+                Button("교체") {
+                    select(index)
+                    store.send(.replaceTapped)
+                }
+                if store.canRemovePhoto {
+                    Button("빼기") {
                         select(index)
-                        store.send(.replaceTapped)
+                        store.send(.removeTapped)
                     }
-                    if store.photoCount > 1 {
-                        Button("빼기") {
-                            select(index)
-                            store.send(.removeTapped)
-                        }
-                    }
-                    if index > 0 {
-                        Button("앞으로 옮기기") { store.send(.photoMoved(from: index, to: index - 1)) }
-                    }
-                    if index < store.photoCount - 1 {
-                        Button("뒤로 옮기기") { store.send(.photoMoved(from: index, to: index + 1)) }
-                    }
+                }
+                if index > 0 {
+                    Button("앞으로 옮기기") { store.send(.photoMoved(from: index, to: index - 1)) }
+                }
+                if index < store.photoCount - 1 {
+                    Button("뒤로 옮기기") { store.send(.photoMoved(from: index, to: index + 1)) }
                 }
             }
             .accessibilityIdentifier("photoPrint.slot.\(index)")
@@ -183,7 +179,7 @@ struct PhotoTray: View {
     }
 
     private func select(_ index: Int) {
-        store.send(store.mode == .single ? .photoSelected(index) : .selectFrame(index))
+        store.send(.selectFrame(index))
     }
 
     private var placeholder: some View {

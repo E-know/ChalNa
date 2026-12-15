@@ -12,17 +12,45 @@ struct PrintLayoutRendererTests {
     private enum Fill { case red, green, blue, yellow }
 
     @Test(arguments: FilmStillFormat.allCases)
-    func fillWithMatchingAspectsIsTheSameImageAsTheOldStrip(_ format: FilmStillFormat) async throws {
+    func threeRowsFillUsesTheFilmStripCellsForMatchingAspects(_ format: FilmStillFormat) async throws {
         for paper in [PrintPaper.none, .white] {
             let photos = try PrintPhotoSet(images: [solid(.red), solid(.green), solid(.blue)].map { try $0() },
                                            thumbnails: [Data([1]), Data([2]), Data([3])])
             let renderer = FilmStillRenderer(photos: photos)
-            let cover = PrintCover(paper: paper)
-            let old = strip(3, layout: nil)
-            let new = strip(3, layout: PrintLayout(shape: .threeRows))
-            let before = try decode(await renderer.stripJPEG(old, format: format, cover: cover))
-            let after = try decode(await renderer.stripJPEG(new, format: format, cover: cover))
-            #expect(try difference(before, after) <= 2)
+            let area = PrintLayoutGeometry.area(format: format, paper: paper)
+            let rects = PrintLayoutGeometry.rects(.threeRows, aspects: photos.aspects, area: area, style: .fill)
+            // 필름의 세 컷과 같은 칸이다(예전 합본과 같은 이미지).
+            let film = FilmStripGeometry(format: format, paper: paper, count: 3)
+            for (index, rect) in rects.enumerated() {
+                let cell = film.rect(for: index)
+                #expect(abs(rect.minX - cell.minX) <= 1 && abs(rect.maxX - cell.maxX) <= 1)
+                #expect(abs(rect.minY - cell.minY) <= 1 && abs(rect.maxY - cell.maxY) <= 1)
+            }
+            let image = try decode(await renderer.stripJPEG(strip(3, layout: PrintLayout(shape: .threeRows)),
+                                                            format: format, cover: PrintCover(paper: paper)))
+            #expect(try pixel(image, rects[0].midX, rects[0].midY).isRed)
+            #expect(try pixel(image, rects[1].midX, rects[1].midY).isGreen)
+            #expect(try pixel(image, rects[2].midX, rects[2].midY).isBlue)
+        }
+    }
+
+    @Test(arguments: PrintLayoutShape.shapes(count: 4))
+    func everyFourPhotoShapePutsEachPhotoInItsOwnCell(_ shape: PrintLayoutShape) async throws {
+        let images = try [solid(.red, 160, 120)(), solid(.green, 120, 160)(), solid(.blue, 160, 120)(),
+                          solid(.yellow, 120, 160)()]
+        let photos = try PrintPhotoSet(images: images, thumbnails: [Data([1]), Data([2]), Data([3]), Data([4])])
+        let renderer = FilmStillRenderer(photos: photos)
+        let area = PrintLayoutGeometry.area(format: .story, paper: .none)
+        for style in PrintLayoutStyle.allCases {
+            let rects = PrintLayoutGeometry.rects(shape, aspects: photos.aspects, area: area, style: style)
+            try #require(rects.count == 4)
+            var selection = strip(4, layout: PrintLayout(shape: shape, style: style))
+            selection.paper = .ink
+            let image = try decode(await renderer.stripJPEG(selection, format: .story, cover: PrintCover()))
+            #expect(try pixel(image, rects[0].midX, rects[0].midY).isRed)
+            #expect(try pixel(image, rects[1].midX, rects[1].midY).isGreen)
+            #expect(try pixel(image, rects[2].midX, rects[2].midY).isBlue)
+            #expect(try pixel(image, rects[3].midX, rects[3].midY).isYellow)
         }
     }
 
@@ -57,13 +85,13 @@ struct PrintLayoutRendererTests {
 
     @Test func cellFramingZoomsAndMovesOnlyThatCell() async throws {
         // 가로 사진: 왼쪽 빨강·오른쪽 파랑. 세로 사진: 위 초록·아래 노랑.
-        let photos = try PrintPhotoSet(images: [split(horizontal: true), split(horizontal: false)],
-                                       thumbnails: [Data([1]), Data([2])])
+        let photos = try PrintPhotoSet(images: [split(horizontal: true), split(horizontal: false), solid(.blue)()],
+                                       thumbnails: [Data([1]), Data([2]), Data([3])])
         let renderer = FilmStillRenderer(photos: photos)
         let area = PrintLayoutGeometry.area(format: .story, paper: .none)
-        let rects = PrintLayoutGeometry.rects(.stacked, aspects: photos.aspects, area: area, style: .fill)
+        let rects = PrintLayoutGeometry.rects(.threeRows, aspects: photos.aspects, area: area, style: .fill)
         func render(_ first: PrintCellFraming, _ second: PrintCellFraming) async throws -> CGImage {
-            var selection = strip(2, layout: PrintLayout(shape: .stacked))
+            var selection = strip(3, layout: PrintLayout(shape: .threeRows))
             selection.frames[0].cell = first
             selection.frames[1].cell = second
             return try decode(await renderer.stripJPEG(selection, format: .story, cover: PrintCover()))
@@ -73,6 +101,7 @@ struct PrintLayoutRendererTests {
         let left = try await render(PrintCellFraming(zoom: 2, x: 0), PrintCellFraming(y: 0))
         #expect(try pixel(left, rects[0].midX, rects[0].midY).isRed)
         #expect(try pixel(left, rects[1].midX, rects[1].midY).isGreen)
+        #expect(try pixel(left, rects[2].midX, rects[2].midY).isBlue)
         let right = try await render(PrintCellFraming(zoom: 2, x: 1), PrintCellFraming(y: 1))
         #expect(try pixel(right, rects[0].midX, rects[0].midY).isBlue)
         #expect(try pixel(right, rects[1].midX, rects[1].midY).isYellow)
@@ -81,45 +110,49 @@ struct PrintLayoutRendererTests {
         #expect(try pixel(zoomed, rects[0].minX + 6, rects[0].midY).isRed)
         #expect(try pixel(zoomed, rects[0].maxX - 6, rects[0].midY).isBlue)
         // 유효하지 않은 칸 구도는 그리지 않는다.
-        var invalid = strip(2, layout: PrintLayout(shape: .stacked))
+        var invalid = strip(3, layout: PrintLayout(shape: .threeRows))
         invalid.frames[0].cell = PrintCellFraming(zoom: 9)
         await #expect(throws: (any Error).self) {
             try await renderer.stripJPEG(invalid, format: .story, cover: PrintCover())
         }
     }
 
-    @Test func photoColorAppliesOnlyToItsOwnCellAndPage() async throws {
-        let images = try [solid(.red)(), solid(.green)()]
-        let photos = try PrintPhotoSet(images: images, thumbnails: [Data([1]), Data([2])])
+    @Test func photoColorAppliesOnlyToItsOwnCell() async throws {
+        let images = try [solid(.red)(), solid(.green)(), solid(.blue)()]
+        let photos = try PrintPhotoSet(images: images, thumbnails: [Data([1]), Data([2]), Data([3])])
         let renderer = FilmStillRenderer(photos: photos)
-        var selection = strip(2, layout: PrintLayout(shape: .stacked))
+        var selection = strip(3, layout: PrintLayout(shape: .threeRows))
         selection.frames[1].grade = FilmGrade(style: .silver)
         let area = PrintLayoutGeometry.area(format: .feed, paper: .none)
-        let rects = PrintLayoutGeometry.rects(.stacked, aspects: photos.aspects, area: area, style: .fill)
+        let rects = PrintLayoutGeometry.rects(.threeRows, aspects: photos.aspects, area: area, style: .fill)
         let image = try decode(await renderer.stripJPEG(selection, format: .feed, cover: PrintCover()))
         #expect(try pixel(image, rects[0].midX, rects[0].midY).isRed)
         #expect(try pixel(image, rects[1].midX, rects[1].midY).chroma < 20)
-        let pages = try await renderer.seriesJPEGs(selection, format: .feed, cover: PrintCover())
-        #expect(pages.count == 2)
-        #expect(try pixel(decode(pages[0]), 540, 675).isRed)
-        #expect(try pixel(decode(pages[1]), 540, 675).chroma < 20)
+        #expect(try pixel(image, rects[2].midX, rects[2].midY).isBlue)
     }
 
     @Test func rendererFollowsOnlyNewerRevisionsOfItsOwnSet() async throws {
-        let original = try PrintPhotoSet(images: [solid(.red)(), solid(.green)()], thumbnails: [Data([1]), Data([2])])
+        let original = try PrintPhotoSet(images: [solid(.red)(), solid(.green)(), solid(.blue)()],
+                                         thumbnails: [Data([1]), Data([2]), Data([3])])
         let renderer = FilmStillRenderer(photos: original)
+        let area = PrintLayoutGeometry.area(format: .feed, paper: .none)
+        let top = PrintLayoutGeometry.rects(.threeRows, aspects: original.aspects, area: area, style: .fill)[0]
+        func firstCell() async throws -> Pixel {
+            let card = try decode(await renderer.stripJPEG(strip(3, layout: PrintLayout(shape: .threeRows)),
+                                                           format: .feed, cover: PrintCover()))
+            return try pixel(card, top.midX, top.midY)
+        }
         var moved = original
         let didMove = moved.move(from: 1, to: 0)
         #expect(didMove)
         await renderer.update(photos: moved)
-        let page = try decode(await renderer.jpeg(at: 0, format: .feed))
-        #expect(try pixel(page, 540, 675).isGreen)
+        #expect(try await firstCell().isGreen)
         // 같은 묶음의 옛 판과 다른 묶음은 받지 않는다.
         await renderer.update(photos: original)
-        let other = try PrintPhotoSet(images: [solid(.blue)(), solid(.blue)()], thumbnails: [Data([3]), Data([3])])
+        let other = try PrintPhotoSet(images: [solid(.yellow)(), solid(.yellow)(), solid(.yellow)()],
+                                      thumbnails: [Data([4]), Data([4]), Data([4])])
         await renderer.update(photos: other)
-        let again = try decode(await renderer.jpeg(at: 0, format: .feed))
-        #expect(try pixel(again, 540, 675).isGreen)
+        #expect(try await firstCell().isGreen)
     }
 
     // MARK: - 보조
@@ -188,14 +221,6 @@ struct PrintLayoutRendererTests {
         let rgb = try bytes(image)
         let offset = (Int(y) * image.width + Int(x)) * 4
         return Pixel(r: Int(rgb[offset]), g: Int(rgb[offset + 1]), b: Int(rgb[offset + 2]))
-    }
-
-    /// 두 이미지의 채널별 최대 차이.
-    private func difference(_ lhs: CGImage, _ rhs: CGImage) throws -> Int {
-        guard lhs.width == rhs.width, lhs.height == rhs.height else { return .max }
-        let a = try bytes(lhs)
-        let b = try bytes(rhs)
-        return zip(a, b).reduce(0) { max($0, abs(Int($1.0) - Int($1.1))) }
     }
 
     private func bytes(_ image: CGImage) throws -> [UInt8] {

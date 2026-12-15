@@ -48,24 +48,20 @@ struct PrintPhotoSetTests {
         #expect((after[kCGImagePropertyPixelHeight] as? Int) == 240)
     }
 
-    @Test func onlyOneLandscapePhotoCanUseTheFullThreePageWidth() throws {
+    @Test func landscapePhotosAreBoundedToTheSameLongSide() throws {
         // 파일에 저장된 가로·세로와 화면에 보이는 방향이 다를 수 있다.
         for (width, height, orientation, expected) in [(3840, 1920, 1, "ABCD"), (1920, 3840, 7, "DBCA")] {
             try autoreleasepool {
                 let url = try fixture(width: width, height: height, orientation: orientation)
                 defer { try? FileManager.default.removeItem(at: url) }
-                let single = try PrintPhotoInput(contentsOf: url, single: true)
-                let batch = try PrintPhotoInput(contentsOf: url)
-                #expect(single.image.width == 3240 && single.image.height == 1620)
-                #expect(try corners(single.image) == expected)
-                let thumbnail = try preview(single.thumbnail)
+                let photo = try PrintPhotoInput(contentsOf: url)
+                #expect(photo.image.width == 1920 && photo.image.height == 960)
+                #expect(try corners(photo.image) == expected)
+                let thumbnail = try preview(photo.thumbnail)
                 #expect(thumbnail.width == 240 && thumbnail.height == 120)
                 #expect(try corners(thumbnail) == expected)
-                #expect(batch.image.width == 1920 && batch.image.height == 960)
-                _ = try PrintPhotoSet(images: [single.image], thumbnails: [single.thumbnail])
-                #expect(throws: CocoaError.self) {
-                    try PrintPhotoSet(images: [single.image, batch.image], thumbnails: [single.thumbnail, batch.thumbnail])
-                }
+                _ = try PrintPhotoSet(images: Array(repeating: photo.image, count: 3),
+                                      thumbnails: Array(repeating: photo.thumbnail, count: 3))
             }
         }
     }
@@ -78,19 +74,20 @@ struct PrintPhotoSetTests {
             try autoreleasepool {
                 let url = try fixture(width: width, height: height, orientation: orientation)
                 defer { try? FileManager.default.removeItem(at: url) }
-                let photo = try PrintPhotoInput(contentsOf: url, single: true)
+                let photo = try PrintPhotoInput(contentsOf: url)
                 #expect(photo.image.width == expectedWidth)
                 #expect(photo.image.height == expectedHeight)
             }
         }
     }
 
-    @Test(arguments: [1, 2, 3])
+    @Test(arguments: [3, 4])
     func selectionOrderAspectProgressAndIdentity(count: Int) async throws {
         let urls = try [
             fixture(width: 180, height: 360),
             fixture(width: 120, height: 120),
             fixture(width: 400, height: 200),
+            fixture(width: 300, height: 400),
         ]
         defer { for url in urls { try? FileManager.default.removeItem(at: url) } }
         let events = LoadEvents()
@@ -106,7 +103,7 @@ struct PrintPhotoSetTests {
             [.start(index), .loaded(index + 1)]
         }
         #expect(log == expected)
-        #expect(set.aspects == Array([CGFloat(0.5), 1, 2].prefix(count)))
+        #expect(set.aspects == Array([CGFloat(0.5), 1, 2, 0.75].prefix(count)))
         #expect(set.images.count == count && set.thumbnails.count == count)
         #expect(previews == Array(repeating: set.thumbnails.first, count: count))
         #expect(set.images[0].width == 180 && set.images[0].height == 360)
@@ -141,7 +138,8 @@ struct PrintPhotoSetTests {
         let url = try fixture()
         defer { try? FileManager.default.removeItem(at: url) }
         let input = try PrintPhotoInput(contentsOf: url)
-        for count in [0, 4] {
+        // 라이브 포토카드는 3장이나 4장이다.
+        for count in [0, 1, 2, 5] {
             #expect(throws: CocoaError.self) {
                 try PrintPhotoSet(
                     images: Array(repeating: input.image, count: count),
@@ -155,8 +153,11 @@ struct PrintPhotoSetTests {
                 }, progress: { _, _ in })
             }
         }
-        #expect(throws: CocoaError.self) { try PrintPhotoSet(images: [input.image], thumbnails: []) }
-        #expect(throws: CocoaError.self) { try PrintPhotoSet(images: [input.image], thumbnails: [Data()]) }
+        let three = Array(repeating: input.image, count: 3)
+        #expect(throws: CocoaError.self) { try PrintPhotoSet(images: three, thumbnails: []) }
+        #expect(throws: CocoaError.self) {
+            try PrintPhotoSet(images: three, thumbnails: [input.thumbnail, input.thumbnail, Data()])
+        }
         await #expect(throws: CocoaError.self) {
             try await PrintPhotoInput.receive { reply in
                 reply(.success(nil))
@@ -192,7 +193,7 @@ struct PrintPhotoSetTests {
     @Test func cancellationAtProgressStopsTheNextRequestAndTheFinalResult() async throws {
         let url = try fixture()
         defer { try? FileManager.default.removeItem(at: url) }
-        for count in [1, 3] {
+        for count in [3, 4] {
             let events = LoadEvents()
             let work = Task {
                 try await PrintPhotoSet.load(count: count, photoAt: { index in

@@ -1,5 +1,6 @@
 import ComposableArchitecture
 import AppCore
+import DesignSystem
 import Foundation
 import Models
 
@@ -63,11 +64,11 @@ public struct TimelineFeature {
         }
 
         public var playheadLabel: String {
-            timelineClock(playheadSeconds)
+            chalNaClock(playheadSeconds)
         }
 
         public var totalClockLabel: String {
-            timelineClock(totalDuration)
+            chalNaClock(totalDuration)
         }
 
         public var currentClip: Clip? {
@@ -389,7 +390,3 @@ public struct TimelineFeature {
     }
 }
 
-func timelineClock(_ seconds: TimeInterval) -> String {
-    let tenths = Int((max(0, seconds) * 10).rounded(.toNearestOrAwayFromZero))
-    return String(format: "%02d:%02d.%d", tenths / 600, tenths / 10 % 60, tenths % 10)
-}

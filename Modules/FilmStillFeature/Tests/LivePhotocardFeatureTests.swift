@@ -5,7 +5,7 @@ import Models
 import Testing
 @testable import FilmStillFeature
 
-/// 라이브 포토카드 편집: 순서 바꾸기·교체·빼기·추가, 칸 구도, 배치, 사진별 색감.
+/// 라이브 포토카드 편집: 순서 바꾸기·교체·빼기·추가(3~4장), 칸 구도, 배치, 사진별 색감, Live Photo 길이 조절.
 /// 사진별 상태가 순서가 아니라 사진 ID를 따라가는지가 핵심이다.
 @MainActor
 @Suite(.serialized)
@@ -23,7 +23,7 @@ struct LivePhotocardFeatureTests {
         provider.suggestedName = "photo-\(name)"
         let item = PickedPrintPhoto(provider)
         return PrintPhotoSet.Photo(image: try image(portrait ? 30 : 40, portrait ? 40 : 30), thumbnail: Data([name]),
-                                   livePhoto: live ? item : nil, item: item)
+                                   livePhoto: live ? item : nil)
     }
 
     /// 렌더러 대역. 마지막으로 받은 묶음과 합본을 기록하고, 사진 순서대로 썸네일을 돌려준다.
@@ -38,7 +38,7 @@ struct LivePhotocardFeatureTests {
             FilmStillSource(
                 url: nil, photoID: photos.value.id,
                 duration: { throw CocoaError(.featureUnsupported) },
-                jpeg: { [photos, grades] key, _, grade, _, _ in
+                jpeg: { [photos, grades] key, _, grade, _ in
                     grades.withValue { $0.append(grade) }
                     let set = photos.value
                     return set.thumbnails[Int(key)] + Data(grade.style.rawValue.utf8)
@@ -47,7 +47,7 @@ struct LivePhotocardFeatureTests {
                     strips.withValue { $0.append(strip) }
                     return Data(photos.value.thumbnails.flatMap { $0 })
                 },
-                seriesJPEGs: { [photos] strip, _, grade, _, _ in
+                seriesJPEGs: { [photos] strip, _, grade, _ in
                     zip(photos.value.thumbnails, strip.frames).map { thumbnail, frame in
                         thumbnail + Data((frame.grade ?? grade).style.rawValue.utf8)
                     }
@@ -68,7 +68,7 @@ struct LivePhotocardFeatureTests {
 
     private func editor(
         _ photos: PrintPhotoSet, recorder: Recorder,
-        loader: @escaping @Sendable (PickedPrintPhoto, Bool) async throws -> PrintPhotoSet.Photo = { _, _ in
+        loader: @escaping @Sendable (PickedPrintPhoto) async throws -> PrintPhotoSet.Photo = { _ in
             throw CocoaError(.featureUnsupported)
         },
         style: SavedPrintStyle? = nil
@@ -125,17 +125,15 @@ struct LivePhotocardFeatureTests {
     }
 
     @Test func replacingResetsTheCropButKeepsTheColor() async throws {
-        let input = try PrintPhotoSet(photos: [Self.photo(1), Self.photo(2)])
+        let input = try PrintPhotoSet(photos: [Self.photo(1), Self.photo(2), Self.photo(3)])
         let recorder = Recorder(input)
         let replacement = try Self.photo(9, portrait: true)
-        let requested = LockIsolated<[Bool]>([])
-        let store = editor(input, recorder: recorder, loader: { item, single in
-            requested.withValue { $0.append(single) }
+        let store = editor(input, recorder: recorder, loader: { item in
             if item.provider.suggestedName == "fails" { throw CocoaError(.fileReadCorruptFile) }
             return replacement
         })
         await store.send(.task).finish()
-        let (first, second) = (input.photoIDs[0], input.photoIDs[1])
+        let (first, second, third) = (input.photoIDs[0], input.photoIDs[1], input.photoIDs[2])
         store.send(.selectFrame(1))
         await store.send(.cellFramingChanged(PrintCellFraming(zoom: 1.5))).finish()
         await store.send(.gradingChanged(true)).finish()
@@ -147,14 +145,14 @@ struct LivePhotocardFeatureTests {
         store.send(.replaceTapped)
         #expect(store.picker == .replace(second) && store.picker?.limit == 1)
         store.send(.pickerDismissed)
-        #expect(store.picker == nil && store.photoIDs == [first, second])
+        #expect(store.picker == nil && store.photoIDs == [first, second, third])
 
         // 읽지 못하면 그대로 두고 알린다.
         store.send(.replaceTapped)
         let failing = NSItemProvider()
         failing.suggestedName = "fails"
         await store.send(.photosPicked([PickedPrintPhoto(failing)])).finish()
-        #expect(store.photoEditFailed && store.photoEdit == nil && store.photoIDs == [first, second])
+        #expect(store.photoEditFailed && store.photoEdit == nil && store.photoIDs == [first, second, third])
 
         store.send(.replaceTapped)
         #expect(!store.photoEditFailed)
@@ -163,24 +161,24 @@ struct LivePhotocardFeatureTests {
         store.send(.saveTapped)
         store.send(.removeTapped)
         store.send(.addTapped)
-        #expect(store.saveStatus == .idle && store.photoCount == 2 && store.picker == nil)
+        #expect(store.saveStatus == .idle && store.photoCount == 3 && store.picker == nil)
         await loading.finish()
 
-        #expect(store.photoIDs == [first, replacement.id] && store.selectedIndex == 1)
+        #expect(store.photoIDs == [first, replacement.id, third] && store.selectedIndex == 1)
         #expect(store.selectedCellFraming == PrintCellFraming() && store.gradeOverrides[replacement.id]?.style == .silver)
         #expect(store.gradeOverrides[second] == nil && store.cellFramings.isEmpty)
-        #expect(store.thumbnails == [Data([1]), Data([9])] && requested.value == [false, false])
-        #expect(store.jpeg == Data([1, 9]) && !store.photoEditFailed)
+        #expect(store.thumbnails == [Data([1]), Data([9]), Data([3])])
+        #expect(store.jpeg == Data([1, 9, 3]) && !store.photoEditFailed)
     }
 
-    @Test func removingAndAddingFollowTheRecommendedLayoutAndModes() async throws {
+    @Test func addingAndRemovingStayBetweenThreeAndFourPhotos() async throws {
         let input = try PrintPhotoSet(photos: [Self.photo(1, portrait: true), Self.photo(2, portrait: true),
                                                Self.photo(3, portrait: true)])
         let recorder = Recorder(input)
-        let added = try Self.photo(7)
-        let calls = LockIsolated<[Bool]>([])
-        let store = editor(input, recorder: recorder, loader: { _, single in
-            calls.withValue { $0.append(single) }
+        let added = try Self.photo(7, portrait: true)
+        let calls = LockIsolated(0)
+        let store = editor(input, recorder: recorder, loader: { _ in
+            calls.withValue { $0 += 1 }
             var photo = added
             photo.id = UUID()
             return photo
@@ -188,69 +186,62 @@ struct LivePhotocardFeatureTests {
         await store.send(.task).finish()
         // 세로 세 장은 스토리에서 위 하나 아래 둘이 추천이다.
         #expect(store.layout.shape == .oneOverTwo && store.layoutCandidates.first?.shape == .oneOverTwo)
+        #expect(store.layoutCandidates.allSatisfy { $0.shape.count == 3 })
         await store.send(.layoutEditorChanged(true)).finish()
         await store.send(.layoutSelected(.threeRows)).finish()
         await store.send(.layoutStyleSelected(.whole)).finish()
         #expect(store.layout == PrintLayout(shape: .threeRows, style: .whole, isManual: true))
         #expect(recorder.strips.value.last?.layout == store.layout)
-        await store.send(.formatSelected(.feed)).finish()
-        #expect(store.layout.shape == .threeRows)
         await store.send(.gradingChanged(true)).finish()
         await store.send(.gradeScopeSelected(2)).finish()
         await store.send(.printSelected(.tide)).finish()
         await store.send(.gradingChanged(false)).finish()
 
-        // 3→2장: 장수가 바뀌면 추천 배치로 돌아가고 방식은 유지한다.
+        // 3장에서는 뺄 수 없다.
         let ids = input.photoIDs
-        let (second, third) = (ids[1], ids[2])
         store.send(.selectFrame(0))
-        await store.send(.removeTapped).finish()
-        #expect(store.photoIDs == [second, third] && store.isStrip && store.selectedIndex == 0)
-        #expect(store.layout.shape.count == 2 && !store.layout.isManual && store.layout.style == .whole)
-        #expect(store.overriddenPhotoNumbers == [2] && store.thumbnails == [Data([2]), Data([3])])
-
-        // 2→1장: 한 컷이 되고 배치 탭을 떠나며, 남은 사진의 색감이 모든 사진의 색감이 된다.
-        // 남은 사진은 세로라 한 장 기준으로 다시 읽지 않는다.
-        await store.send(.layoutEditorChanged(true)).finish()
-        store.send(.selectFrame(0))
-        await store.send(.removeTapped).finish()
-        #expect(store.photoIDs == [third] && store.mode == .single && store.editor == .scene)
-        #expect(store.grade.style == .tide && store.gradeOverrides.isEmpty)
-        #expect(calls.value.isEmpty)
+        #expect(!store.canRemovePhoto && store.canAddPhoto)
         store.send(.removeTapped)
-        #expect(store.photoCount == 1)
+        #expect(store.photoIDs == ids)
 
-        // 1→2장: 합본으로 바뀌고 추가 한도는 남은 장수다.
+        // 3→4장: 한 장만 더하고, 장수가 바뀌면 추천 배치로 돌아가며 방식은 유지한다.
         store.send(.addTapped)
-        #expect(store.picker == .add(limit: 2))
+        #expect(store.picker == .add(limit: 1))
         let provider = NSItemProvider()
-        await store.send(.photosPicked([PickedPrintPhoto(provider), PickedPrintPhoto(provider),
-                                        PickedPrintPhoto(provider)])).finish()
-        #expect(calls.value == [false, false])
-        #expect(store.photoCount == 3 && store.isStrip && store.photoIDs.first == third)
-        #expect(store.thumbnails == [Data([3]), Data([7]), Data([7])])
-        #expect(store.layout.shape.count == 3 && !store.layout.isManual && store.editor == .scene)
+        await store.send(.photosPicked([PickedPrintPhoto(provider), PickedPrintPhoto(provider)])).finish()
+        #expect(calls.value == 1)
+        #expect(store.photoCount == 4 && store.isStrip && Array(store.photoIDs.prefix(3)) == ids)
+        #expect(store.thumbnails == [Data([1]), Data([2]), Data([3]), Data([7])])
+        #expect(store.layout.shape.count == 4 && !store.layout.isManual && store.layout.style == .whole)
+        #expect(!store.layoutCandidates.isEmpty && store.layoutCandidates.allSatisfy { $0.shape.count == 4 })
+        #expect(store.overriddenPhotoNumbers == [3] && store.editor == .scene)
         #expect(recorder.photos.value.photoIDs == store.photoIDs)
+        #expect(recorder.strips.value.last?.frames.count == 4 && store.jpeg == Data([1, 2, 3, 7]))
+        #expect(!store.canAddPhoto && store.canRemovePhoto)
         store.send(.addTapped)
         #expect(store.picker == nil)
+
+        // 4→3장: 뺀 사진의 상태만 사라진다. 다시 3장이라 더 뺄 수 없다.
+        store.send(.selectFrame(2))
+        await store.send(.removeTapped).finish()
+        #expect(store.photoIDs == [ids[0], ids[1], store.photoIDs[2]] && store.photoCount == 3)
+        #expect(store.gradeOverrides.isEmpty && store.selectedIndex == 2 && store.isStrip)
+        #expect(store.layout.shape.count == 3 && store.thumbnails == [Data([1]), Data([2]), Data([7])])
+        store.send(.removeTapped)
+        #expect(store.photoCount == 3)
     }
 
-    @Test func oneLandscapePhotoIsReloadedAtFullSizeWhenItBecomesSingleAgain() async throws {
-        let input = try PrintPhotoSet(photos: [Self.photo(1), Self.photo(2)])
+    @Test func photocardsAlwaysStayACombinedCard() async throws {
+        let input = try PrintPhotoSet(photos: [Self.photo(1), Self.photo(2), Self.photo(3), Self.photo(4)])
         let recorder = Recorder(input)
-        let full = try Self.image(80, 60)
-        let store = editor(input, recorder: recorder, loader: { _, single in
-            #expect(single)
-            return PrintPhotoSet.Photo(image: full, thumbnail: Data([0]))
-        })
+        let store = editor(input, recorder: recorder)
         await store.send(.task).finish()
-        let survivor = input.photoIDs[1]
-        await store.send(.removeTapped).finish()
-        #expect(store.photoIDs == [survivor] && store.photos?.images.first?.width == 80)
-        #expect(store.thumbnails == [Data([2])] && recorder.photos.value.images.first?.width == 80)
-        // 다른 사진의 늦은 응답은 받지 않는다.
-        await store.send(.photoReloaded(UUID(), try Self.image(20, 10))).finish()
-        #expect(store.photos?.images.first?.width == 80)
+        #expect(store.isStrip && store.photoCount == 4 && store.layout.shape.count == 4)
+        // 필름의 한 컷·따로 저장 전환은 사진에서 받지 않는다.
+        store.send(.stripModeChanged(false))
+        store.send(.seriesModeChanged(true))
+        #expect(store.isStrip && store.outputCount == 1)
+        #expect(store.motionRequest?.layout == .strip(try #require(store.renderStrip)))
     }
 
     @Test func colorScopeEditsOnePhotoAndMatchAllAndStylesClearIt() async throws {
@@ -275,12 +266,6 @@ struct LivePhotocardFeatureTests {
         await store.send(.printSelected(.silver)).finish()
         #expect(store.withState { $0.grade(at: 0) }.style == .silver && store.withState { $0.grade(at: 2) }.style == .tide)
 
-        // 따로 저장은 장마다 자기 색감으로 그린다.
-        await store.send(.seriesModeChanged(true)).finish()
-        let pages: [Data] = [Data([1]) + Data("silver".utf8), Data([2]) + Data("silver".utf8), Data([3]) + Data("tide".utf8)]
-        #expect(store.seriesJPEGs == pages)
-        await store.send(.stripModeChanged(true)).finish()
-
         await store.send(.gradeScopeSelected(2)).finish()
         await store.send(.gradeMatchAllTapped).finish()
         #expect(store.gradeOverrides.isEmpty && store.activeGrade == store.grade)
@@ -293,26 +278,8 @@ struct LivePhotocardFeatureTests {
         #expect(store.currentStyle == style)
     }
 
-    @Test func singlePhotoShowsItsOwnColorAndUsesItForTheSingleFrame() async throws {
-        let input = try PrintPhotoSet(photos: [Self.photo(1), Self.photo(2)])
-        let recorder = Recorder(input)
-        let store = editor(input, recorder: recorder)
-        await store.send(.task).finish()
-        await store.send(.stripModeChanged(false)).finish()
-        await store.send(.gradingChanged(true)).finish()
-        await store.send(.gradeScopeSelected(1)).finish()
-        await store.send(.printSelected(.tide)).finish()
-        #expect(store.selectedIndex == 1 && store.jpeg == Data([2]) + Data("tide".utf8))
-        await store.send(.gradeScopeSelected(nil)).finish()
-        await store.send(.photoSelected(0)).finish()
-        #expect(store.jpeg == Data([1]) + Data("original".utf8))
-        #expect(store.motionRequest?.grade.style == .original)
-        await store.send(.photoSelected(1)).finish()
-        #expect(store.motionRequest?.grade.style == .tide)
-    }
-
     @Test func motionLoadsOnlyPhotosItHasNotSeen() async throws {
-        let input = try PrintPhotoSet(photos: [Self.photo(1, live: true), Self.photo(2)])
+        let input = try PrintPhotoSet(photos: [Self.photo(1, live: true), Self.photo(2), Self.photo(3)])
         let recorder = Recorder(input)
         let replacement = try Self.photo(5, live: true)
         let loads = LockIsolated<[String]>([])
@@ -327,7 +294,7 @@ struct LivePhotocardFeatureTests {
         let store = Store(initialState: FilmStillFeature.State(photos: input)) { FilmStillFeature() } withDependencies: {
             $0.continuousClock = ContinuousClock()
             $0.photoPrintSource = { [source] _ in source }
-            $0.printPhotoLoader = { _, _ in replacement }
+            $0.printPhotoLoader = { _ in replacement }
             $0.printMotionLoader = { item, _ in
                 let name = item.provider.suggestedName ?? ""
                 loads.withValue { $0.append(name) }
@@ -338,18 +305,149 @@ struct LivePhotocardFeatureTests {
         await store.send(.motionToggled).finish()
         try await waitUntil { !requests.value.isEmpty }
         #expect(loads.value == ["photo-1"])
-        #expect(requests.value.last?.clips == [URL(fileURLWithPath: "/tmp/photo-1.mov"), nil])
+        #expect(requests.value.last?.clips == [URL(fileURLWithPath: "/tmp/photo-1.mov"), nil, nil])
 
         store.send(.selectFrame(1))
         store.send(.replaceTapped)
         await store.send(.photosPicked([PickedPrintPhoto(NSItemProvider())])).finish()
-        try await waitUntil { requests.value.last?.clips.count == 2 && requests.value.last?.clips[1] != nil }
+        try await waitUntil { requests.value.last?.clips.count == 3 && requests.value.last?.clips[1] != nil }
         #expect(loads.value == ["photo-1", "photo-5"])
         #expect(requests.value.last?.clips == [URL(fileURLWithPath: "/tmp/photo-1.mov"),
-                                               URL(fileURLWithPath: "/tmp/photo-5.mov")])
+                                               URL(fileURLWithPath: "/tmp/photo-5.mov"), nil])
         await store.send(.photoMoved(from: 1, to: 0)).finish()
         try await waitUntil { requests.value.last?.clips.first == URL(fileURLWithPath: "/tmp/photo-5.mov") }
         #expect(loads.value.count == 2)
+    }
+
+    /// 움직이는 인화를 켜지 않고도 `길이 조절`이 쌍 영상을 받아 열리고, `완료`하면 그 구간으로 영상을 만든다.
+    @Test func trimLoadsThePairedVideoAndAppliesTheRangeToTheMovingPrint() async throws {
+        let input = try PrintPhotoSet(photos: [Self.photo(1, live: true), Self.photo(2), Self.photo(3, live: true)])
+        let recorder = Recorder(input)
+        let replacement = try Self.photo(5)
+        let loads = LockIsolated<[String]>([])
+        let requests = LockIsolated<[MotionRequest]>([])
+        var source = recorder.source
+        source.motionFolder = URL(fileURLWithPath: "/tmp/motion-trim")
+        source.motion = { request, _ in
+            requests.withValue { $0.append(request) }
+            return MotionPrintOutput(pages: [.init(url: URL(fileURLWithPath: "/tmp/m.mp4"), poster: Data([1]), period: 60)],
+                                     windows: [nil])
+        }
+        let store = Store(initialState: FilmStillFeature.State(photos: input)) { FilmStillFeature() } withDependencies: {
+            $0.continuousClock = ContinuousClock()
+            $0.photoPrintSource = { [source] _ in source }
+            $0.printPhotoLoader = { _ in replacement }
+            $0.printMotionLoader = { item, _ in
+                let name = item.provider.suggestedName ?? ""
+                loads.withValue { $0.append(name) }
+                return URL(fileURLWithPath: "/tmp/\(name).mov")
+            }
+        }
+        await store.send(.task).finish()
+        let ids = input.photoIDs
+
+        // 일반 사진은 열지 않는다.
+        store.send(.selectFrame(1))
+        #expect(!store.canTrimSelected)
+        store.send(.trimTapped)
+        #expect(store.trimPending == nil && store.trimEditor == nil && loads.value.isEmpty)
+
+        // 처음 누르면 쌍 영상을 받은 뒤 연다. 칩은 아직 꺼져 있다.
+        store.send(.selectFrame(2))
+        #expect(store.canTrimSelected)
+        await store.send(.trimTapped).finish()
+        #expect(loads.value == ["photo-1", "photo-3"] && store.trimPending == nil)
+        #expect(store.trimEditor == .init(id: ids[2], url: URL(fileURLWithPath: "/tmp/photo-3.mov"), range: nil))
+        #expect(!store.motion.isOn && requests.value.isEmpty)
+
+        // 다른 사진의 `완료`는 받지 않는다.
+        store.send(.trimApplied(id: ids[0], 0.5...2))
+        #expect(store.motion.trims.isEmpty && store.trimEditor != nil)
+
+        // `완료`하면 칩을 켜고 그 구간으로 만든다.
+        await store.send(.trimApplied(id: ids[2], 0.5...2)).finish()
+        #expect(store.trimEditor == nil && store.motion.isOn && store.selectedTrim == 0.5...2)
+        try await waitUntil { requests.value.count == 1 }
+        #expect(requests.value.last?.trims == [nil, nil, 0.5...2])
+        #expect(requests.value.last?.clips == [URL(fileURLWithPath: "/tmp/photo-1.mov"), nil,
+                                               URL(fileURLWithPath: "/tmp/photo-3.mov")])
+
+        // 다시 열면 바로 그 구간으로 열리고, 영상은 다시 받지 않는다.
+        store.send(.trimTapped)
+        #expect(store.trimEditor?.range == 0.5...2 && loads.value.count == 2)
+        store.send(.trimDismissed)
+        #expect(store.trimEditor == nil && store.selectedTrim == 0.5...2)
+
+        // 순서를 바꿔도 구간은 사진을 따라간다.
+        await store.send(.photoMoved(from: 2, to: 0)).finish()
+        try await waitUntil { requests.value.last?.trims == [0.5...2, nil, nil] }
+
+        // 전체로 돌리면 구간을 지운다.
+        store.send(.trimTapped)
+        await store.send(.trimApplied(id: ids[2], nil)).finish()
+        #expect(store.motion.trims.isEmpty)
+        try await waitUntil { requests.value.last?.trims == [nil, nil, nil] }
+
+        // 교체하면 그 사진의 구간도 사라진다.
+        store.send(.trimTapped)
+        await store.send(.trimApplied(id: ids[2], 1...2.5)).finish()
+        #expect(store.motion.trims[ids[2]] == 1...2.5)
+        store.send(.replaceTapped)
+        await store.send(.photosPicked([PickedPrintPhoto(NSItemProvider())])).finish()
+        #expect(store.motion.trims.isEmpty && store.photoIDs.first == replacement.id && !store.canTrimSelected)
+    }
+
+    @Test func trimReportsAMissingPairedVideo() async throws {
+        let input = try PrintPhotoSet(photos: [Self.photo(1, live: true), Self.photo(2), Self.photo(3)])
+        let recorder = Recorder(input)
+        var source = recorder.source
+        source.motionFolder = URL(fileURLWithPath: "/tmp/motion-trim-missing")
+        let store = Store(initialState: FilmStillFeature.State(photos: input)) { FilmStillFeature() } withDependencies: {
+            $0.continuousClock = ContinuousClock()
+            $0.photoPrintSource = { [source] _ in source }
+            $0.printMotionLoader = { _, _ in nil }
+        }
+        await store.send(.task).finish()
+        await store.send(.trimTapped).finish()
+        #expect(store.trimFailed && store.trimEditor == nil && store.trimPending == nil)
+        // 칩을 켠 적이 없으니 칩의 실패 표시는 띄우지 않는다.
+        #expect(!store.motion.isOn && !store.motion.loadFailed)
+        // 다시 누르면 다시 받아 본다.
+        await store.send(.trimTapped).finish()
+        #expect(store.trimFailed && store.trimEditor == nil)
+    }
+
+    @Test func trimRangeKeepsTheLoopableMinimumAndStoresWholeAsNil() {
+        let minimum = LivePhotoTrimRange.minimum
+        #expect(abs(minimum - 1.4) < 1e-9)
+        #expect(!LivePhotoTrimRange.canTrim(duration: 1.3) && LivePhotoTrimRange.canTrim(duration: 1.4))
+        // 저장한 구간이 없거나 영상과 맞지 않으면 전체로 연다.
+        #expect(LivePhotoTrimRange.initial(nil, duration: 3) == 0...3)
+        #expect(LivePhotoTrimRange.initial(0.5...4, duration: 3) == 0...3)
+        #expect(LivePhotoTrimRange.initial(1...1.5, duration: 3) == 0...3)
+        #expect(LivePhotoTrimRange.initial(0.5...2, duration: 3) == 0.5...2)
+        // 한쪽 끝을 옮겨도 다른 끝은 그대로고 1.4초보다 짧아지지 않는다.
+        let start = LivePhotoTrimRange.moving(.start, to: 2.5, in: 0...3, duration: 3)
+        #expect(abs(start.lowerBound - 1.6) < 1e-9 && start.upperBound == 3)
+        let end = LivePhotoTrimRange.moving(.end, to: 0.2, in: 0.5...3, duration: 3)
+        #expect(end.lowerBound == 0.5 && abs(end.upperBound - 1.9) < 1e-9)
+        #expect(LivePhotoTrimRange.moving(.start, to: -1, in: 1...3, duration: 3) == 0...3)
+        #expect(LivePhotoTrimRange.moving(.end, to: 9, in: 0...2, duration: 3) == 0...3)
+        // 영상 전체(한 프레임 안쪽)는 nil로 남긴다.
+        #expect(LivePhotoTrimRange.stored(0...3, duration: 3) == nil)
+        #expect(LivePhotoTrimRange.stored(0.01...2.99, duration: 3) == nil)
+        #expect(LivePhotoTrimRange.stored(0.5...3, duration: 3) == 0.5...3)
+    }
+
+    @Test func trimSecondsBecomeTheFramesTheMovingPrintReads() {
+        // 30fps: 0.5초 = 15번 프레임부터, 2초 = 60번 프레임 직전까지.
+        #expect(MotionClip.frames(trim: 0.5...2, frameCount: 90) == 15..<60)
+        #expect(MotionClip.frames(trim: nil, frameCount: 90) == 0..<90)
+        // 영상보다 길게 남은 구간은 영상 끝에서 자른다.
+        #expect(MotionClip.frames(trim: 1...5, frameCount: 90) == 30..<90)
+        // 영상 밖이면 전체다.
+        #expect(MotionClip.frames(trim: 4...5, frameCount: 90) == 0..<90)
+        #expect(MotionClip.frames(trim: 0...(.infinity), frameCount: 90) == 0..<90)
     }
 
     private func waitUntil(_ condition: @escaping @Sendable () -> Bool) async throws {

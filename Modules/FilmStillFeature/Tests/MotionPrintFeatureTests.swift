@@ -90,7 +90,7 @@ struct MotionPrintFeatureTests {
         await store.receive(\.motionRendered)
         #expect(store.state.motion.output == Self.output(pages: 1))
         #expect(store.state.motionWindow == 1.0...4.0)
-        #expect(requests.value == [MotionRequest(layout: .single(key: 2, framing: .init()), format: .story,
+        #expect(requests.value == [MotionRequest(layout: .single(key: 2), format: .story,
                                                  grade: .init(), cover: store.state.cover)])
 
         await store.send(.saveTapped)
@@ -238,25 +238,19 @@ struct MotionPrintFeatureTests {
         #expect(requests.value.last?.clips == [URL(fileURLWithPath: "/tmp/live-0.mov"), nil,
                                                URL(fileURLWithPath: "/tmp/live-2.mov")])
 
-        // 한 컷에서 일반 사진을 골라도 영상으로 남는다. 그 사진만 확대·축소 안내가 붙는다.
-        await store.send(.stripModeChanged(false))
+        // 순서를 바꿔도 받은 영상을 다시 받지 않고, 확대·축소 안내가 사진을 따라간다.
+        await store.send(.photoMoved(from: 1, to: 0))
         await store.receive(\.frameRendered)
         await store.receive(\.motionRendered)
-        await store.send(.photoSelected(1))
-        await store.receive(\.frameRendered)
-        await store.receive(\.motionRendered)
-        #expect(store.state.canMove && store.state.isMotionOutput && store.state.zoomPhotoNumbers == [2])
-        #expect(requests.value.last.map { if case .single(1.0, _) = $0.layout { true } else { false } } == true)
-        await store.send(.photoSelected(2))
-        await store.receive(\.frameRendered)
-        await store.receive(\.motionRendered)
-        #expect(store.state.isMotionOutput && store.state.motion.output != nil && store.state.zoomPhotoNumbers.isEmpty)
+        #expect(store.state.canMove && store.state.isMotionOutput && store.state.zoomPhotoNumbers == [1])
+        #expect(requests.value.last?.clips == [nil, URL(fileURLWithPath: "/tmp/live-0.mov"),
+                                               URL(fileURLWithPath: "/tmp/live-2.mov")])
         #expect(loads.value.count == 2)
         await store.finish()
     }
 
     @Test func whenNoLivePhotoLoadsTheChipTurnsOffAndCanRetry() async throws {
-        let input = try photos(live: [true, false])
+        let input = try photos(live: [true, false, false])
         let attempts = LockIsolated(0)
         let source = photoSource(input) { _, _ in Self.output(pages: 1) }
         let store = TestStore(initialState: FilmStillFeature.State(photos: input)) { FilmStillFeature() } withDependencies: {
@@ -279,7 +273,7 @@ struct MotionPrintFeatureTests {
         #expect(!store.state.motion.loadFailed)
         await store.receive(\.motionLoaded)
         await store.receive(\.motionRendered)
-        #expect(store.state.isMotionOutput && store.state.zoomPhotoNumbers == [2])
+        #expect(store.state.isMotionOutput && store.state.zoomPhotoNumbers == [2, 3])
         await store.finish()
     }
 
@@ -309,33 +303,6 @@ struct MotionPrintFeatureTests {
         #expect(store.state.isMotionOutput && !store.state.motion.loadFailed && store.state.motion.output != nil)
         #expect(store.state.zoomPhotoNumbers == [1, 2, 3])
         #expect(requests.value.count == 1 && requests.value[0].clips == [nil, nil, nil])
-        await store.finish()
-    }
-
-    @Test func panoramaHidesTheChipAndRestoresItOnReturn() async throws {
-        let input = try photos(live: [true])
-        let source = photoSource(input) { _, _ in Self.output(pages: 1) }
-        var withPanorama = source
-        withPanorama.panoramaJPEGs = { count, _, _ in Array(repeating: Data([7]), count: count) }
-        let store = TestStore(initialState: FilmStillFeature.State(photos: input)) { FilmStillFeature() } withDependencies: {
-            $0.continuousClock = ImmediateClock()
-            $0.photoPrintSource = { [withPanorama] _ in withPanorama }
-            $0.printMotionLoader = { _, _ in URL(fileURLWithPath: "/tmp/live-0.mov") }
-        }
-        store.exhaustivity = .off
-        await store.send(.task)
-        await store.receive(\.frameRendered)
-        await store.send(.motionToggled)
-        await store.receive(\.motionLoaded)
-        await store.receive(\.motionRendered)
-
-        await store.send(.panoramaChanged(true))
-        #expect(!store.state.canMove && !store.state.isMotionOutput && store.state.motion.output == nil)
-        await store.receive(\.seriesRendered)
-        await store.send(.panoramaChanged(false))
-        await store.receive(\.frameRendered)
-        await store.receive(\.motionRendered)
-        #expect(store.state.isMotionOutput && store.state.motion.output != nil)
         await store.finish()
     }
 

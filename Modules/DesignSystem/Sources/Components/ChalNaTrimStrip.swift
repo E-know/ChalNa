@@ -1,11 +1,13 @@
-import DesignSystem
 import SwiftUI
 
-struct TrimFilmstrip: View {
-    enum Edge { case start, end }
-    enum ScrubPhase { case moving, ended, cancelled }
+/// 영상 자르기의 필름띠. 양 끝 손잡이로 구간을 고르고 위쪽 머리로 재생 위치를 옮긴다.
+/// 필름의 `동영상 자르기`와 라이브 포토카드의 `길이 조절`이 같이 쓴다. 시각은 영상 시작부터의 초다.
+/// 재생 머리 그림(`trim_playhead`)은 앱 에셋 카탈로그에 있다.
+public struct ChalNaTrimStrip: View {
+    public enum Edge: Sendable { case start, end }
+    public enum ScrubPhase: Sendable { case moving, ended, cancelled }
     private enum DragTarget: Equatable { case boundary(Edge), playhead }
-    static let frameCount = 8
+    public static let frameCount = 8
 
     let range: ClosedRange<TimeInterval>
     let duration: TimeInterval
@@ -15,11 +17,24 @@ struct TrimFilmstrip: View {
     let onScrub: (TimeInterval, ScrubPhase) -> Void
     let onChange: (Edge, TimeInterval) -> Void
 
+    public init(range: ClosedRange<TimeInterval>, duration: TimeInterval, playhead: TimeInterval,
+                thumbnails: [CGImage?], fallbackThumbnail: CGImage? = nil,
+                onScrub: @escaping (TimeInterval, ScrubPhase) -> Void,
+                onChange: @escaping (Edge, TimeInterval) -> Void) {
+        self.range = range
+        self.duration = duration
+        self.playhead = playhead
+        self.thumbnails = thumbnails
+        self.fallbackThumbnail = fallbackThumbnail
+        self.onScrub = onScrub
+        self.onChange = onChange
+    }
+
     @State private var dragging: DragTarget?
     @State private var originalTime: TimeInterval = 0
     @GestureState private var touching = false
 
-    var body: some View {
+    public var body: some View {
         VStack(spacing: 10) {
             GeometryReader { proxy in
                 let width = proxy.size.width
@@ -71,7 +86,7 @@ struct TrimFilmstrip: View {
                     Color.clear.frame(width: 44, height: 44)
                         .accessibilityElement()
                         .accessibilityLabel(Text("재생 위치"))
-                        .accessibilityValue(Text(verbatim: timelineClock(playhead)))
+                        .accessibilityValue(Text(verbatim: chalNaClock(playhead)))
                         .accessibilityAdjustableAction { direction in
                             switch direction {
                             case .increment: onScrub(playhead + 0.1, .ended)
@@ -89,7 +104,7 @@ struct TrimFilmstrip: View {
                         case .boundary(.start): (range.lowerBound, start)
                         case .boundary(.end): (range.upperBound, end)
                         }
-                        Text(verbatim: timelineClock(time))
+                        Text(verbatim: chalNaClock(time))
                             .font(ChalNaTypography.caption).monospacedDigit()
                             .foregroundStyle(ChalNaColor.onAccent)
                             .padding(.horizontal, 8).padding(.vertical, 4)
@@ -110,10 +125,10 @@ struct TrimFilmstrip: View {
             }
             .frame(height: 64)
             HStack {
-                HStack(spacing: 5) { Text("시작"); Text(verbatim: timelineClock(range.lowerBound)) }
+                HStack(spacing: 5) { Text("시작"); Text(verbatim: chalNaClock(range.lowerBound)) }
                     .foregroundStyle(dragging == .boundary(.start) ? ChalNaColor.accent : ChalNaColor.textSecondary)
                 Spacer()
-                HStack(spacing: 5) { Text("끝"); Text(verbatim: timelineClock(range.upperBound)) }
+                HStack(spacing: 5) { Text("끝"); Text(verbatim: chalNaClock(range.upperBound)) }
                     .foregroundStyle(dragging == .boundary(.end) ? ChalNaColor.accent : ChalNaColor.textSecondary)
             }
             .font(ChalNaTypography.label).monospacedDigit()
@@ -137,7 +152,7 @@ struct TrimFilmstrip: View {
         return Color.clear.frame(width: 44, height: 48)
             .accessibilityElement()
             .accessibilityLabel(edge == .start ? Text("시작점") : Text("끝점"))
-            .accessibilityValue(Text(verbatim: timelineClock(current)))
+            .accessibilityValue(Text(verbatim: chalNaClock(current)))
             .accessibilityAdjustableAction { direction in
                 switch direction {
                 case .increment: onChange(edge, current + 0.1)
@@ -189,4 +204,10 @@ struct TrimFilmstrip: View {
                 dragging = nil
             }
     }
+}
+
+/// `00:02.4` 처럼 분·초·10분의 1초로 쓴다. 자르기 화면과 타임라인이 같이 쓴다.
+public func chalNaClock(_ seconds: TimeInterval) -> String {
+    let tenths = Int((max(0, seconds) * 10).rounded(.toNearestOrAwayFromZero))
+    return String(format: "%02d:%02d.%d", tenths / 600, tenths / 10 % 60, tenths % 10)
 }

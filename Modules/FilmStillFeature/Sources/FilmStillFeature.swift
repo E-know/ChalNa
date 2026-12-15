@@ -11,8 +11,9 @@ public struct FilmStillFeature {
         case idle, saving, saved, denied, failed
     }
 
-    enum Mode: Equatable, Sendable { case single, strip, series, panorama }
-    enum Editor: Equatable, Sendable { case scene, framing, layout, grading, cover }
+    /// 필름은 세 모드를 오가고, 라이브 포토카드는 언제나 합본(`strip`)이다.
+    enum Mode: Equatable, Sendable { case single, strip, series }
+    enum Editor: Equatable, Sendable { case scene, layout, grading, cover }
     /// 편집기 안에서 다시 띄우는 선택기. 교체는 한 장, 추가는 남은 장수만큼 고른다.
     enum PhotoPicker: Equatable, Sendable {
         case replace(UUID)
@@ -38,6 +39,14 @@ public struct FilmStillFeature {
         var aspect: CGFloat { CGFloat(image.width) / CGFloat(image.height) }
         var cellAspect: CGFloat { cell.width / cell.height }
     }
+    /// `길이 조절` 화면에 넘기는 Live Photo 쌍 영상. 화면은 이 값만으로 그리고 `완료`에서 `trimApplied`를 보낸다.
+    struct LivePhotoTrim: Identifiable, Equatable, Sendable {
+        /// 사진 ID. 화면을 연 뒤 사진이 바뀌었으면 `완료`를 받지 않는다.
+        let id: UUID
+        let url: URL
+        /// 지금 반복하는 구간. nil이면 영상 전체다.
+        let range: ClosedRange<Double>?
+    }
     /// 교체·추가한 사진을 읽는 중. 그 자리에 진행 표시를 두고 사진 줄 편집과 저장을 잠근다.
     struct PhotoEdit: Equatable, Sendable {
         enum Kind: Equatable, Sendable {
@@ -57,6 +66,8 @@ public struct FilmStillFeature {
         /// 모든 Live Photo를 불러오지 못해 칩을 다시 끈 상태.
         var loadFailed = false
         var output: MotionPrintOutput?
+        /// 사진 ID별로 반복할 쌍 영상 구간(`길이 조절`). 없으면 영상 전체다. ‘내 사진 스타일’에 저장하지 않는다.
+        var trims: [UUID: ClosedRange<Double>] = [:]
         var isRendering = false
         var progress: Double = 0
         var failed = false
@@ -95,28 +106,16 @@ public struct FilmStillFeature {
         var mode: Mode = .single
         public var isStrip: Bool { mode == .strip }
         public var isSeries: Bool { mode == .series }
-        public var isPanorama: Bool { mode == .panorama }
-        public var panoramaCount = 2
-        public var panoramaPosition: Double = 0.5
-        public var panoramaPage: Int?
         public var outputCount: Int {
             switch mode {
             case .single, .strip: 1
             case .series: frameCount
-            case .panorama: panoramaCount
             }
         }
-        fileprivate var singleEditor: Editor = .grading
         public var strip: FilmStripSelection?
         public var selectedIndex = 0
-        // 사진 ID별로 한 컷과 낱장 인화에서만 공유한다. 합본의 칸 구도와는 독립적이다.
-        fileprivate var photoFramings: [UUID: PrintFraming] = [:]
-        fileprivate var framings: [PrintFraming] {
-            get { photoIDs.map { photoFramings[$0] ?? PrintFraming() } }
-            set { for (id, framing) in zip(photoIDs, newValue) { photoFramings[id] = framing } }
-        }
-        /// 라이브 포토카드 합본의 배치. 장수가 2장 이상일 때만 쓴다.
-        var layout = PrintLayout(shape: .stacked)
+        /// 라이브 포토카드 합본의 배치.
+        var layout = PrintLayout()
         /// 합본의 칸 구도(사진 ID별).
         var cellFramings: [UUID: PrintCellFraming] = [:]
         /// 사진 하나에만 준 색감(사진 ID별). 없으면 모든 사진의 색감을 따른다.
@@ -130,7 +129,11 @@ public struct FilmStillFeature {
         var photoEditID = 0
         public var isLayoutEditing: Bool { editor == .layout }
         /// 사진 묶음을 바꿀 수 있는지. 저장 중이거나 사진을 읽는 중에는 잠근다.
-        var canEditPhotos: Bool { canEdit && photos != nil && photoEdit == nil && !isPanorama }
+        var canEditPhotos: Bool { canEdit && photos != nil && photoEdit == nil }
+        /// 한 장 더할 수 있는지(3장일 때).
+        var canAddPhoto: Bool { photoCount < PrintPhotoSet.counts.upperBound }
+        /// 한 장 뺄 수 있는지(4장일 때).
+        var canRemovePhoto: Bool { photoCount > PrintPhotoSet.counts.lowerBound }
         var selectedPhotoID: UUID? {
             photoIDs.indices.contains(selectedIndex) ? photoIDs[selectedIndex] : nil
         }
@@ -159,45 +162,40 @@ public struct FilmStillFeature {
                 FilmStripFrame(seconds: Double(index), cell: cellFramings[id] ?? PrintCellFraming(),
                                grade: gradeOverrides[id])
             }
-            strip.layout = mode == .strip && layout.shape.count == photoIDs.count ? layout : nil
+            strip.layout = layout.shape.count == photoIDs.count ? layout : nil
             return strip
         }
         /// 배치 탭의 후보. 첫 번째가 추천이다.
         var layoutCandidates: [PrintLayoutGeometry.Candidate] {
-            guard let photos, photos.images.count > 1 else { return [] }
+            guard let photos else { return [] }
             return PrintLayoutGeometry.candidates(aspects: photos.aspects,
                                                   area: PrintLayoutGeometry.area(format: format, paper: cover.paper))
         }
-        public var canFramePhoto: Bool {
-            (mode == .single || mode == .series) && framings.indices.contains(selectedIndex)
-        }
-        public var isFraming: Bool { editor == .framing }
-        public var activeFraming: PrintFraming {
-            canFramePhoto ? framings[selectedIndex] : PrintFraming()
-        }
-        /// `위치 조정` 화면에 넘길 사진. 합본은 사진 탭에서 고른 칸, 한 컷·따로 저장은 구도 탭의 채우기일 때만 있다.
-        /// 칸 크기는 출력 픽셀이고 화면은 비율만 쓴다.
+        /// `위치 조정` 화면에 넘길 사진. 사진 탭에서 고른 칸이다. 칸 크기는 출력 픽셀이고 화면은 비율만 쓴다.
         var photoAdjustment: PhotoAdjustment? {
-            guard canEdit, photoEdit == nil, let photos, let id = selectedPhotoID,
-                  let index = photos.index(of: id) else { return nil }
-            let image = photos.images[index]
-            if isStrip {
-                guard editor == .scene, photos.images.count == layout.shape.count else { return nil }
-                let area = PrintLayoutGeometry.area(format: format, paper: cover.paper)
-                let rects = PrintLayoutGeometry.rects(layout.shape, aspects: photos.aspects, area: area, style: layout.style)
-                guard rects.indices.contains(index) else { return nil }
-                return PhotoAdjustment(id: id, image: image, grade: grade(at: index), cell: rects[index].size,
-                                       framing: selectedCellFraming)
-            }
-            guard canFramePhoto, isFraming, activeFraming.fill else { return nil }
-            return PhotoAdjustment(id: id, image: image, grade: grade(at: index),
-                                   cell: PrintCoverGeometry(format: format, paper: cover.paper).photo.size,
-                                   framing: activeFraming.crop)
+            guard canEdit, photoEdit == nil, editor == .scene, let photos, let id = selectedPhotoID,
+                  let index = photos.index(of: id), photos.images.count == layout.shape.count else { return nil }
+            let area = PrintLayoutGeometry.area(format: format, paper: cover.paper)
+            let rects = PrintLayoutGeometry.rects(layout.shape, aspects: photos.aspects, area: area, style: layout.style)
+            guard rects.indices.contains(index) else { return nil }
+            return PhotoAdjustment(id: id, image: photos.images[index], grade: grade(at: index), cell: rects[index].size,
+                                   framing: selectedCellFraming)
         }
-        public var framingAxis: PrintFraming.Axis? {
-            guard canFramePhoto, let photos else { return nil }
-            return activeFraming.axis(aspect: photos.aspects[selectedIndex], format: format, paper: cover.paper)
+        /// 고른 사진이 Live Photo라 `길이 조절`을 열 수 있는지. 쌍 영상을 받지 못한 사진은 열지 않는다.
+        var canTrimSelected: Bool {
+            guard canEditPhotos, editor == .scene, let photos, let id = selectedPhotoID,
+                  let index = photos.index(of: id), photos.isLive(index) else { return false }
+            if let entry = motion.clips?[id] { return entry != nil }
+            return true
         }
+        /// 고른 사진의 반복 구간(초). 길이를 조절하지 않았으면 nil이다.
+        var selectedTrim: ClosedRange<Double>? { selectedPhotoID.flatMap { motion.trims[$0] } }
+        /// 열려 있는 `길이 조절` 화면.
+        var trimEditor: LivePhotoTrim?
+        /// `길이 조절`을 눌러 쌍 영상을 불러오는 중인 사진.
+        var trimPending: UUID?
+        /// 쌍 영상을 받지 못해 `길이 조절`을 열지 못했다.
+        var trimFailed = false
         public var activeSeconds: Double {
             guard photos == nil, mode != .single, let strip, strip.frames.indices.contains(selectedIndex) else { return seconds }
             return strip.frames[selectedIndex].seconds
@@ -222,11 +220,7 @@ public struct FilmStillFeature {
         var renderedJPEGs: [Data] = []
         public var seriesJPEGs: [Data] { outputCount > 1 ? renderedJPEGs : [] }
         public var jpeg: Data? {
-            let index = switch mode {
-            case .single, .strip: 0
-            case .series: selectedIndex
-            case .panorama: panoramaPage ?? 0
-            }
+            let index = mode == .series ? selectedIndex : 0
             return renderedJPEGs.indices.contains(index) ? renderedJPEGs[index] : nil
         }
         public var isRendering = false
@@ -237,11 +231,7 @@ public struct FilmStillFeature {
         /// 현재 결과에 들어가는 사진 번호. 필름 입력은 빈 배열이다.
         var outputPhotoIndices: [Int] {
             guard photos != nil else { return [] }
-            switch mode {
-            case .single: return [selectedIndex]
-            case .strip, .series: return strip?.frames.compactMap { Int(exactly: $0.seconds) } ?? []
-            case .panorama: return []
-            }
+            return strip?.frames.compactMap { Int(exactly: $0.seconds) } ?? []
         }
 
         /// Live Photo의 움직임을 쓰는 사진인지. 불러오기 전에는 선택기에서 확인한 값을 쓴다.
@@ -257,8 +247,8 @@ public struct FilmStillFeature {
             photoIDs.filter { motion.clips?[$0] == nil }
         }
 
-        /// 칩 표시. 파노라마를 뺀 모든 결과가 움직인다. Live Photo가 아닌 칸은 천천히 확대·축소된다.
-        public var canMove: Bool { isReady && mode != .panorama }
+        /// 칩 표시. 모든 결과가 움직인다. Live Photo가 아닌 칸은 천천히 확대·축소된다.
+        public var canMove: Bool { isReady }
 
         /// 버튼 문구·상태 줄·저장 경로를 고르는 단일 기준.
         public var isMotionOutput: Bool { motion.isOn && canMove }
@@ -285,21 +275,19 @@ public struct FilmStillFeature {
 
         var motionRequest: MotionRequest? {
             let layout: MotionLayout
-            var look = grade
             switch mode {
             case .single:
-                layout = .single(key: frameKey, framing: activeFraming)
-                look = grade(at: selectedIndex)
+                layout = .single(key: frameKey)
             case .strip:
                 guard let strip = renderStrip else { return nil }
                 layout = .strip(strip)
             case .series:
                 guard let strip = renderStrip else { return nil }
-                layout = .series(strip, framings: framings)
-            case .panorama: return nil
+                layout = .series(strip)
             }
             let clips = photos == nil ? [] : photoIDs.map { motion.clips?[$0] ?? nil }
-            return MotionRequest(layout: layout, format: format, grade: look, cover: cover, clips: clips)
+            let trims = photos == nil ? [] : photoIDs.map { motion.trims[$0] }
+            return MotionRequest(layout: layout, format: format, grade: grade, cover: cover, clips: clips, trims: trims)
         }
 
         var canEdit: Bool { isReady && saveStatus != .saving }
@@ -318,11 +306,7 @@ public struct FilmStillFeature {
             thumbnails = photos.thumbnails
             let frames = photos.images.indices.map { FilmStripFrame(seconds: Double($0)) }
             strip = FilmStripSelection(frames: frames, paper: .light)
-            if frames.count == 1 {
-                editor = .grading
-            } else {
-                mode = .strip
-            }
+            mode = .strip
             let area = PrintLayoutGeometry.area(format: format, paper: cover.paper)
             if let shape = PrintLayoutGeometry.recommended(aspects: photos.aspects, area: area) {
                 layout = PrintLayout(shape: shape)
@@ -344,21 +328,12 @@ public struct FilmStillFeature {
         case formatSelected(FilmStillFormat)
         case stripModeChanged(Bool)
         case seriesModeChanged(Bool)
-        case panoramaChanged(Bool)
-        case panoramaCountChanged(Int)
-        case panoramaPositionChanged(Double)
-        case panoramaPageSelected(Int?)
-        case framingTapped
-        case fillChanged(Bool)
-        case framingPositionChanged(Double)
-        case framingCentered
         case gradingChanged(Bool)
         case coverEditorChanged(Bool)
         case coverPaperSelected(PrintPaper)
         case coverTitleChanged(String)
         case printSelected(FilmPrint)
         case intensityChanged(Int)
-        case photoSelected(Int)
         case selectFrame(Int)
         case positionChanged(index: Int, position: Double)
         case paperChanged(FilmStripPaper)
@@ -388,8 +363,11 @@ public struct FilmStillFeature {
         case removeTapped
         case pickerDismissed
         case photosPicked([PickedPrintPhoto])
-        case photosLoaded(Int, [PrintPhotoSet.Photo?], resizedFirst: CGImage?)
-        case photoReloaded(UUID, CGImage?)
+        case photosLoaded(Int, [PrintPhotoSet.Photo?])
+        case trimTapped
+        case trimDismissed
+        /// `길이 조절` 화면의 `완료`. nil은 영상 전체다.
+        case trimApplied(id: UUID, ClosedRange<Double>?)
         case gradeScopeSelected(Int?)
         case gradeMatchAllTapped
         case motionProgress(Int, Double)
@@ -406,17 +384,15 @@ public struct FilmStillFeature {
     @Dependency(\.printPhotoLoader) private var photoLoader
     @Dependency(\.savedPrintStyle) private var styles
     @Dependency(\.continuousClock) private var clock
-    private enum CancelID: Hashable { case load, frame(Int), swatches(Int), motion, motionLoad, photoLoad, reload }
+    private enum CancelID: Hashable { case load, frame(Int), swatches(Int), motion, motionLoad, photoLoad }
 
     public var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
             case .task, .refreshStyle:
                 guard state.saveStatus != .saving else { return .none }
-                if !state.isPanorama {
-                    state.savedStyle = styles.read()
-                    state.styleWriteFailed = false
-                }
+                state.savedStyle = styles.read()
+                state.styleWriteFailed = false
                 guard case .task = action, state.source == nil, !state.isRendering, !state.loadFailed else { return .none }
                 return load(&state)
 
@@ -427,7 +403,7 @@ public struct FilmStillFeature {
                 return writeStyle(nil, state: &state)
 
             case .applyStyle:
-                guard state.canEdit, !state.isPanorama, let style = state.savedStyle else { return .none }
+                guard state.canEdit, let style = state.savedStyle else { return .none }
                 let previous = state.currentStyle
                 // 스타일은 모든 사진의 색감만 담는다. 적용하면 사진별 색감을 지운다.
                 let hadOverrides = !state.gradeOverrides.isEmpty
@@ -468,7 +444,7 @@ public struct FilmStillFeature {
                 return .none
 
             case let .formatSelected(format):
-                guard state.canEdit, !state.isPanorama, state.format != format else { return .none }
+                guard state.canEdit, state.format != format else { return .none }
                 state.format = format
                 refreshLayout(&state)
                 return render(&state)
@@ -480,57 +456,10 @@ public struct FilmStillFeature {
                 guard enabled || state.isSeries else { return .none }
                 return changeMode(enabled ? .series : .strip, state: &state)
 
-            case let .panoramaChanged(enabled):
-                guard state.canEdit, state.photoCount == 1, state.isPanorama != enabled else { return .none }
-                // 이어 보기에는 색감만 공유한다. 한 컷의 비율, 표지와 마지막 도구를 보존한다.
-                if enabled { state.singleEditor = state.editor }
-                state.mode = enabled ? .panorama : .single
-                state.editor = enabled ? .scene : state.singleEditor
-                state.panoramaPage = nil
-                let frame = render(&state)
-                return .merge(frame, refreshSwatches(&state))
-
-            case let .panoramaCountChanged(count):
-                guard state.canEdit, state.isPanorama, (2...3).contains(count),
-                      state.panoramaCount != count else { return .none }
-                state.panoramaCount = count
-                state.panoramaPage = nil
-                return render(&state)
-
-            case let .panoramaPositionChanged(position):
-                guard state.canEdit, state.isPanorama, state.editor == .scene, position.isFinite else { return .none }
-                let clamped = min(max(position, 0), 1)
-                guard clamped != state.panoramaPosition else { return .none }
-                state.panoramaPosition = clamped
-                return render(&state, delay: .milliseconds(16))
-
-            case let .panoramaPageSelected(page):
-                guard state.canEdit, state.isPanorama else { return .none }
-                if let page, !(0..<state.panoramaCount).contains(page) { return .none }
-                // 확대는 미리보기만 바꾼다. 저장과 공유에는 항상 모든 페이지를 쓴다.
-                state.panoramaPage = page
-                return .none
-
-            case .framingTapped:
-                guard state.canFramePhoto else { return .none }
-                return changeEditor(.framing, state: &state)
-
-            case let .fillChanged(fill):
-                guard state.canEdit, state.canFramePhoto, state.isFraming, state.activeFraming.fill != fill else { return .none }
-                state.framings[state.selectedIndex].fill = fill
-                return render(&state)
-
-            case let .framingPositionChanged(position):
-                return movePhoto(to: position, state: &state)
-
-            case .framingCentered:
-                return movePhoto(to: 0.5, state: &state)
-
             case let .gradingChanged(enabled):
                 return changeEditor(enabled ? .grading : .scene, state: &state)
 
             case let .coverEditorChanged(enabled):
-                guard !state.isPanorama else { return .none }
                 return changeEditor(enabled ? .cover : .scene, state: &state)
 
             case let .coverPaperSelected(paper):
@@ -587,10 +516,9 @@ public struct FilmStillFeature {
                 guard photos.photoIDs.indices.contains(index) else { return .none }
                 state.gradeScope = photos.photoIDs[index]
                 guard index != state.selectedIndex else { return .none }
-                // 고른 사진을 미리보기와 견본에도 띄운다. 한 컷은 그 사진이 결과가 된다.
+                // 고른 사진을 견본에도 띄운다.
                 state.selectedIndex = index
-                let frame = state.mode == .single ? render(&state) : .none
-                return .merge(frame, refreshSwatches(&state))
+                return refreshSwatches(&state)
 
             case .gradeMatchAllTapped:
                 guard state.canEdit, state.isGrading, let id = state.gradeScope,
@@ -599,23 +527,24 @@ public struct FilmStillFeature {
                 return render(&state)
 
             case let .layoutEditorChanged(enabled):
-                guard state.isStrip, state.photos != nil else { return .none }
+                guard state.photos != nil else { return .none }
                 return changeEditor(enabled ? .layout : .scene, state: &state)
 
             case let .layoutSelected(shape):
-                guard state.canEdit, state.isStrip, state.photos != nil, shape.count == state.photoCount,
+                guard state.canEdit, state.photos != nil, shape.count == state.photoCount,
                       state.layout.shape != shape else { return .none }
                 state.layout.shape = shape
                 state.layout.isManual = true
                 return render(&state)
 
             case let .layoutStyleSelected(style):
-                guard state.canEdit, state.isStrip, state.photos != nil, state.layout.style != style else { return .none }
+                guard state.canEdit, state.photos != nil, state.layout.style != style else { return .none }
                 state.layout.style = style
                 return render(&state)
 
             case let .cellFramingChanged(framing):
-                guard state.canEdit, state.isStrip, state.editor == .scene, let id = state.selectedPhotoID else { return .none }
+                guard state.canEdit, state.photos != nil, state.editor == .scene, let id = state.selectedPhotoID
+                else { return .none }
                 let clamped = framing.clamped()
                 guard clamped != state.selectedCellFraming else { return .none }
                 state.cellFramings[id] = clamped.isCentered ? nil : clamped
@@ -624,19 +553,12 @@ public struct FilmStillFeature {
             case let .photoAdjusted(id, framing):
                 guard state.photoAdjustment?.id == id else { return .none }
                 let clamped = framing.clamped()
-                if state.isStrip {
-                    guard clamped != state.selectedCellFraming else { return .none }
-                    state.cellFramings[id] = clamped.isCentered ? nil : clamped
-                } else {
-                    var next = state.activeFraming
-                    next.crop = clamped
-                    guard next != state.activeFraming else { return .none }
-                    state.framings[state.selectedIndex] = next
-                }
+                guard clamped != state.selectedCellFraming else { return .none }
+                state.cellFramings[id] = clamped.isCentered ? nil : clamped
                 return render(&state)
 
             case .cellCentered:
-                guard state.canEdit, state.isStrip, let id = state.selectedPhotoID,
+                guard state.canEdit, state.photos != nil, let id = state.selectedPhotoID,
                       state.cellFramings[id] != nil else { return .none }
                 state.cellFramings[id] = nil
                 return render(&state)
@@ -656,9 +578,9 @@ public struct FilmStillFeature {
                 return .none
 
             case .addTapped:
-                guard state.canEditPhotos, state.photoCount < 3 else { return .none }
+                guard state.canEditPhotos, state.canAddPhoto else { return .none }
                 state.photoEditFailed = false
-                state.picker = .add(limit: 3 - state.photoCount)
+                state.picker = .add(limit: PrintPhotoSet.counts.upperBound - state.photoCount)
                 return .none
 
             case .pickerDismissed:
@@ -675,35 +597,29 @@ public struct FilmStillFeature {
                 case let .replace(photoID):
                     guard photos.index(of: photoID) != nil, let item = items.first else { return .none }
                     state.photoEdit = PhotoEdit(id: id, kind: .replace(photoID))
-                    return .run { [single = photos.images.count == 1, loader = photoLoader] send in
-                        let photo = try? await loader(item, single)
+                    return .run { [loader = photoLoader] send in
+                        let photo = try? await loader(item)
                         try Task.checkCancellation()
-                        await send(.photosLoaded(id, [photo], resizedFirst: nil))
+                        await send(.photosLoaded(id, [photo]))
                     }
                     .cancellable(id: CancelID.photoLoad, cancelInFlight: true)
                 case let .add(limit):
-                    let added = Array(items.prefix(min(limit, 3 - photos.images.count)))
+                    let added = Array(items.prefix(min(limit, PrintPhotoSet.counts.upperBound - photos.images.count)))
                     guard !added.isEmpty else { return .none }
                     state.photoEdit = PhotoEdit(id: id, kind: .add(count: added.count))
-                    // 한 장 기준으로 읽은 큰 가로 사진은 여러 장의 상한으로 줄인다.
-                    let first = photos.images.count == 1 ? photos.images[0] : nil
                     return .run { [loader = photoLoader] send in
                         var loaded: [PrintPhotoSet.Photo?] = []
                         for item in added {
                             try Task.checkCancellation()
-                            loaded.append(try? await loader(item, false))
-                        }
-                        var resized: CGImage?
-                        if let first, max(first.width, first.height) > PrintPhotoInput.maxSide(single: false, landscape: true) {
-                            resized = try? PrintPhotoInput.bitmap(first, maxSide: PrintPhotoInput.maxSide(single: false, landscape: true))
+                            loaded.append(try? await loader(item))
                         }
                         try Task.checkCancellation()
-                        await send(.photosLoaded(id, loaded, resizedFirst: resized))
+                        await send(.photosLoaded(id, loaded))
                     }
                     .cancellable(id: CancelID.photoLoad, cancelInFlight: true)
                 }
 
-            case let .photosLoaded(id, results, resizedFirst):
+            case let .photosLoaded(id, results):
                 guard let edit = state.photoEdit, edit.id == id, var photos = state.photos else { return .none }
                 state.photoEdit = nil
                 let loaded = results.compactMap { $0 }
@@ -716,64 +632,66 @@ public struct FilmStillFeature {
                         state.photoEditFailed = true
                         return .none
                     }
-                    // 구도는 처음으로 돌리고 색감은 그 자리에 남긴다.
+                    // 구도와 영상 길이는 처음으로 돌리고 색감은 그 자리에 남긴다.
                     state.cellFramings[oldID] = nil
-                    state.photoFramings[oldID] = nil
                     state.gradeOverrides[photo.id] = state.gradeOverrides.removeValue(forKey: oldID)
                     if state.gradeScope == oldID { state.gradeScope = photo.id }
                     state.motion.clips?[oldID] = nil
+                    state.motion.trims[oldID] = nil
                 case .add:
-                    guard !loaded.isEmpty, photos.append(loaded, resizedFirst: oldCount == 1 ? resizedFirst : nil) else {
+                    guard !loaded.isEmpty, photos.append(loaded) else {
                         state.photoEditFailed = true
                         return .none
                     }
                 }
                 state.photos = photos
-                if oldCount == 1, photos.images.count > 1, state.mode == .single || state.mode == .panorama {
-                    // 한 장에서 여러 장이 되면 합본으로 보여 준다.
-                    if state.isPanorama { state.editor = .scene }
-                    state.mode = .strip
-                    state.panoramaPage = nil
-                    if state.isFraming { state.editor = .scene }
-                }
                 return photosChanged(&state, countChanged: oldCount != photos.images.count)
 
             case .removeTapped:
-                guard state.canEditPhotos, var photos = state.photos, photos.images.count > 1,
+                guard state.canEditPhotos, state.canRemovePhoto, var photos = state.photos,
                       let id = state.selectedPhotoID, let index = photos.index(of: id),
                       photos.remove(at: index) else { return .none }
                 state.photos = photos
                 state.photoEditFailed = false
                 state.cellFramings[id] = nil
-                state.photoFramings[id] = nil
                 state.gradeOverrides[id] = nil
                 if state.gradeScope == id { state.gradeScope = nil }
                 state.motion.clips?[id] = nil
+                state.motion.trims[id] = nil
                 state.selectedIndex = min(index, photos.images.count - 1)
-                if photos.images.count == 1 {
-                    state.mode = .single
-                    if state.editor == .layout { state.editor = .scene }
-                    // 한 장이면 범위 선택이 없다. 남은 사진의 색감을 모든 사진의 색감으로 옮긴다.
-                    if let last = photos.photoIDs.first, let look = state.gradeOverrides.removeValue(forKey: last) {
-                        state.grade = look
-                    }
-                    state.gradeOverrides = [:]
+                return photosChanged(&state, countChanged: true)
+
+            case .trimTapped:
+                guard state.canTrimSelected, let id = state.selectedPhotoID else { return .none }
+                state.trimFailed = false
+                if let entry = state.motion.clips?[id], let url = entry {
+                    state.trimEditor = LivePhotoTrim(id: id, url: url, range: state.motion.trims[id])
+                    return .none
                 }
-                let changed = photosChanged(&state, countChanged: true)
-                return .merge(changed, reloadSingle(&state))
+                // 쌍 영상은 움직이는 인화를 켤 때와 같은 경로로 한 번만 받는다.
+                state.trimPending = id
+                return state.motion.isLoading ? .none : loadMotion(&state)
 
-            case let .photoReloaded(id, image):
-                guard let image, var photos = state.photos, photos.images.count == 1, photos.photoIDs == [id],
-                      photos.reload(id, image: image) else { return .none }
-                state.photos = photos
-                return photosChanged(&state, countChanged: false)
+            case .trimDismissed:
+                state.trimEditor = nil
+                return .none
 
-            case let .photoSelected(index):
-                guard state.canEdit, state.mode == .single, index != state.selectedIndex,
-                      state.photos?.images.indices.contains(index) == true else { return .none }
-                state.selectedIndex = index
-                let frame = render(&state)
-                return state.isGrading ? .merge(frame, refreshSwatches(&state)) : frame
+            case let .trimApplied(id, range):
+                guard state.trimEditor?.id == id else { return .none }
+                state.trimEditor = nil
+                guard state.canEdit, state.photos?.index(of: id) != nil else { return .none }
+                let trim = range.flatMap { $0.lowerBound.isFinite && $0.upperBound.isFinite && $0.upperBound > $0.lowerBound ? $0 : nil }
+                let changed = state.motion.trims[id] != trim
+                state.motion.trims[id] = trim
+                // 길이는 움직이는 인화에만 쓰인다. 고르면 영상으로 바로 보여 준다.
+                guard changed || !state.motion.isOn else { return .none }
+                if !state.motion.isOn {
+                    state.motion.isOn = true
+                    state.motion.loadFailed = false
+                    state.saveStatus = .idle
+                }
+                let stop = stopMotion(&state)
+                return .merge(stop, state.missingClipIDs.isEmpty ? renderMotion(&state) : loadMotion(&state))
 
             case let .selectFrame(index):
                 guard state.canEdit, state.isSeries || (state.isStrip && state.editor == .scene), index != state.selectedIndex,
@@ -874,7 +792,7 @@ public struct FilmStillFeature {
                 return .merge(.cancel(id: CancelID.load), .cancel(id: CancelID.frame(previousID)),
                               .cancel(id: CancelID.swatches(previousSwatchID)),
                               .cancel(id: CancelID.motion), .cancel(id: CancelID.motionLoad),
-                              .cancel(id: CancelID.photoLoad), .cancel(id: CancelID.reload))
+                              .cancel(id: CancelID.photoLoad))
 
             case .motionToggled:
                 guard state.canEdit, state.canMove else { return .none }
@@ -893,14 +811,33 @@ public struct FilmStillFeature {
                 state.motion.isLoading = false
                 let live = clips.filter { id, _ in photos.index(of: id).map(photos.isLive) ?? false }
                 if state.motion.clips == nil, !live.isEmpty, live.allSatisfy({ $0.value == nil }) {
-                    // Live Photo를 하나도 받지 못했다(대개 오프라인). 다음에 칩을 켜면 다시 불러온다.
+                    // Live Photo를 하나도 받지 못했다(대개 오프라인). 다음에 칩이나 `길이 조절`을 누르면 다시 불러온다.
+                    if state.motion.isOn { state.motion.loadFailed = true }
                     state.motion.isOn = false
-                    state.motion.loadFailed = true
+                    if state.trimPending != nil {
+                        state.trimPending = nil
+                        state.trimFailed = true
+                    }
                     return .none
                 }
                 state.motion.clips = (state.motion.clips ?? [:]).merging(clips) { $1 }
+                if let id = state.trimPending {
+                    if let entry = state.motion.clips?[id] {
+                        state.trimPending = nil
+                        if let url = entry {
+                            // 기다리는 사이 다른 사진을 골랐으면 열지 않는다.
+                            if state.selectedPhotoID == id {
+                                state.trimEditor = LivePhotoTrim(id: id, url: url, range: state.motion.trims[id])
+                            }
+                        } else {
+                            state.trimFailed = true
+                        }
+                    } else if state.photos?.index(of: id) == nil {
+                        state.trimPending = nil
+                    }
+                }
                 // 불러오는 사이에 사진이 바뀌었으면 새 사진만 이어서 불러온다.
-                if state.motion.isOn, !state.missingClipIDs.isEmpty { return loadMotion(&state) }
+                if state.motion.isOn || state.trimPending != nil, !state.missingClipIDs.isEmpty { return loadMotion(&state) }
                 return renderMotion(&state)
 
             case let .motionProgress(id, value):
@@ -923,7 +860,7 @@ public struct FilmStillFeature {
     }
 
     private func writeStyle(_ style: SavedPrintStyle?, state: inout State) -> Effect<Action> {
-        guard state.canEdit, !state.isPanorama else { return .none }
+        guard state.canEdit else { return .none }
         state.styleWriteFailed = false
         guard style != state.savedStyle else { return .none }
         guard styles.write(style) else {
@@ -934,20 +871,6 @@ public struct FilmStillFeature {
         return .none
     }
 
-    private func movePhoto(to position: Double, state: inout State) -> Effect<Action> {
-        guard state.canEdit, state.isFraming, position.isFinite, let axis = state.framingAxis else { return .none }
-        var framing = state.activeFraming
-        let clamped = min(max(position, 0), 1)
-        // 비율이나 표지를 바꿔 자르는 방향이 달라져도 반대쪽 위치는 보존한다.
-        switch axis {
-        case .horizontal: framing.horizontal = clamped
-        case .vertical: framing.vertical = clamped
-        }
-        guard framing != state.activeFraming else { return .none }
-        state.framings[state.selectedIndex] = framing
-        return render(&state, delay: .milliseconds(16))
-    }
-
     private func changeEditor(_ editor: Editor, state: inout State) -> Effect<Action> {
         guard state.canEdit, state.editor != editor else { return .none }
         let wasGrading = state.isGrading
@@ -955,14 +878,13 @@ public struct FilmStillFeature {
         return wasGrading || state.isGrading ? refreshSwatches(&state) : .none
     }
 
+    /// 필름만 모드를 바꾼다. 라이브 포토카드는 언제나 합본이다.
     private func changeMode(_ mode: Mode, state: inout State) -> Effect<Action> {
-        guard state.canEdit, state.mode != mode, state.frameCount > 1 else { return .none }
+        guard state.canEdit, state.photos == nil, state.mode != mode else { return .none }
         if mode != .single && state.strip == nil {
             state.strip = FilmStripSelection(duration: state.duration)
         }
         state.mode = mode
-        if state.isFraming && !state.canFramePhoto { state.editor = .scene }
-        if state.isLayoutEditing && !state.isStrip { state.editor = .scene }
         let frame = render(&state)
         return state.isGrading ? .merge(frame, refreshSwatches(&state)) : frame
     }
@@ -1021,16 +943,13 @@ public struct FilmStillFeature {
         let motion = stopMotion(&state)
         let effect = Effect<Action>.run { [id = state.requestID, key = state.frameKey, mode = state.mode,
                                            strip = state.renderStrip, photos = state.photos,
-                                           count = state.panoramaCount, position = state.panoramaPosition,
-                                           framing = state.activeFraming, framings = state.framings,
-                                           format = state.format, cover = state.cover,
-                                           grade = state.mode == .single ? state.grade(at: state.selectedIndex) : state.grade] send in
+                                           format = state.format, cover = state.cover, grade = state.grade] send in
             if let delay { try await clock.sleep(for: delay) }
             try Task.checkCancellation()
             if let photos { await source.update(photos) }
             switch mode {
             case .single:
-                let data = try? await source.jpeg(key, format, grade, cover, framing)
+                let data = try? await source.jpeg(key, format, grade, cover)
                 await send(.frameRendered(id, data))
             case .strip:
                 guard let strip else { await send(.frameRendered(id, nil)); return }
@@ -1038,10 +957,7 @@ public struct FilmStillFeature {
                 await send(.frameRendered(id, data))
             case .series:
                 guard let strip else { await send(.seriesRendered(id, nil)); return }
-                let images = try? await source.seriesJPEGs(strip, format, grade, cover, framings)
-                await send(.seriesRendered(id, images))
-            case .panorama:
-                let images = try? await source.panoramaJPEGs(count, position, grade)
+                let images = try? await source.seriesJPEGs(strip, format, grade, cover)
                 await send(.seriesRendered(id, images))
             }
         }
@@ -1085,9 +1001,6 @@ public struct FilmStillFeature {
         let frames = photos.images.indices.map { FilmStripFrame(seconds: Double($0)) }
         state.strip = FilmStripSelection(frames: frames, paper: state.strip?.paper ?? .light)
         state.selectedIndex = min(max(0, state.selectedIndex), photos.images.count - 1)
-        if photos.images.count == 1, state.isStrip || state.isSeries { state.mode = .single }
-        if state.isLayoutEditing && !state.isStrip { state.editor = .scene }
-        if state.isFraming && !state.canFramePhoto { state.editor = .scene }
         refreshLayout(&state, reset: countChanged)
         let frame = render(&state)
         let swatches = state.isGrading ? refreshSwatches(&state) : .none
@@ -1098,25 +1011,13 @@ public struct FilmStillFeature {
     /// 장수가 바뀌면 추천 배치로, 같으면 사용자가 고른 배치를 유지한다.
     /// 직접 고르지 않았으면 사진·형식·표지가 바뀔 때마다 추천을 따른다.
     private func refreshLayout(_ state: inout State, reset: Bool = false) {
-        guard let photos = state.photos, photos.images.count > 1 else { return }
+        guard let photos = state.photos else { return }
         let countChanged = state.layout.shape.count != photos.images.count
         if state.layout.isManual, !reset, !countChanged { return }
         let area = PrintLayoutGeometry.area(format: state.format, paper: state.cover.paper)
         guard let shape = PrintLayoutGeometry.recommended(aspects: photos.aspects, area: area) else { return }
         state.layout.shape = shape
         state.layout.isManual = false
-    }
-
-    /// 한 장이 되면 그 사진을 한 장 기준 해상도로 다시 읽는다. 실패하면 줄인 사진을 그대로 쓴다.
-    private func reloadSingle(_ state: inout State) -> Effect<Action> {
-        guard let photos = state.photos, photos.images.count == 1, let photo = photos.photos.first,
-              let item = photo.item, photo.image.width > photo.image.height else { return .none }
-        return .run { [id = photo.id, loader = photoLoader] send in
-            let reloaded = try? await loader(item, true)
-            try Task.checkCancellation()
-            await send(.photoReloaded(id, reloaded?.image))
-        }
-        .cancellable(id: CancelID.reload, cancelInFlight: true)
     }
 
     /// 정지 미리보기가 준비된 뒤에만 같은 편집 값으로 영상을 만든다.
@@ -1189,12 +1090,9 @@ struct FilmStillSource: Equatable, Sendable {
     let url: URL?
     var photoID: UUID? = nil
     let duration: @Sendable () async throws -> Double
-    let jpeg: @Sendable (Double, FilmStillFormat, FilmGrade, PrintCover, PrintFraming) async throws -> Data
+    let jpeg: @Sendable (Double, FilmStillFormat, FilmGrade, PrintCover) async throws -> Data
     let stripJPEG: @Sendable (FilmStripSelection, FilmStillFormat, FilmGrade, PrintCover) async throws -> Data
-    let seriesJPEGs: @Sendable (FilmStripSelection, FilmStillFormat, FilmGrade, PrintCover, [PrintFraming]) async throws -> [Data]
-    var panoramaJPEGs: @Sendable (Int, Double, FilmGrade) async throws -> [Data] = { _, _, _ in
-        throw CocoaError(.featureUnsupported)
-    }
+    let seriesJPEGs: @Sendable (FilmStripSelection, FilmStillFormat, FilmGrade, PrintCover) async throws -> [Data]
     let swatches: @Sendable (Double) async throws -> [Data]
     let thumbnails: @Sendable (Int) async throws -> [Data]
     var motion: @Sendable (MotionRequest, @escaping @Sendable (Double) -> Void) async throws -> MotionPrintOutput = { _, _ in
@@ -1215,10 +1113,9 @@ private extension FilmStillSource {
         self.init(
             url: url, photoID: photoID,
             duration: { try await renderer.duration() },
-            jpeg: { try await renderer.jpeg(at: $0, format: $1, grade: $2, cover: $3, framing: $4) },
+            jpeg: { try await renderer.jpeg(at: $0, format: $1, grade: $2, cover: $3) },
             stripJPEG: { try await renderer.stripJPEG($0, format: $1, grade: $2, cover: $3) },
-            seriesJPEGs: { try await renderer.seriesJPEGs($0, format: $1, grade: $2, cover: $3, framing: $4) },
-            panoramaJPEGs: { try await renderer.panoramaJPEGs(count: $0, position: $1, grade: $2) },
+            seriesJPEGs: { try await renderer.seriesJPEGs($0, format: $1, grade: $2, cover: $3) },
             swatches: { try await renderer.swatches(at: $0) },
             thumbnails: { try await renderer.thumbnails(count: $0) },
             motion: { try await renderer.motionPrint($0, progress: $1) },
@@ -1234,10 +1131,10 @@ private enum FilmStillSourceKey: DependencyKey {
     }
 }
 
-/// 편집기에서 교체·추가할 사진을 읽는다. 두 번째 값은 한 장 기준 해상도로 읽을지다.
+/// 편집기에서 교체·추가할 사진을 읽는다.
 private enum PrintPhotoLoaderKey: DependencyKey {
-    static let liveValue: @Sendable (PickedPrintPhoto, Bool) async throws -> PrintPhotoSet.Photo = { item, single in
-        try await PrintPhotoSet.loadPhoto(item, single: single)
+    static let liveValue: @Sendable (PickedPrintPhoto) async throws -> PrintPhotoSet.Photo = { item in
+        try await PrintPhotoSet.loadPhoto(item)
     }
 }
 
@@ -1258,7 +1155,7 @@ extension DependencyValues {
         set { self[PhotoPrintSourceKey.self] = newValue }
     }
 
-    var printPhotoLoader: @Sendable (PickedPrintPhoto, Bool) async throws -> PrintPhotoSet.Photo {
+    var printPhotoLoader: @Sendable (PickedPrintPhoto) async throws -> PrintPhotoSet.Photo {
         get { self[PrintPhotoLoaderKey.self] }
         set { self[PrintPhotoLoaderKey.self] = newValue }
     }

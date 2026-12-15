@@ -73,32 +73,25 @@ extension FilmStillRenderer {
 
     private func motionPages(_ request: MotionRequest) async throws -> [MotionPage] {
         switch request.layout {
-        case let .single(key, framing):
-            let cells = try await motionCells(keys: [key], clips: request.clips)
+        case let .single(key):
+            let cells = try await motionCells(keys: [key], request: request)
             let composition = try fullFrameComposition(cells[0].still, format: request.format, grade: request.grade,
-                                                       cover: request.cover, framing: framing)
+                                                       cover: request.cover)
             return [page("ChalNa", composition: composition, cells: cells)]
 
         case let .strip(strip):
-            let cells = try await motionCells(keys: strip.frames.map(\.seconds), clips: request.clips)
+            let cells = try await motionCells(keys: strip.frames.map(\.seconds), request: request)
             let composition = try stripComposition(cells.map(\.still), strip: strip, format: request.format,
                                                    grade: request.grade, cover: request.cover)
             return [page("ChalNa", composition: composition, cells: cells)]
 
-        case let .series(strip, framings):
+        case let .series(strip):
             let keys = strip.frames.map(\.seconds)
-            let cells = try await motionCells(keys: keys, clips: request.clips)
+            let cells = try await motionCells(keys: keys, request: request)
             return try cells.enumerated().map { index, cell in
-                var framing = PrintFraming()
-                if case .photos = input, !framings.isEmpty {
-                    guard let source = Int(exactly: keys[index]), framings.indices.contains(source)
-                    else { throw CocoaError(.coderInvalidValue) }
-                    framing = framings[source]
-                }
                 let composition = try fullFrameComposition(cell.still, format: request.format,
                                                            grade: strip.frames[index].grade ?? request.grade,
-                                                           cover: request.cover, framing: framing,
-                                                           page: index + 1, pageCount: keys.count)
+                                                           cover: request.cover, page: index + 1, pageCount: keys.count)
                 return page(String(format: "ChalNa-%02d", index + 1), composition: composition, cells: [cell],
                             firstSlot: index)
             }
@@ -141,7 +134,8 @@ extension FilmStillRenderer {
         )
     }
 
-    private func motionCells(keys: [Double], clips: [URL?]) async throws -> [MotionCell] {
+    private func motionCells(keys: [Double], request: MotionRequest) async throws -> [MotionCell] {
+        let clips = request.clips
         switch input {
         case let .photos(photos):
             var cells: [MotionCell] = []
@@ -155,7 +149,10 @@ extension FilmStillRenderer {
                 let time = await Self.stillImageTime(clip.asset).map { ($0 - clip.origin).seconds }
                 let key = MotionClip.frameIndex(seconds: time ?? Double(clip.frameCount) / 2 / Double(MotionLoop.fps),
                                                 frameCount: clip.frameCount)
-                cells.append(MotionCell(still: still, clip: clip, range: 0..<clip.frameCount, key: key))
+                // 길이를 조절했으면 그 구간에서만 반복한다. 대표 순간이 밖에 있으면 가까운 끝에서 시작한다.
+                let trim = request.trims.indices.contains(index) ? request.trims[index] : nil
+                let range = MotionClip.frames(trim: trim, frameCount: clip.frameCount)
+                cells.append(MotionCell(still: still, clip: clip, range: range, key: key))
             }
             return cells
 

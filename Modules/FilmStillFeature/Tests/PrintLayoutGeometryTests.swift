@@ -20,12 +20,6 @@ struct PrintLayoutGeometryTests {
     static let examples: [Example] = {
         let L = landscape, P = portrait, T = tall
         return [
-            Example(aspects: [L, L], format: .story, shown: [(.stacked, 82, 82), (.sideBySide, 20, 20)]),
-            Example(aspects: [L, L], format: .feed, shown: [(.stacked, 83, 83), (.sideBySide, 29, 29)]),
-            Example(aspects: [P, P], format: .story, shown: [(.stacked, 68, 68), (.sideBySide, 35, 35)]),
-            Example(aspects: [P, P], format: .feed, shown: [(.sideBySide, 51, 51), (.stacked, 47, 47)]),
-            Example(aspects: [L, P], format: .story, shown: [(.stacked, 75, 87), (.sideBySide, 22, 25)]),
-            Example(aspects: [L, P], format: .feed, shown: [(.stacked, 52, 60), (.sideBySide, 32, 37)]),
             Example(aspects: [L, L, L], format: .story,
                     shown: [(.threeRows, 79, 79), (.oneOverTwo, 43, 61), (.twoOverOne, 43, 61)]),
             Example(aspects: [L, L, L], format: .feed,
@@ -59,6 +53,30 @@ struct PrintLayoutGeometryTests {
             Example(aspects: [T, T, T], format: .feed,
                     shown: [(.oneBesideTwo, 64, 91), (.twoBesideOne, 64, 91), (.threeColumns, 44, 44),
                             (.oneOverTwo, 32, 47), (.twoOverOne, 32, 47)]),
+            // 네 장. 위 둘 아래 둘과 왼쪽 둘 오른쪽 둘은 같은 비율이면 칸이 같고 읽는 순서만 다르다.
+            Example(aspects: [L, L, L, L], format: .story,
+                    shown: [(.fourRows, 59, 59), (.oneOverThree, 31, 54), (.threeOverOne, 31, 54)]),
+            Example(aspects: [L, L, L, L], format: .feed,
+                    shown: [(.grid, 57, 57), (.twoColumnsOfTwo, 57, 57), (.oneOverThree, 44, 78), (.threeOverOne, 44, 78),
+                            (.oneBesideThree, 24, 43), (.threeBesideOne, 24, 43)]),
+            Example(aspects: [P, P, P, P], format: .story,
+                    shown: [(.grid, 70, 70), (.twoColumnsOfTwo, 70, 70), (.oneOverThree, 54, 95), (.threeOverOne, 54, 95),
+                            (.oneBesideThree, 30, 53), (.threeBesideOne, 30, 53)]),
+            Example(aspects: [P, P, P, P], format: .feed,
+                    shown: [(.grid, 93, 93), (.twoColumnsOfTwo, 93, 93), (.oneBesideThree, 44, 77),
+                            (.threeBesideOne, 44, 77), (.oneOverThree, 40, 70), (.threeOverOne, 40, 70)]),
+            Example(aspects: [L, P, L, P], format: .story,
+                    shown: [(.twoColumnsOfTwo, 48, 55), (.grid, 44, 51), (.threeOverOne, 40, 87), (.fourRows, 37, 42),
+                            (.oneOverThree, 34, 59), (.threeBesideOne, 28, 48)]),
+            Example(aspects: [L, P, L, P], format: .feed,
+                    shown: [(.twoColumnsOfTwo, 69, 80), (.grid, 64, 73), (.oneOverThree, 50, 85),
+                            (.threeBesideOne, 41, 69), (.threeOverOne, 35, 76), (.oneBesideThree, 22, 47)]),
+            Example(aspects: [L, L, P, P], format: .story,
+                    shown: [(.grid, 48, 55), (.twoColumnsOfTwo, 44, 51), (.threeOverOne, 40, 87), (.fourRows, 37, 42),
+                            (.oneOverThree, 34, 59), (.threeBesideOne, 28, 48)]),
+            Example(aspects: [L, L, P, P], format: .feed,
+                    shown: [(.grid, 69, 80), (.twoColumnsOfTwo, 64, 73), (.oneOverThree, 50, 85),
+                            (.threeBesideOne, 41, 69), (.threeOverOne, 35, 76), (.oneBesideThree, 22, 47)]),
         ]
     }()
 
@@ -91,8 +109,9 @@ struct PrintLayoutGeometryTests {
     }
 
     @Test func wholeKeepsEveryPhotoAspectCentersTheBlockAndKeepsGutters() {
-        let mixes: [[CGFloat]] = [[Self.landscape, Self.portrait], [Self.portrait, Self.landscape, Self.portrait],
-                                  [3, Self.tall, 1], [1, 1, 1]]
+        let mixes: [[CGFloat]] = [[Self.portrait, Self.landscape, Self.portrait], [3, Self.tall, 1], [1, 1, 1],
+                                  [Self.landscape, Self.portrait, Self.landscape, Self.portrait],
+                                  [3, Self.tall, 1, Self.landscape], [1, 1, 1, 1]]
         for format in FilmStillFormat.allCases {
             for paper in [PrintPaper.none, .white] {
                 let area = PrintLayoutGeometry.area(format: format, paper: paper)
@@ -117,8 +136,10 @@ struct PrintLayoutGeometryTests {
     }
 
     @Test func fillCoversTheAreaAndCropsEveryCellByTheSameRatio() {
-        let mixes: [[CGFloat]] = [[Self.landscape, Self.portrait], [Self.landscape, Self.portrait, Self.portrait],
-                                  [Self.portrait, Self.landscape, Self.portrait], [3, Self.tall, 1]]
+        let mixes: [[CGFloat]] = [[Self.landscape, Self.portrait, Self.portrait],
+                                  [Self.portrait, Self.landscape, Self.portrait], [3, Self.tall, 1],
+                                  [Self.landscape, Self.portrait, Self.portrait, Self.landscape],
+                                  [Self.portrait, Self.portrait, Self.portrait, Self.portrait], [3, Self.tall, 1, 2]]
         for format in FilmStillFormat.allCases {
             let area = PrintLayoutGeometry.area(format: format, paper: .none)
             for aspects in mixes {
@@ -128,11 +149,12 @@ struct PrintLayoutGeometryTests {
                     #expect(block == area, "\(shape) \(aspects)")
                     expectGutters(rects)
                     // 칸 비율 ÷ 사진 비율이 모든 칸에서 거의 같다. 칸 사이 14픽셀은 늘리지 않으므로
-                    // 칸이 작은 극단적인 조합에서 몇 % 차이가 난다.
+                    // 칸이 작은 극단적인 조합에서 몇 % 차이가 난다. 네 장은 한 열에 칸 사이가 두 번이라 조금 더 크다.
                     let stretch = zip(rects, aspects).map { $0.width / $0.height / $1 }
                     let low = stretch.min() ?? 0, high = stretch.max() ?? 0
                     let ordinary = aspects.allSatisfy { $0 == Self.landscape || $0 == Self.portrait }
-                    #expect(high / low < (ordinary ? 1.02 : 1.05), "\(shape) \(aspects) \(stretch)")
+                    let limit = aspects.count == 4 ? (ordinary ? 1.035 : 1.10) : (ordinary ? 1.02 : 1.05)
+                    #expect(high / low < limit, "\(shape) \(aspects) \(stretch)")
                 }
             }
         }
@@ -141,15 +163,12 @@ struct PrintLayoutGeometryTests {
     @Test func fillWithMatchingAspectsIsTheCurrentStrip() {
         for format in FilmStillFormat.allCases {
             for paper in PrintPaper.allCases {
-                for count in 2...3 {
-                    let strip = FilmStripGeometry(format: format, paper: paper, count: count)
-                    let area = PrintLayoutGeometry.area(format: format, paper: paper)
-                    let shape: PrintLayoutShape = count == 2 ? .stacked : .threeRows
-                    for aspect: CGFloat in [Self.landscape, Self.portrait, 1] {
-                        let rects = PrintLayoutGeometry.rects(shape, aspects: Array(repeating: aspect, count: count),
-                                                              area: area, style: .fill)
-                        #expect(rects == (0..<count).map(strip.rect(for:)), "\(format) \(paper) \(count)")
-                    }
+                let strip = FilmStripGeometry(format: format, paper: paper, count: 3)
+                let area = PrintLayoutGeometry.area(format: format, paper: paper)
+                for aspect: CGFloat in [Self.landscape, Self.portrait, 1] {
+                    let rects = PrintLayoutGeometry.rects(.threeRows, aspects: Array(repeating: aspect, count: 3),
+                                                          area: area, style: .fill)
+                    #expect(rects == (0..<3).map(strip.rect(for:)), "\(format) \(paper)")
                 }
             }
         }
@@ -161,9 +180,12 @@ struct PrintLayoutGeometryTests {
         #expect(candidates.count >= 2)
         let flat = PrintLayoutGeometry.candidates(aspects: [12, 0.2, 12], area: area)
         #expect(flat.count >= 2)
-        #expect(PrintLayoutGeometry.candidates(aspects: [1], area: area).isEmpty)
-        #expect(PrintLayoutGeometry.rects(.stacked, aspects: [1, .nan], area: area, style: .fill).isEmpty)
+        #expect(PrintLayoutGeometry.candidates(aspects: [1, 1], area: area).isEmpty)
+        #expect(PrintLayoutGeometry.candidates(aspects: [1, 1, 1, 1, 1], area: area).isEmpty)
+        #expect(PrintLayoutGeometry.candidates(aspects: [6, 6, 6, 6], area: area).count >= 2)
+        #expect(PrintLayoutGeometry.rects(.grid, aspects: [1, .nan, 1, 1], area: area, style: .fill).isEmpty)
         #expect(PrintLayoutGeometry.rects(.threeRows, aspects: [1, 1], area: area, style: .fill).isEmpty)
+        #expect(PrintLayoutGeometry.rects(.grid, aspects: [1, 1, 1], area: area, style: .fill).isEmpty)
     }
 
     @Test func defaultCellFramingIsTheCurrentCenteredStripTransform() {
@@ -212,7 +234,7 @@ struct PrintLayoutGeometryTests {
     /// `scripts/print-layout-sheet.sh` 가 이 테스트를 돌려 스펙 옆 견본을 다시 만든다.
     @Test func sheetDrawsEveryExampleWithTheRealGeometry() throws {
         let scale: CGFloat = 0.13
-        let colors = ["#913A2C", "#4F6D7A", "#C7A15A"]
+        let colors = ["#913A2C", "#4F6D7A", "#C7A15A", "#6B7F4E"]
         let rowHeight: CGFloat = 1920 * scale + 46
         var svg: [String] = []
         var table = ["| 형식 | 사진 | 후보(점수×100, 넓이%) |", "| --- | --- | --- |"]
@@ -246,7 +268,7 @@ struct PrintLayoutGeometryTests {
             #expect(!candidates.isEmpty)
             y += rowHeight + 20
         }
-        let width = 20 + 5 * (1080 * 0.13 + 24)
+        let width = 20 + 8 * (1080 * 0.13 + 24)
         let document = ##"<svg xmlns="http://www.w3.org/2000/svg" width="\##(Int(width))" height="\##(Int(y))" font-family="Apple SD Gothic Neo, sans-serif"><rect width="100%" height="100%" fill="#F8F6F0"/><text x="20" y="34" font-size="20" font-weight="700" fill="#211F1C">배치 후보 견본 — 전체 보기, 점수 순(넓이 × 균형^0.25), 표지 없음</text>"##
             + svg.joined() + "</svg>\n"
         #expect(document.contains("추천"))

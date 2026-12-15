@@ -35,7 +35,8 @@ struct PrintPalette: Equatable, Sendable {
     }
 
     init(photos: [CIImage], context: CIContext, colorSpace: CGColorSpace) throws {
-        guard (1...3).contains(photos.count) else { throw CocoaError(.coderInvalidValue) }
+        // 한 컷은 한 장면에서 세 색, 합본은 칸마다 한 색이다(라이브 포토카드는 네 칸까지).
+        guard (1...PrintPhotoSet.counts.upperBound).contains(photos.count) else { throw CocoaError(.coderInvalidValue) }
         var result: [RGB] = []
         for photo in photos {
             let samples = try Self.sample(photo, context: context, colorSpace: colorSpace)

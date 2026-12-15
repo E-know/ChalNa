@@ -7731,19 +7731,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Make a film with Live Photos or videos,\nor turn 1–3 photos or Live Photos into a Live Photocard."
+            "value" : "Make a film with Live Photos or videos,\nor turn 3 or 4 photos or Live Photos into a Live Photocard."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Live Photosやビデオでフィルムを作ったり、\n写真やLive Photos 1〜3枚でライブフォトカードを作ってみましょう。"
+            "value" : "Live Photosやビデオでフィルムを作ったり、\n写真やLive Photos 3〜4枚でライブフォトカードを作ってみましょう。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Live Photo와 동영상으로 필름을 만들거나\n일반 사진이나 Live Photo 1~3장으로 라이브 포토카드를 만들어 보세요."
+            "value" : "Live Photo와 동영상으로 필름을 만들거나\n일반 사진이나 Live Photo 3~4장으로 라이브 포토카드를 만들어 보세요."
           }
         }
       }
@@ -8383,19 +8383,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Make a film with photos and videos,\nor turn 1–3 photos or Live Photos into a Live Photocard."
+            "value" : "Make a film with photos and videos,\nor turn 3 or 4 photos or Live Photos into a Live Photocard."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "写真と動画でフィルムを作るか、\n写真やLive Photos 1〜3枚でライブフォトカードを作ってみましょう。"
+            "value" : "写真と動画でフィルムを作るか、\n写真やLive Photos 3〜4枚でライブフォトカードを作ってみましょう。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "사진과 동영상으로 필름을 만들거나\n일반 사진이나 Live Photo 1~3장으로 라이브 포토카드를 만들어 보세요."
+            "value" : "사진과 동영상으로 필름을 만들거나\n일반 사진이나 Live Photo 3~4장으로 라이브 포토카드를 만들어 보세요."
           }
         }
       }
@@ -10130,6 +10130,326 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "コマの中で写真を移動・拡大します"
+          }
+        }
+      }
+    },
+    "네 줄" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Four rows"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "4段"
+          }
+        }
+      }
+    },
+    "위 둘 아래 둘" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Two over two"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上に2枚、下に2枚"
+          }
+        }
+      }
+    },
+    "위 하나 아래 셋" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One over three"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上に1枚、下に3枚"
+          }
+        }
+      }
+    },
+    "위 셋 아래 하나" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Three over one"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上に3枚、下に1枚"
+          }
+        }
+      }
+    },
+    "왼쪽 하나 오른쪽 셋" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One beside three"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "左に1枚、右に3枚"
+          }
+        }
+      }
+    },
+    "왼쪽 셋 오른쪽 하나" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Three beside one"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "左に3枚、右に1枚"
+          }
+        }
+      }
+    },
+    "왼쪽 둘 오른쪽 둘" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Two beside two"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "左に2枚、右に2枚"
+          }
+        }
+      }
+    },
+    "네 칸" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Four columns"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "4列"
+          }
+        }
+      }
+    },
+    "네 컷에 같은 색감을 적용해요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The same look applies to all four frames"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "4コマに同じ色味を適用します"
+          }
+        }
+      }
+    },
+    "Live Photo 영상을 불러오지 못했어요. 연결을 확인해 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't load the Live Photo video. Check your connection."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live Photoのビデオを読み込めませんでした。接続を確認してください。"
+          }
+        }
+      }
+    },
+    "Live Photo 영상을 불러오는 중" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading the Live Photo video"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live Photoのビデオを読み込み中"
+          }
+        }
+      }
+    },
+    "길이 조절" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trim"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "長さ調整"
+          }
+        }
+      }
+    },
+    "움직이는 인화에서 반복할 구간을 골라요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose the part that loops in the moving print"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "動くプリントで繰り返す区間を選びます"
+          }
+        }
+      }
+    },
+    "이 Live Photo는 너무 짧아 길이를 조절할 수 없어요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Live Photo is too short to trim."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このLive Photoは短すぎて長さを調整できません。"
+          }
+        }
+      }
+    },
+    "반복 길이" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loop length"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "繰り返す長さ"
+          }
+        }
+      }
+    },
+    "움직이는 인화가 이 구간을 이어서 반복해요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The moving print loops this part seamlessly"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "動くプリントがこの区間を途切れなく繰り返します"
+          }
+        }
+      }
+    },
+    "전체 길이로" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use full length"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全体の長さに戻す"
+          }
+        }
+      }
+    },
+    "사진을 3장이나 4장 골라 주세요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose 3 or 4 photos"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写真を3枚か4枚選んでください"
+          }
+        }
+      }
+    },
+    "라이브 포토카드는 사진 3장이나 4장으로 만들어요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Live Photocard is made from 3 or 4 photos."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ライブフォトカードは写真3枚か4枚で作ります。"
+          }
+        }
+      }
+    },
+    "영상을 불러올 수 없어요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't load the video."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ビデオを読み込めません。"
           }
         }
       }

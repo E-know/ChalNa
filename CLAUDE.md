@@ -102,22 +102,23 @@ External(SPM): ComposableArchitecture(TCA) · FirebaseAnalytics
 - `FilmDetailFeature`는 사진 앱에서 읽은 임시 사본만 삭제한다. 보관본과 완성 화면의 영상은 편집기가 삭제하지 않는다.
 - 사진 추가 권한은 PhotosService에서 확인한다. 사진을 저장하거나 공유해도 영상 생성 횟수는 변하지 않는다. 영상 합성의 예약은 메모리에만 있고, 성공한 것만 장부에 기록한다.
 - 단위 테스트에 `FilmStillFeatureTests`, `FilmDetailFeatureTests`를 포함한다.
-- **라이브 포토카드**(구 ‘사진 인화’, 설계: `docs/plans/2026-12-15-photo-layouts.md`)는 홈에서 사진 1~3장으로 여는 같은 편집기다. 탭은 합본이 `사진 · 배치 · 색감 · 표지`, 한 컷·따로 저장이 `사진 · 구도 · 색감 · 표지`다.
-  - 사진별 상태(합본 칸 구도 `cellFramings`, 한 컷 구도 `photoFramings`, 사진별 색감 `gradeOverrides`, Live Photo 쌍 영상 `motion.clips`)는 **순서가 아니라 `PrintPhotoSet.Photo.id`를 키로 둔다** — 순서 바꾸기·교체·빼기·추가에도 상태가 사진을 따라간다. 렌더러에 넘기는 합본은 `State.renderStrip`이 그때그때 조립한다.
-  - 묶음을 바꾸면 `revision`이 오르고 효과마다 `source.update(photos)`로 렌더러 묶음을 먼저 바꾼다(`FilmStillRenderer.update(photos:)`는 같은 묶음의 더 새 판만 받는다). 교체·추가는 편집기 안에서 `PrintPhotoPicker`를 다시 띄우고 `printPhotoLoader`로 읽는다. 여러 장 → 한 장이 되면 남은 가로 사진을 한 장 기준 해상도로 다시 읽는다.
-  - 배치는 `PrintLayoutGeometry` 순수 함수 하나다(8가지 모양, 채우기/전체 보기, 칸 사이 14px, 점수 = 넓이 × 균형^0.25). 정지 렌더·움직이는 인화·미리보기 칸 터치 영역·배치 후보 썸네일이 모두 이 함수를 쓴다. 칸 구도는 `PrintCellFraming`(확대 1~4배, 두 축)이고 기본값은 예전 합본의 가운데 맞춤과 같다. 같은 비율 사진의 `세 줄` 채우기는 예전 합본과 같은 이미지다(`PrintLayoutRendererTests`).
-  - **사진 위치는 필름의 `화면 조정`과 같은 전체 화면 `위치 조정`(`PrintPhotoAdjustView`)에서만 바꾼다.** 합본은 미리보기 칸을 누르거나 사진 탭의 `위치 조정`, 한 컷·따로 저장은 구도 탭 채우기의 `위치 조정`(또는 미리보기)으로 연다. 한 손가락으로 밀고 두 손가락으로 벌리며, 3분할 격자·칸 가운데 붙기·두 번 탭 초기화가 있고 `적용`할 때만 `photoAdjusted(id:_:)`를 한 번 보낸다. 칸은 항상 꽉 찬다(1배 미만·넘친 양 밖으로 밀기 없음). 한 컷의 채우기도 `PrintFraming.zoom`을 얻어 `crop`(= `PrintCellFraming`)으로 같은 변환을 쓴다. 화면의 사각형(`PrintPhotoAdjust.photoRect`)이 렌더러 변환과 같은지는 `PhotoAdjustTests`가 잠근다. 예전처럼 미리보기 칸에서 바로 끌면 세로 스크롤과 다투고 손가락마다 JPEG를 다시 만들어 늦게 따라왔다.
+- **라이브 포토카드**(구 ‘사진 인화’, 설계: `docs/plans/2026-12-15-photo-layouts.md`)는 홈에서 사진 **3장이나 4장**(`PrintPhotoSet.counts`)으로 여는 같은 편집기이고 결과는 항상 한 장의 합본이다. 탭은 `사진 · 배치 · 색감 · 표지`다. 예전의 한 컷·따로 저장·이어 보기(파노라마)와 사진용 구도 탭(`PrintFraming`)은 없앴다 — 필름 편집기의 `한 컷 · 세 컷 · 세 장 따로`는 그대로다. 선택기에서 1~2장만 고르면 `사진을 3장이나 4장 골라 주세요` 안내와 `다시 고르기`(선택기를 새 `id`로 다시 만든다)가 뜬다. 사진 줄의 `빼기`는 4장일 때만, `+`는 3장일 때만 보인다.
+  - 사진별 상태(칸 구도 `cellFramings`, 사진별 색감 `gradeOverrides`, Live Photo 쌍 영상 `motion.clips`, 반복 구간 `motion.trims`)는 **순서가 아니라 `PrintPhotoSet.Photo.id`를 키로 둔다** — 순서 바꾸기·교체·빼기·추가에도 상태가 사진을 따라간다. 렌더러에 넘기는 합본은 `State.renderStrip`이 그때그때 조립한다.
+  - 묶음을 바꾸면 `revision`이 오르고 효과마다 `source.update(photos)`로 렌더러 묶음을 먼저 바꾼다(`FilmStillRenderer.update(photos:)`는 같은 묶음의 더 새 판만 받는다). 교체·추가는 편집기 안에서 `PrintPhotoPicker`를 다시 띄우고 `printPhotoLoader`로 읽는다. 사진은 모두 긴 변 1920px(`PrintPhotoInput.maxSide`)로 읽는다.
+  - 배치는 `PrintLayoutGeometry` 순수 함수 하나다(3장 6가지·4장 8가지 모양, 채우기/전체 보기, 칸 사이 14px, 점수 = 넓이 × 균형^0.25, 넓이 40% 미만 후보는 숨김). 정지 렌더·움직이는 인화·미리보기 칸 터치 영역·배치 후보 썸네일이 모두 이 함수를 쓴다. 칸 구도는 `PrintCellFraming`(확대 1~4배, 두 축)이고 기본값은 예전 합본의 가운데 맞춤과 같다. 같은 비율 사진의 `세 줄` 채우기는 예전 합본과 같은 이미지다(`PrintLayoutRendererTests`).
+  - **사진 위치는 필름의 `화면 조정`과 같은 전체 화면 `위치 조정`(`PrintPhotoAdjustView`)에서만 바꾼다.** 미리보기 칸을 누르거나 사진 탭의 `위치 조정`으로 연다. 한 손가락으로 밀고 두 손가락으로 벌리며, 3분할 격자·칸 가운데 붙기·두 번 탭 초기화가 있고 `적용`할 때만 `photoAdjusted(id:_:)`를 한 번 보낸다. 칸은 항상 꽉 찬다(1배 미만·넘친 양 밖으로 밀기 없음). 화면의 사각형(`PrintPhotoAdjust.photoRect`)이 렌더러 변환과 같은지는 `PhotoAdjustTests`가 잠근다. 예전처럼 미리보기 칸에서 바로 끌면 세로 스크롤과 다투고 손가락마다 JPEG를 다시 만들어 늦게 따라왔다.
   - 색감 탭의 범위(`gradeScope`)를 사진 하나로 고르면 그 사진만 바뀐다. ‘내 사진 스타일’은 모든 사진의 색감만 저장하고, 적용하면 사진별 색감을 지운다.
+  - **길이 조절**(`LivePhotoTrimView`): Live Photo 칸을 고르면 사진 탭에 `길이 조절`이 생기고, 필름의 `동영상 자르기`(`ClipTrimView`)와 같은 `ChalNaTrimStrip`으로 쌍 영상의 반복 구간을 고른다. 쌍 영상이 아직 없으면 `trimPending`으로 먼저 읽고(`printMotionLoader`), 못 읽으면 `trimFailed` 문구를 보인다. 최소 길이는 `LivePhotoTrimRange.minimum` = 1.4초(최소 주기 30 + 겹침 12 프레임)이고, 전체와 한 프레임 이내면 `nil`(전체)로 저장한다. `완료`하면 움직이는 인화가 켜진다. 구간은 사진 id 키라 순서를 바꿔도 따라가고, 교체·빼기하면 지워지며 ‘내 사진 스타일’에는 넣지 않는다. 렌더러는 `MotionRequest.trims`를 `MotionClip.frames(trim:frameCount:)`로 프레임 범위로 바꿔 칸의 반복 범위로 쓴다(대표 순간이 구간 밖이면 구간 안으로 당겨진다).
   - 사진 줄(`PhotoTray`)의 순서 바꾸기는 **시스템 끌어 놓기**(`onDrag`·`onDrop` + `DropDelegate`)다. `LongPressGesture().sequenced(before: DragGesture())`는 편집기 세로 `ScrollView` 안에서 끌기 쪽 값이 한 번도 오지 않고 취소됐고, 끄는 도중 `scrollDisabled`를 바꾸는 것도 제스처를 취소했다(실측). UI 테스트에서 놓기는 놓기 전에 1.5초 머물러야 전달된다.
-- **움직이는 인화**(설계: `docs/plans/2026-12-14-moving-print.md`, 저장소에 강제 추가된 유일한 `docs/` 파일)는 인화지·글자는 멈추고 사진 칸 안 장면만 반복하는 MP4를 만든다. 미리보기 좌상단 칩(기본 꺼짐, ‘내 사진 스타일’에 저장하지 않음)으로 켜고, 이어 보기에서는 숨긴다.
-  - 정지 인화와 영상은 같은 배치 `PrintComposition`(한 컷 `fullFrameComposition`, 합본 `stripComposition`)을 쓴다. 정지 JPEG는 대표 프레임으로 `composition.image` 한 번, 영상은 프레임마다 같은 함수다 — WYSIWYG가 구조로 보장된다.
+- **움직이는 인화**(설계: `docs/plans/2026-12-14-moving-print.md`, 저장소에 강제 추가된 유일한 `docs/` 파일)는 인화지·글자는 멈추고 사진 칸 안 장면만 반복하는 MP4를 만든다. 미리보기 좌상단 칩(기본 꺼짐, ‘내 사진 스타일’에 저장하지 않음)으로 켠다.
+  - 정지 인화와 영상은 같은 배치 `PrintComposition`(필름 한 컷 `fullFrameComposition`, 합본 `stripComposition`)을 쓴다. 정지 JPEG는 대표 프레임으로 `composition.image` 한 번, 영상은 프레임마다 같은 함수다 — WYSIWYG가 구조로 보장된다.
   - 반복 계산은 `MotionLoop`(30fps · 최대 90 · 최소 30 · 겹침 12), 필름의 장면 전환 찾기는 `MotionRangeFinder` 순수 함수다. **칸마다 자기 주기로 돌고 영상 한 바퀴는 주기들의 최소공배수다**(`MotionLoop.timing`, 상한 10초 — 넘으면 짧은 칸은 그대로 두고 긴 칸만 줄인다). 파일에는 가장 긴 주기가 두 번 이상 들어가도록 한 바퀴를 이어 붙인다. 한 바퀴가 칸 주기보다 길면 `MotionCellStream`이 주기마다 읽기를 다시 연다(읽기는 앞으로만 진행한다).
-  - **모든 칸이 움직인다.** 반복할 영상이 없는 칸(일반 사진, 쌍 영상을 못 받은 Live Photo, 1.4초 미만 필름 장면)은 `MotionDrift`가 보이는 영역(`PrintComposition.Cell.visible`) 안의 기준점에서 최대 5% 확대했다 돌아온다. 0번 프레임은 배율 1이라 정지 인화와 같고, 칩은 파노라마만 빼고 항상 보인다. 안내 문구는 `zoomPhotoNumbers`다. 쓰기는 `FilmStillRenderer+Motion`이 한 바퀴를 H.264로 인코딩한 뒤 필요하면 패스스루로 이어 붙인다. 확대·축소 주기는 한 바퀴를 나누어떨어지게 하는 3초 이하의 가장 긴 주기다.
+  - **모든 칸이 움직인다.** 반복할 영상이 없는 칸(일반 사진, 쌍 영상을 못 받은 Live Photo, 1.4초 미만 필름 장면)은 `MotionDrift`가 보이는 영역(`PrintComposition.Cell.visible`) 안의 기준점에서 최대 5% 확대했다 돌아온다. 0번 프레임은 배율 1이라 정지 인화와 같고, 칩은 항상 보인다. 안내 문구는 `zoomPhotoNumbers`다. 쓰기는 `FilmStillRenderer+Motion`이 한 바퀴를 H.264로 인코딩한 뒤 필요하면 패스스루로 이어 붙인다. 확대·축소 주기는 한 바퀴를 나누어떨어지게 하는 3초 이하의 가장 긴 주기다.
   - **색**: 출력에 BT.709 태그를 붙이고 `CVImageBufferCreateColorSpaceFromAttachments`로 만든 색 공간으로 렌더한다. `CGColorSpace.itur_709`나 sRGB 수치 그대로는 재생 화면이 정지 JPEG보다 밝아진다. 겹침은 sRGB 부호화 값에서 섞는다(선형광에서 섞으면 겹침 끝에서 밝기가 한 번에 떨어진다).
   - 영상은 정지 렌더가 끝난 뒤에만 만들고(`renderMotion`), 편집하면 `stopMotion`으로 취소·폐기한다. 버튼 문구·상태 줄·저장 경로는 `State.isMotionOutput` 하나로 고른다.
   - 라이브 포토카드의 선택기는 필름 만들기와 같은 `PHPickerViewController`를 **전체 화면**(`fullScreenCover`)으로 띄운다(`PhotoPrintPresentation`, 보관함을 지정하지 않아 읽기 권한 없음). 고르면 같은 커버 안에서 사진 준비 → 편집으로 넘어가고, 취소하면 홈으로 돌아간다.
   - 사진 입력의 Live Photo는 `PrintPhotoSet.livePhotos`(`PickedPrintPhoto` — `NSItemProvider` 를 감싼 `@unchecked Sendable`)로 기억하고, 칩을 처음 켤 때 `printMotionLoader`(앱 셸이 `PhotosService.PrintLivePhotoMotion` 주입, 읽기 권한 없이 `PHLivePhoto` 전송)로 쌍 영상을 꺼낸다. 대표 순간은 쌍 영상의 `still-image-time` 메타데이터다.
-  - 저장은 `videoWriter`(한 장)·`videosWriter`(연작, `VideoBatchWriter`가 먼저 모두 검사)다. 임시 파일은 `tmp/ChalNaMotion/<편집기>/<요청>/`이고 렌더러 해제와 앱 시작(`MotionPrintFiles.removeAll`)에서 지운다.
+  - 저장은 `videoWriter`(한 장)·`videosWriter`(필름의 세 장 따로, `VideoBatchWriter`가 먼저 모두 검사)다. 임시 파일은 `tmp/ChalNaMotion/<편집기>/<요청>/`이고 렌더러 해제와 앱 시작(`MotionPrintFiles.removeAll`)에서 지운다.
   - **영상은 눈으로 볼 수 없으므로 `scripts/motion-print-inspect.swift`로 검사한다**(DEBUG 빌드는 MP4 옆에 `layout.json`·`poster.jpg`를 남긴다). `MotionPrintRendererTests`는 `TEST_RUNNER_MOTION_INSPECT_DIR`를 주면 결과를 복사해 두므로 그 폴더에 검사 도구를 `--layout ... --strict`로 돌린다.
 
 ### 촬영 안내 (Live Photo 찍는 법)
@@ -211,7 +212,7 @@ DesignSystem/Sources/
 ├─ Components/  ChalNaButton · ChalNaBottomBar · ChalNaCanvas · ChalNaCard · ChalNaListRow(+Divider)
 │               ChalNaNavBar · ChalNaNavAction · ChalNaTag · MediaThumb · ChalNaTextField
 │               ChalNaTextArea · ChalNaSlider · ChalNaEmptyState · ChalNaNotice
-│               ChalNaProgressBar · ChalNaToast · ChalNaBlockingOverlay  (17개)
+│               ChalNaProgressBar · ChalNaToast · ChalNaBlockingOverlay · ChalNaTrimStrip  (18개)
 ├─ Modifiers/   View+ChalNaScreen · +ChalNaScrollHairline · +ChalNaSwipeBack
 │               +ChalNaHitTarget · +ScrollProgress
 ├─ Icons/       ChalNaIcon (SF Symbols 24종 — 구 Lucide 커스텀 패스는 Task 5 에서 제거)

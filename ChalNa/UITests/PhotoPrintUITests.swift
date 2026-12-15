@@ -120,44 +120,53 @@ final class PhotoPrintUITests: XCTestCase {
         assertPickerCoversTheStatusBar(in: app)
     }
 
-    func testSelectTwoPhotosInOrderAndSaveBothPrints() throws {
+    /// 라이브 포토카드는 3장이나 4장이다. 2장만 고르면 안내가 뜨고 `다시 고르기`로 선택기를 새로 연다.
+    /// 4장을 고르면 네 칸 카드가 되고, 4장일 때는 빼기만, 3장일 때는 추가만 있다.
+    func testTwoPhotosAskAgainAndFourPhotosMakeAFourCellCard() throws {
+        XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
-        try selectPhotos(2, in: app)
-        let strip = app.buttons["filmStill.strip"].firstMatch
-        XCTAssertTrue(strip.isSelected)
-        XCTAssertTrue(app.buttons["photoPrint.cell.1"].firstMatch.waitForExistence(timeout: 8))
-        XCTAssertFalse(app.buttons["photoPrint.cell.2"].exists)
-        let preview = XCTAttachment(screenshot: app.screenshot())
-        preview.name = "photo-pair"
-        preview.lifetime = .keepAlways
-        add(preview)
+        let photos = try openPicker(in: app)
+        for index in 0..<2 { pick(photos.element(boundBy: index), in: app) }
+        let confirm = app.buttons.matching(NSPredicate(format: "label IN %@", ["추가", "완료", "Add", "Done"])).firstMatch
+        XCTAssertTrue(confirm.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        confirm.tap()
+        let alert = app.alerts["사진을 3장이나 4장 골라 주세요"].firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 8))
+        saveScreenshot("photocard-count-alert", in: app)
+        alert.buttons["다시 고르기"].tap()
+        let again = app.otherElements["PXGGridLayout-Group"].firstMatch.images
+        XCTAssertTrue(again.firstMatch.waitForExistence(timeout: 10))
+        for index in 0..<4 { pick(again.element(boundBy: index), in: app) }
+        confirmPicker(in: app)
 
-        let series = app.buttons["filmStill.series"].firstMatch
-        XCTAssertTrue(series.label.contains("두 장"))
-        series.tap()
-        app.buttons["filmStill.feed"].firstMatch.tap()
-        let second = app.buttons["photoPrint.slot.1"].firstMatch
-        XCTAssertTrue(second.waitForExistence(timeout: 5))
-        second.tap()
-        XCTAssertTrue(second.isSelected)
-        XCTAssertFalse(app.buttons["photoPrint.slot.2"].exists)
+        XCTAssertTrue(app.buttons["photoPrint.cell.3"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["photoPrint.cell.4"].exists)
+        // 사진 인화의 예전 모드(한 장·따로 저장·이어 보기)는 없다.
+        for id in ["filmStill.single", "filmStill.strip", "filmStill.series", "filmStill.panorama"] {
+            XCTAssertFalse(app.buttons[id].exists, id)
+        }
+        XCTAssertFalse(app.buttons["photoPrint.add"].exists)
+        let remove = app.buttons["photoPrint.remove"].firstMatch
+        if !remove.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        XCTAssertTrue(remove.isHittable)
         let save = app.buttons["filmStill.save"].firstMatch
-        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10))
-        XCTAssertTrue(save.label.contains("두 장"))
-        let separate = XCTAttachment(screenshot: app.screenshot())
-        separate.name = "photo-pair-separate"
-        separate.lifetime = .keepAlways
-        add(separate)
-        let before = feedPrints()
-        save.tap()
-        XCTAssertTrue(app.staticTexts["filmStill.saved"].firstMatch.waitForExistence(timeout: 12))
-        let additions = feedPrints().filter { before[$0.key] == nil }
-        XCTAssertEqual(additions.values.sorted(), ["ChalNa-01.jpg", "ChalNa-02.jpg"])
-        app.buttons["filmStill.close"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["home.newFilm"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 15))
+        saveScreenshot("photocard-four", in: app)
+        tap(app.buttons["filmStill.layout"].firstMatch)
+        let candidates = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "photoPrint.layout."))
+        XCTAssertTrue(candidates.firstMatch.waitForExistence(timeout: 6))
+        XCTAssertGreaterThanOrEqual(candidates.count, 2)
+        saveScreenshot("photocard-four-layouts", in: app)
+        tap(app.buttons["filmStill.scene"].firstMatch)
+        tap(remove)
+        XCTAssertTrue(app.buttons["photoPrint.cell.3"].firstMatch.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["photoPrint.add"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertFalse(remove.exists)
+        tap(app.buttons["filmStill.close"].firstMatch)
+        XCTAssertTrue(app.buttons["home.printPhotos"].firstMatch.waitForExistence(timeout: 8))
     }
 
-    func testPaletteFromThreePhotosSurvivesSwitchToNumberedFeedSeries() throws {
+    func testPaletteAndTitleSurviveOnAFeedCard() throws {
         let app = XCUIApplication()
         try selectPhotos(3, in: app)
         let save = app.buttons["filmStill.save"].firstMatch
@@ -173,106 +182,12 @@ final class PhotoPrintUITests: XCTestCase {
         XCTAssertTrue(save.wait(for: \.isHittable, toEqual: true, timeout: 8))
         saveScreenshot("photo-palette-strip", in: app)
 
-        tap(app.buttons["filmStill.series"].firstMatch)
-        XCTAssertTrue(palette.wait(for: \.isSelected, toEqual: true, timeout: 8))
-        XCTAssertEqual(title.value as? String, "Jeju, late summer")
-        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 15))
-        XCTAssertTrue(save.label.contains("세 장"), save.label)
-        for index in 0..<3 {
-            let page = app.buttons["photoPrint.slot.\(index)"].firstMatch
-            tap(page)
-            XCTAssertTrue(page.wait(for: \.isSelected, toEqual: true, timeout: 6))
-            saveScreenshot("photo-palette-page-\(index + 1)", in: app)
-        }
-
-        let before = feedPrints()
+        let before = savedStills()
         tap(save)
         XCTAssertTrue(app.staticTexts["filmStill.saved"].firstMatch.waitForExistence(timeout: 12))
-        let added = feedPrints().filter { before[$0.key] == nil }
-        XCTAssertEqual(added.values.sorted(), ["ChalNa-01.jpg", "ChalNa-02.jpg", "ChalNa-03.jpg"])
-        tap(app.buttons["filmStill.close"].firstMatch)
-        XCTAssertTrue(app.buttons["home.printPhotos"].firstMatch.waitForExistence(timeout: 8))
-    }
-
-    func testThreeFeedPhotosKeepIndependentFramingAndSaveCenteredPrints() throws {
-        XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
-        try selectPhotos(3, in: app)
-        let scroll = app.scrollViews.firstMatch
-        let save = app.buttons["filmStill.save"].firstMatch
-        let adjust = app.buttons["framing.adjust"].firstMatch
-        let center = app.buttons["framing.center"].firstMatch
-        let fit = app.buttons["framing.fit"].firstMatch
-        let fill = app.buttons["framing.fill"].firstMatch
-
-        // 작은 기기에서는 채우기 선택 후 위치 조정과 저장 버튼이 화면 아래로 내려간다.
-        func reveal(_ element: XCUIElement) {
-            XCTAssertTrue(element.waitForExistence(timeout: 10))
-            if !element.isHittable || element.frame.maxY > scroll.frame.maxY {
-                if element.frame.midY < scroll.frame.midY { scroll.swipeDown() }
-                else { scroll.swipeUp() }
-            }
-            XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 8))
-        }
-
-        func choose(_ id: String) {
-            let button = app.buttons[id].firstMatch
-            reveal(button)
-            tap(button)
-            XCTAssertTrue(button.wait(for: \.isSelected, toEqual: true, timeout: 8), id)
-        }
-
-        choose("filmStill.feed")
-        choose("filmStill.series")
-        // 이전 테스트에서 저장된 4:5 사진도 백지의 사진 영역에는 맞지 않아 구도를 조절할 수 있다.
-        choose("filmStill.cover")
-        choose("filmStill.cover.white")
-        choose("filmStill.framing")
-        choose("photoPrint.slot.0")
-        XCTAssertTrue(fit.isSelected)
-        XCTAssertFalse(adjust.exists)
-        choose("framing.fill")
-        reveal(adjust)
-        XCTAssertFalse(center.exists)
-        tap(adjust)
-        let moved = try adjustPhoto(in: app)
-        XCTAssertTrue(center.waitForExistence(timeout: 8))
-        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 20))
-        saveScreenshot("photo-framing-first-moved", in: app)
-
-        choose("photoPrint.slot.1")
-        XCTAssertTrue(fit.wait(for: \.isSelected, toEqual: true, timeout: 6))
-        XCTAssertFalse(fill.isSelected)
-        XCTAssertTrue(adjust.waitForNonExistence(timeout: 6))
-        XCTAssertFalse(center.exists)
-        saveScreenshot("photo-framing-second-fit", in: app)
-
-        // 첫 사진으로 돌아오면 그 사진의 위치가 그대로 있다.
-        choose("photoPrint.slot.0")
-        XCTAssertTrue(fill.wait(for: \.isSelected, toEqual: true, timeout: 6))
-        reveal(adjust)
-        tap(adjust)
-        let canvas = app.descendants(matching: .any)["photoAdjust.canvas"].firstMatch
-        XCTAssertTrue(canvas.waitForExistence(timeout: 8))
-        XCTAssertEqual(canvas.value as? String, moved)
-        tap(app.buttons["photoAdjust.cancel"].firstMatch)
-        XCTAssertTrue(canvas.waitForNonExistence(timeout: 8))
-        reveal(center)
-        tap(center)
-        XCTAssertTrue(center.waitForNonExistence(timeout: 6))
-        XCTAssertTrue(fill.isSelected)
-        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 20))
-        XCTAssertTrue(save.label.contains("세 장"), save.label)
-        reveal(save)
-        saveScreenshot("photo-framing-first-centered", in: app)
-
-        let before = feedPrints()
-        tap(save)
-        XCTAssertTrue(app.staticTexts["filmStill.saved"].firstMatch.waitForExistence(timeout: 20))
-        XCTAssertFalse(save.isEnabled)
-        saveScreenshot("photo-framing-saved", in: app)
-        let additions = feedPrints().filter { before[$0.key] == nil }
-        XCTAssertEqual(additions.values.sorted(), ["ChalNa-01.jpg", "ChalNa-02.jpg", "ChalNa-03.jpg"])
+        let arrived = NSPredicate { [self] _, _ in savedStills().count > before.count }
+        wait(for: [XCTNSPredicateExpectation(predicate: arrived, object: nil)], timeout: 15)
+        XCTAssertEqual(savedStills().filter { before[$0.key] == nil }.values.sorted(), ["ChalNa.jpg"])
         tap(app.buttons["filmStill.close"].firstMatch)
         XCTAssertTrue(app.buttons["home.printPhotos"].firstMatch.waitForExistence(timeout: 8))
     }
@@ -280,7 +195,7 @@ final class PhotoPrintUITests: XCTestCase {
     func testPaletteUsesTwoRowsForLargeTypeAndLocalizedTitle() throws {
         let app = XCUIApplication()
         for (language, label) in [("ja", "パレット"), ("en", "Palette")] {
-            try selectPhotos(1, in: app, language: language, largeType: true)
+            try selectPhotos(3, in: app, language: language, largeType: true)
             tap(app.buttons["filmStill.cover"].firstMatch)
             let palette = app.buttons["filmStill.cover.palette"].firstMatch
             let none = app.buttons["filmStill.cover.none"].firstMatch
@@ -301,34 +216,27 @@ final class PhotoPrintUITests: XCTestCase {
         }
     }
 
-    func testSinglePrintFramingReadsWellInEnglishAndJapaneseWithLargeType() throws {
+    /// 네 장 카드의 사진 탭 버튼 줄(교체·빼기·위치 조정)이 영어·일본어 큰 글자에서 줄을 바꿔도 손이 닿고,
+    /// 위치 조정 화면의 적용·초기화도 손이 닿는다.
+    func testFourPhotoButtonsAndAdjustReadWellInEnglishAndJapaneseWithLargeType() throws {
+        XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
-        for (language, cropLabel, fillLabel, adjustLabel, applyLabel) in [
-            ("en", "Crop", "Fill", "Adjust position", "Apply"), ("ja", "構図", "全面に表示", "位置を調整", "適用"),
+        for (language, replace, remove, adjustLabel, applyLabel) in [
+            ("en", "Replace", "Remove", "Adjust position", "Apply"), ("ja", "変更", "外す", "位置を調整", "適用"),
         ] {
-            try selectPhotos(1, in: app, language: language, largeType: true)
-            let crop = app.buttons["filmStill.framing"].firstMatch
-            let fit = app.buttons["framing.fit"].firstMatch
-            let fill = app.buttons["framing.fill"].firstMatch
-            let adjust = app.buttons["framing.adjust"].firstMatch
+            try selectPhotos(4, in: app, language: language, largeType: true)
             let save = app.buttons["filmStill.save"].firstMatch
-            tap(crop)
-            XCTAssertEqual(crop.label, cropLabel)
-            XCTAssertTrue(fit.wait(for: \.isSelected, toEqual: true, timeout: 6))
-            XCTAssertFalse(adjust.exists)
-            XCTAssertEqual(fill.label, fillLabel)
-            if !fill.isHittable { app.scrollViews.firstMatch.swipeUp() }
-            tap(fill)
-            XCTAssertTrue(fill.wait(for: \.isSelected, toEqual: true, timeout: 6))
-            XCTAssertTrue(adjust.waitForExistence(timeout: 8))
-            XCTAssertEqual(adjust.label, adjustLabel)
-            if !save.isHittable { app.scrollViews.firstMatch.swipeUp() }
             XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 15))
-            XCTAssertTrue(save.wait(for: \.isHittable, toEqual: true, timeout: 8))
-            XCTAssertTrue(adjust.isHittable)
-            saveScreenshot("photo-framing-large-\(language)", in: app)
-            // 위치 조정 화면도 가장 큰 글자에서 적용·초기화에 손이 닿는다.
-            tap(adjust)
+            for (id, label) in [("photoPrint.replace", replace), ("photoPrint.remove", remove),
+                                ("photoPrint.adjust", adjustLabel)] {
+                let button = app.buttons[id].firstMatch
+                XCTAssertTrue(button.waitForExistence(timeout: 6), id)
+                XCTAssertEqual(button.label, label)
+                if !button.isHittable { app.scrollViews.firstMatch.swipeUp() }
+                XCTAssertTrue(button.isHittable, id)
+            }
+            saveScreenshot("photocard-four-buttons-large-\(language)", in: app)
+            tap(app.buttons["photoPrint.adjust"].firstMatch)
             let apply = app.buttons["photoAdjust.apply"].firstMatch
             XCTAssertTrue(apply.waitForExistence(timeout: 8))
             XCTAssertTrue(app.navigationBars[adjustLabel].firstMatch.exists)
@@ -337,14 +245,6 @@ final class PhotoPrintUITests: XCTestCase {
             saveScreenshot("photo-adjust-large-\(language)", in: app)
             tap(app.buttons["photoAdjust.cancel"].firstMatch)
             XCTAssertTrue(apply.waitForNonExistence(timeout: 8))
-
-            tap(app.buttons["filmStill.panorama"].firstMatch)
-            XCTAssertFalse(crop.exists)
-            tap(app.buttons["filmStill.single"].firstMatch)
-            tap(crop)
-            XCTAssertTrue(fill.wait(for: \.isSelected, toEqual: true, timeout: 8))
-            tap(fit)
-            XCTAssertTrue(adjust.waitForNonExistence(timeout: 8))
             app.terminate()
         }
     }
@@ -423,21 +323,79 @@ final class PhotoPrintUITests: XCTestCase {
         XCTAssertTrue(zoom.label.contains("2번") && zoom.label.contains("확대"), zoom.label)
         saveScreenshot("motion-strip", in: app)
 
-        tap(app.buttons["filmStill.series"].firstMatch)
         let save = app.buttons["filmStill.save"].firstMatch
-        XCTAssertTrue(save.wait(for: \.label, toEqual: "영상 3개 저장", timeout: 10), save.label)
+        XCTAssertTrue(save.wait(for: \.label, toEqual: "영상 저장", timeout: 10), save.label)
         XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 90))
-        tap(app.buttons["photoPrint.slot.1"].firstMatch)
-        saveScreenshot("motion-series-zoom-page", in: app)
         let before = savedVideos()
         tap(save)
         XCTAssertTrue(app.staticTexts["filmStill.saved"].firstMatch.waitForExistence(timeout: 20))
         // 사진 앱의 변경은 저장 완료 표시보다 늦게 테스트 프로세스에 반영될 수 있다.
-        let arrived = NSPredicate { [self] _, _ in savedVideos().count >= before.count + 3 }
+        let arrived = NSPredicate { [self] _, _ in savedVideos().count >= before.count + 1 }
         wait(for: [XCTNSPredicateExpectation(predicate: arrived, object: nil)], timeout: 20)
         let added = savedVideos().filter { before[$0.key] == nil }
-        XCTAssertEqual(added.values.sorted(), ["ChalNa-01.mp4", "ChalNa-02.mp4", "ChalNa-03.mp4"])
+        XCTAssertEqual(added.values.sorted(), ["ChalNa.mp4"])
         // 편집기를 닫지 않는다. 앱이 종료돼도 임시 영상이 남아 호스트에서 검사 도구를 돌릴 수 있다.
+    }
+
+    /// Live Photo 칸의 `길이 조절`을 열어 끝점을 당기고 `완료`하면 움직이는 인화가 켜지고 버튼 값이 초로 바뀐다.
+    /// 일반 사진을 고르면 버튼이 없다. 한국어 기본 글자와 일본어 큰 글자에서 화면을 찍는다.
+    func testLivePhotoTrimShortensTheMovingPrintLoop() throws {
+        let options = PHFetchOptions()
+        options.predicate = NSPredicate(format: "(mediaSubtypes & %d) != 0", PHAssetMediaSubtype.photoLive.rawValue)
+        try XCTSkipUnless(PHAsset.fetchAssets(with: .image, options: options).count >= 2,
+                          "Live Photo 두 장을 넣은 시뮬레이터에서만 실행합니다.")
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        for (language, largeType) in [("ko", false), ("ja", true)] {
+            let photos = try openPicker(in: app, language: language, largeType: largeType)
+            let live = photos.matching(NSPredicate(format: "label CONTAINS[c] %@", "Live"))
+            let plain = photos.matching(NSPredicate(format: "NOT (label CONTAINS[c] %@)", "Live"))
+            pick(live.element(boundBy: 0), in: app)
+            let onScreenPlain = plain.allElementsBoundByIndex.first { isOnScreen($0, in: app) }
+            pick(try XCTUnwrap(onScreenPlain, "Live Photo 근처에 일반 사진이 없습니다."), in: app)
+            pick(live.element(boundBy: 1), in: app)
+            confirmPicker(in: app)
+
+            let trim = app.buttons["photoPrint.trim"].firstMatch
+            tap(app.buttons["photoPrint.slot.1"].firstMatch)
+            XCTAssertTrue(trim.waitForNonExistence(timeout: 6), "일반 사진에는 길이 조절이 없다")
+            tap(app.buttons["photoPrint.slot.0"].firstMatch)
+            XCTAssertTrue(trim.waitForExistence(timeout: 6))
+            let whole = trim.value as? String
+            if !trim.isHittable { app.scrollViews.firstMatch.swipeUp() }
+            tap(trim, timeout: 30)
+
+            let elements = app.descendants(matching: .any)
+            let start = elements.matching(identifier: "trim.start").firstMatch
+            let end = elements.matching(identifier: "trim.end").firstMatch
+            let done = app.buttons["trim.done"].firstMatch
+            let duration = app.staticTexts["trim.duration"].firstMatch
+            XCTAssertTrue(end.waitForExistence(timeout: 20))
+            XCTAssertTrue(done.isHittable && app.buttons["trim.cancel"].firstMatch.isHittable)
+            XCTAssertTrue(app.buttons["trim.play"].firstMatch.isHittable)
+            let full = duration.label
+            saveScreenshot("live-trim-open-\(language)", in: app)
+            let distance = (end.frame.midX - start.frame.midX) * 0.3
+            let point = end.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            point.press(forDuration: 0.15, thenDragTo: point.withOffset(CGVector(dx: -distance, dy: 0)))
+            XCTAssertNotEqual(duration.label, full)
+            let reset = app.buttons["trim.reset"].firstMatch
+            if !reset.isHittable { app.swipeUp() }
+            XCTAssertTrue(reset.isHittable)
+            saveScreenshot("live-trim-moved-\(language)", in: app)
+            tap(done)
+            XCTAssertTrue(done.waitForNonExistence(timeout: 8))
+
+            XCTAssertTrue(trim.waitForExistence(timeout: 6))
+            XCTAssertNotEqual(trim.value as? String, whole)
+            let chip = app.switches["filmStill.motion"].firstMatch
+            XCTAssertTrue(chip.waitForExistence(timeout: 6))
+            XCTAssertNotEqual(chip.value as? String, language == "ko" ? "끔" : "オフ")
+            let share = app.buttons["filmStill.share"].firstMatch
+            XCTAssertTrue(share.wait(for: \.isEnabled, toEqual: true, timeout: 60))
+            saveScreenshot("live-trim-applied-\(language)", in: app)
+            app.terminate()
+        }
     }
 
     /// 사진 줄에서 순서 바꾸기·빼기·추가·교체를 하고, 배치와 사진별 색감을 바꿔 저장한다.
@@ -480,15 +438,17 @@ final class PhotoPrintUITests: XCTestCase {
         tap(scene)
         saveScreenshot("photocard-reordered", in: app)
 
-        // 빼면 두 컷, 더하면 다시 세 컷.
-        tap(app.buttons["photoPrint.slot.1"].firstMatch)
-        tap(app.buttons["photoPrint.remove"].firstMatch)
-        XCTAssertTrue(app.buttons["photoPrint.slot.2"].firstMatch.waitForNonExistence(timeout: 6))
-        XCTAssertTrue(layout.exists)
+        // 세 장에서는 빼기가 없다. 더하면 네 컷, 빼면 다시 세 컷.
+        XCTAssertFalse(app.buttons["photoPrint.remove"].exists)
         tap(app.buttons["photoPrint.add"].firstMatch)
         try pickInEditor(app, index: 4)
-        XCTAssertTrue(app.buttons["photoPrint.slot.2"].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["photoPrint.slot.3"].firstMatch.waitForExistence(timeout: 15))
         XCTAssertFalse(app.buttons["photoPrint.add"].exists)
+        tap(app.buttons["photoPrint.slot.1"].firstMatch)
+        tap(app.buttons["photoPrint.remove"].firstMatch)
+        XCTAssertTrue(app.buttons["photoPrint.slot.3"].firstMatch.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["photoPrint.add"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertTrue(layout.exists)
 
         // 교체는 한 장만 고른다.
         tap(app.buttons["photoPrint.slot.2"].firstMatch)
@@ -539,7 +499,7 @@ final class PhotoPrintUITests: XCTestCase {
         return result
     }
 
-    private func feedPrints() -> [String: String] {
+    private func savedStills() -> [String: String] {
         let options = PHFetchOptions()
         options.predicate = NSPredicate(format: "pixelWidth == 1080 AND pixelHeight == 1350")
         let assets = PHAsset.fetchAssets(with: .image, options: options)
@@ -547,21 +507,19 @@ final class PhotoPrintUITests: XCTestCase {
         for index in 0..<assets.count {
             let asset = assets.object(at: index)
             if let filename = PHAssetResource.assetResources(for: asset).first?.originalFilename,
-               filename.hasPrefix("ChalNa-0") {
+               filename.hasPrefix("ChalNa") {
                 result[asset.localIdentifier] = filename
             }
         }
         return result
     }
 
-    func testSinglePhotoOpensWithColorAndKeepsCoverAfterRotation() throws {
+    func testCardKeepsColorAndCoverAfterRotation() throws {
         let app = XCUIApplication()
-        try selectPhotos(1, in: app)
-        XCTAssertFalse(app.buttons["filmStill.strip"].exists)
-        // 한 장에도 사진 탭이 있어 교체·추가할 수 있다. 배치 탭은 합본에만 있다.
-        XCTAssertTrue(app.buttons["filmStill.scene"].exists)
-        XCTAssertFalse(app.buttons["filmStill.layout"].exists)
-        XCTAssertTrue(app.buttons["filmStill.color"].firstMatch.isSelected)
+        try selectPhotos(3, in: app)
+        XCTAssertTrue(app.buttons["filmStill.scene"].firstMatch.isSelected)
+        XCTAssertTrue(app.buttons["filmStill.layout"].exists)
+        app.buttons["filmStill.color"].firstMatch.tap()
         app.buttons["filmStill.print.tide"].firstMatch.tap()
         app.buttons["filmStill.cover"].firstMatch.tap()
         let ink = app.buttons["filmStill.cover.ink"].firstMatch
@@ -627,36 +585,28 @@ final class PhotoPrintUITests: XCTestCase {
         XCTAssertTrue(canvas.waitForNonExistence(timeout: 8))
     }
 
-    func testThreePhotosSwitchFromStripToSingleToSeries() throws {
+    /// 칸을 누르면 그 칸이 골라지고 위치 조정이 열린다. 취소하면 그대로 돌아오고, 색감 범위와 사진 줄이 같은 사진을 고른다.
+    func testCellTapSelectsThePhotoEverywhere() throws {
         let app = XCUIApplication()
         try selectPhotos(3, in: app)
         let thirdCell = app.buttons["photoPrint.cell.2"].firstMatch
         XCTAssertTrue(thirdCell.waitForExistence(timeout: 8))
-        // 칸을 누르면 그 칸이 골라지고 위치 조정이 열린다. 취소하면 그대로 돌아온다.
         thirdCell.tap()
         let cancel = app.buttons["photoAdjust.cancel"].firstMatch
         XCTAssertTrue(cancel.waitForExistence(timeout: 8))
         cancel.tap()
         XCTAssertTrue(cancel.waitForNonExistence(timeout: 8))
         XCTAssertTrue(thirdCell.isSelected)
-        app.buttons["filmStill.single"].firstMatch.tap()
         let third = app.buttons["photoPrint.slot.2"].firstMatch
         XCTAssertTrue(third.waitForExistence(timeout: 5))
-        third.tap()
         XCTAssertTrue(third.isSelected)
-        app.buttons["filmStill.series"].firstMatch.tap()
-        let save = app.buttons["filmStill.save"].firstMatch
-        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10))
-        XCTAssertTrue(save.label.contains("세 장"))
-        XCTAssertTrue(app.buttons["photoPrint.slot.0"].firstMatch.exists)
-        XCTAssertTrue(app.buttons["photoPrint.slot.1"].firstMatch.exists)
-        XCTAssertTrue(third.exists)
         // 색감 탭은 사진 줄 대신 색감 범위로 사진을 고른다.
         app.buttons["filmStill.color"].firstMatch.tap()
         let first = app.buttons["photoPrint.gradeScope.0"].firstMatch
         first.tap()
         XCTAssertTrue(first.wait(for: \.isSelected, toEqual: true, timeout: 5))
-        app.buttons["filmStill.cover"].firstMatch.tap()
+        app.buttons["filmStill.scene"].firstMatch.tap()
+        XCTAssertTrue(third.waitForExistence(timeout: 5))
         third.tap()
         XCTAssertTrue(third.isSelected)
         app.buttons["filmStill.close"].firstMatch.tap()
@@ -1058,60 +1008,6 @@ final class PhotoPrintUITests: XCTestCase {
         let latest = app.buttons["home.latestFilm"].firstMatch
         XCTAssertTrue(latest.waitForExistence(timeout: 12))
         XCTAssertTrue(latest.wait(for: \.label, toEqual: "ChalNa, 클립 3개 · 00:04.5", timeout: 8), latest.label)
-    }
-
-    func testPanoramaSavesAllThreePagesWhenSecondPageIsEnlarged() throws {
-        let app = XCUIApplication()
-        try selectPhotos(1, in: app)
-        app.buttons["filmStill.cover"].firstMatch.tap()
-        app.buttons["filmStill.cover.ink"].firstMatch.tap()
-        app.buttons["filmStill.panorama"].firstMatch.tap()
-        let save = app.buttons["filmStill.save"].firstMatch
-        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10))
-        XCTAssertTrue(save.label.contains("두 장"))
-        XCTAssertFalse(app.buttons["filmStill.cover"].exists)
-        XCTAssertFalse(app.buttons["filmStill.style"].exists)
-        let two = XCTAttachment(screenshot: app.screenshot())
-        two.name = "panorama-pair"
-        two.lifetime = .keepAlways
-        add(two)
-        app.buttons["panorama.count.3"].firstMatch.tap()
-        let crop = app.descendants(matching: .any)["panorama.crop"].firstMatch
-        XCTAssertTrue(crop.waitForExistence(timeout: 10))
-        let start = crop.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
-        let end = crop.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15))
-        start.press(forDuration: 0.1, thenDragTo: end)
-        let center = app.buttons["panorama.center"].firstMatch
-        XCTAssertTrue(center.wait(for: \.isEnabled, toEqual: true, timeout: 4))
-        center.tap()
-        XCTAssertFalse(center.isEnabled)
-        app.buttons["panorama.page.2"].firstMatch.tap()
-        app.buttons["filmStill.color"].firstMatch.tap()
-        app.buttons["filmStill.print.sunset"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["panorama.page.2"].firstMatch.isSelected)
-        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 12))
-        XCTAssertTrue(save.label.contains("세 장"))
-        let zoom = XCTAttachment(screenshot: app.screenshot())
-        zoom.name = "panorama-color-zoom"
-        zoom.lifetime = .keepAlways
-        add(zoom)
-        let before = feedPrints()
-        if !save.isHittable { app.swipeUp() }
-        save.tap()
-        XCTAssertTrue(app.staticTexts["filmStill.saved"].firstMatch.waitForExistence(timeout: 12))
-        let additions = feedPrints().filter { before[$0.key] == nil }
-        XCTAssertEqual(additions.values.sorted(), ["ChalNa-01.jpg", "ChalNa-02.jpg", "ChalNa-03.jpg"])
-        app.buttons["filmStill.composition"].firstMatch.tap()
-        app.buttons["panorama.page.0"].firstMatch.tap()
-        let pages = XCTAttachment(screenshot: app.screenshot())
-        pages.name = "panorama-saved"
-        pages.lifetime = .keepAlways
-        add(pages)
-        XCTAssertFalse(save.isEnabled)
-        app.buttons["filmStill.single"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["filmStill.cover.ink"].firstMatch.isSelected)
-        XCTAssertTrue(app.buttons["filmStill.story"].firstMatch.isSelected)
-        app.buttons["filmStill.close"].firstMatch.tap()
     }
 }
 #endif

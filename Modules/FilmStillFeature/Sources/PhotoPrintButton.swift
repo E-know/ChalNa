@@ -44,26 +44,42 @@ public struct PhotoPrintPresentation: ViewModifier {
 }
 
 /// 선택기 → 사진 준비 → 편집. 선택기에서 취소하면 홈으로 돌아간다.
+/// 라이브 포토카드는 3장이나 4장이다. 시스템 선택기는 최소 장수를 정할 수 없어 적게 고르면 알리고 다시 고르게 한다.
 private struct PhotoPrintFlow: View {
     @Environment(\.dismiss) private var dismiss
     @State private var picked: [PickedPrintPhoto]?
+    @State private var tooFew = false
+    /// 다시 고를 때 선택기를 새로 만들어 이전 선택을 지운다.
+    @State private var pickerID = 0
 
     var body: some View {
         if let picked {
             PhotoPrintSession(items: picked)
         } else {
-            PrintPhotoPicker { results in
-                if results.isEmpty { dismiss() } else { picked = results }
+            PrintPhotoPicker(limit: PrintPhotoSet.counts.upperBound) { results in
+                if results.isEmpty {
+                    dismiss()
+                } else if PrintPhotoSet.counts.contains(results.count) {
+                    picked = results
+                } else {
+                    tooFew = true
+                }
             }
+            .id(pickerID)
             .ignoresSafeArea()
+            .alert("사진을 3장이나 4장 골라 주세요", isPresented: $tooFew) {
+                Button("다시 고르기") { pickerID += 1 }
+            } message: {
+                Text("라이브 포토카드는 사진 3장이나 4장으로 만들어요.")
+            }
         }
     }
 }
 
 /// 고른 사진만 전달받는다. 보관함을 지정하지 않으므로 사진 앱 읽기 권한을 묻지 않는다.
-/// 홈에서는 1~3장, 편집기의 교체는 1장, 추가는 남은 장수만큼 고른다.
+/// 홈에서는 3~4장, 편집기의 교체는 1장, 추가는 남은 장수만큼 고른다.
 struct PrintPhotoPicker: UIViewControllerRepresentable {
-    var limit = 3
+    var limit = PrintPhotoSet.counts.upperBound
     let onPicked: ([PickedPrintPhoto]) -> Void
 
     func makeUIViewController(context: Context) -> PHPickerViewController {

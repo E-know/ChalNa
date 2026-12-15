@@ -3,47 +3,61 @@ import Foundation
 import SwiftUI
 
 /// 라이브 포토카드 합본의 칸 모양. 칸 번호는 읽는 순서이고 사진 순서와 같다.
-/// 모양만 정해 두고 칸 크기는 사진 비율로 계산한다(`PrintLayoutGeometry`).
+/// 모양만 정해 두고 칸 크기는 사진 비율로 계산한다(`PrintLayoutGeometry`). 사진은 3장이나 4장이다.
 public enum PrintLayoutShape: String, CaseIterable, Sendable {
-    case stacked, sideBySide
     case threeRows, oneOverTwo, twoOverOne, oneBesideTwo, twoBesideOne, threeColumns
+    case fourRows, grid, oneOverThree, threeOverOne, oneBesideThree, threeBesideOne, twoColumnsOfTwo, fourColumns
 
     /// 장수별 목록. 점수가 같으면 이 순서를 따른다.
     static func shapes(count: Int) -> [Self] {
         switch count {
-        case 2: [.stacked, .sideBySide]
         case 3: [.threeRows, .oneOverTwo, .twoOverOne, .oneBesideTwo, .twoBesideOne, .threeColumns]
+        case 4: [.fourRows, .grid, .oneOverThree, .threeOverOne, .oneBesideThree, .threeBesideOne,
+                 .twoColumnsOfTwo, .fourColumns]
         default: []
         }
     }
 
-    var count: Int { self == .stacked || self == .sideBySide ? 2 : 3 }
+    var count: Int { node.photoCount }
 
     /// 접근성 이름. 화면에는 그림만 보인다.
     var title: LocalizedStringKey {
         switch self {
-        case .stacked: "위아래"
-        case .sideBySide: "나란히"
         case .threeRows: "세 줄"
         case .oneOverTwo: "위 하나 아래 둘"
         case .twoOverOne: "위 둘 아래 하나"
         case .oneBesideTwo: "왼쪽 하나 오른쪽 둘"
         case .twoBesideOne: "왼쪽 둘 오른쪽 하나"
         case .threeColumns: "세 칸"
+        case .fourRows: "네 줄"
+        case .grid: "위 둘 아래 둘"
+        case .oneOverThree: "위 하나 아래 셋"
+        case .threeOverOne: "위 셋 아래 하나"
+        case .oneBesideThree: "왼쪽 하나 오른쪽 셋"
+        case .threeBesideOne: "왼쪽 셋 오른쪽 하나"
+        case .twoColumnsOfTwo: "왼쪽 둘 오른쪽 둘"
+        case .fourColumns: "네 칸"
         }
     }
 
     /// `/` 는 위아래로 쌓기(너비가 같다), `|` 는 나란히(높이가 같다).
     var node: PrintLayoutNode {
         switch self {
-        case .stacked: .stack([.photo(0), .photo(1)])
-        case .sideBySide: .row([.photo(0), .photo(1)])
         case .threeRows: .stack([.photo(0), .photo(1), .photo(2)])
         case .oneOverTwo: .stack([.photo(0), .row([.photo(1), .photo(2)])])
         case .twoOverOne: .stack([.row([.photo(0), .photo(1)]), .photo(2)])
         case .oneBesideTwo: .row([.photo(0), .stack([.photo(1), .photo(2)])])
         case .twoBesideOne: .row([.stack([.photo(0), .photo(1)]), .photo(2)])
         case .threeColumns: .row([.photo(0), .photo(1), .photo(2)])
+        case .fourRows: .stack([.photo(0), .photo(1), .photo(2), .photo(3)])
+        // 위 둘 아래 둘은 줄마다 높이가 같고, 왼쪽 둘 오른쪽 둘은 열마다 너비가 같다.
+        case .grid: .stack([.row([.photo(0), .photo(1)]), .row([.photo(2), .photo(3)])])
+        case .oneOverThree: .stack([.photo(0), .row([.photo(1), .photo(2), .photo(3)])])
+        case .threeOverOne: .stack([.row([.photo(0), .photo(1), .photo(2)]), .photo(3)])
+        case .oneBesideThree: .row([.photo(0), .stack([.photo(1), .photo(2), .photo(3)])])
+        case .threeBesideOne: .row([.stack([.photo(0), .photo(1), .photo(2)]), .photo(3)])
+        case .twoColumnsOfTwo: .row([.stack([.photo(0), .photo(1)]), .stack([.photo(2), .photo(3)])])
+        case .fourColumns: .row([.photo(0), .photo(1), .photo(2), .photo(3)])
         }
     }
 }
@@ -52,6 +66,13 @@ indirect enum PrintLayoutNode: Equatable, Sendable {
     case photo(Int)
     case stack([PrintLayoutNode])
     case row([PrintLayoutNode])
+
+    var photoCount: Int {
+        switch self {
+        case .photo: 1
+        case let .stack(children), let .row(children): children.reduce(0) { $0 + $1.photoCount }
+        }
+    }
 }
 
 /// 채우기는 칸을 사진으로 꽉 채우고, 전체 보기는 사진을 자르지 않는다.
@@ -60,7 +81,7 @@ public enum PrintLayoutStyle: String, CaseIterable, Sendable {
 }
 
 struct PrintLayout: Equatable, Sendable {
-    var shape: PrintLayoutShape
+    var shape: PrintLayoutShape = .threeRows
     var style: PrintLayoutStyle = .fill
     /// 사용자가 모양을 직접 골랐는지. 장수가 같으면 직접 고른 모양을 유지한다.
     var isManual = false
@@ -279,7 +300,7 @@ enum PrintLayoutGeometry {
     }
 }
 
-/// 칸 안에서 사진을 확대하고 두 축으로 옮긴다. 합본의 칸과 한 컷·따로 저장의 채우기가 같이 쓴다.
+/// 합본의 칸 안에서 사진을 확대하고 두 축으로 옮긴다(`위치 조정`).
 /// 사진 ID에 붙어 순서·배치를 바꿔도 유지된다. 칸은 항상 사진으로 꽉 찬다 — 1배보다 작게 줄이거나
 /// 넘치는 양보다 멀리 밀 수 없다.
 public struct PrintCellFraming: Equatable, Sendable {

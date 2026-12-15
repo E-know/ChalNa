@@ -5,12 +5,12 @@ import Foundation
 import ImageIO
 import Models
 
-/// 움직이는 인화의 배치. 정지 인화의 모드와 같다(이어 보기는 지원하지 않는다).
+/// 움직이는 인화의 배치. 정지 인화의 모드와 같다. 한 컷과 따로 저장은 필름에만 있다.
 enum MotionLayout: Equatable, Sendable {
-    /// 한 컷. 필름은 재생 시점, 사진은 사진 번호를 대표로 쓴다.
-    case single(key: Double, framing: PrintFraming)
+    /// 한 컷. 필름의 재생 시점을 대표로 쓴다.
+    case single(key: Double)
     case strip(FilmStripSelection)
-    case series(FilmStripSelection, framings: [PrintFraming])
+    case series(FilmStripSelection)
 }
 
 struct MotionRequest: Equatable, Sendable {
@@ -20,6 +20,8 @@ struct MotionRequest: Equatable, Sendable {
     var cover: PrintCover
     /// 사진 입력에서 사진 번호별 Live Photo 쌍 영상. 일반 사진과 필름 입력은 nil이다.
     var clips: [URL?] = []
+    /// 사진 번호별로 반복할 쌍 영상 구간(영상 시작부터의 초). nil이면 영상 전체다(`길이 조절`).
+    var trims: [ClosedRange<Double>?] = []
 }
 
 /// 저장·공유할 영상과 화면 표시에 쓰는 정보.
@@ -83,6 +85,17 @@ struct MotionClip {
 
     static func frameIndex(seconds: Double, frameCount: Int) -> Int {
         min(max(0, Int((seconds * Double(MotionLoop.fps) + 1e-6).rounded(.down))), max(0, frameCount - 1))
+    }
+
+    /// `길이 조절` 구간(초)을 읽을 프레임으로 바꾼다. 구간이 없거나 영상 밖이면 전체를 쓴다.
+    /// 끝은 그 시각 직전 프레임까지다. 반복 계획(`MotionLoop.plan`)이 이 안에서 창을 고른다.
+    static func frames(trim: ClosedRange<Double>?, frameCount: Int) -> Range<Int> {
+        let all = 0..<max(0, frameCount)
+        guard let trim, trim.lowerBound.isFinite, trim.upperBound.isFinite else { return all }
+        let fps = Double(MotionLoop.fps)
+        let start = min(max(0, Int((trim.lowerBound * fps).rounded())), all.upperBound)
+        let end = min(max(start, Int((trim.upperBound * fps).rounded())), all.upperBound)
+        return end > start ? start..<end : all
     }
 
     /// 디코더가 내준 버퍼를 정지 인화와 같은 방향·잘라내기로 맞춘다.
