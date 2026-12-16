@@ -27,8 +27,8 @@ public struct ContentView: View {
             }
         }
         .task {
-            try? await Task.sleep(for: .seconds(1.5))
-            withAnimation(.easeInOut(duration: 0.35)) { showSplash = false }
+            try? await Task.sleep(for: SplashTiming.hold)
+            withAnimation(SplashTiming.fade) { showSplash = false }
         }
     }
 }

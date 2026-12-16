@@ -134,10 +134,8 @@ let project = Project(
                     // 수출 규정 준수: 표준 HTTPS(TLS) 외 독자 암호화를 쓰지 않으므로 면제 대상.
                     // 이 키가 있으면 App Store Connect 제출 시 암호화 질문을 매번 묻지 않는다.
                     "ITSAppUsesNonExemptEncryption": false,
-                    "UILaunchScreen": [
-                        "UIColorName": "",
-                        "UIImageName": "",
-                    ],
+                    // 글자 없는 종이색 화면. SplashView 의 첫 프레임과 같은 그림이어야 한다.
+                    "UILaunchStoryboardName": "LaunchScreen",
                     "NSPhotoLibraryUsageDescription": "사진 보관함에서 편집할 사진, Live Photo와 동영상을 불러오고, 완성한 필름을 재생합니다.",
                     "NSPhotoLibraryAddUsageDescription": "완성한 필름과 인화한 사진을 사진 앱에 저장합니다.",
                     "UIUserInterfaceStyle": "Light",

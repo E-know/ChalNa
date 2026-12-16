@@ -41,19 +41,20 @@ xcodebuild ... test \
 
 문의·신고는 공개 지원 주소로 보낼 이메일 초안을 만든다. 앱과 빌드 설정에 전송용 자격 증명을 넣지 않는다. 문의 테스트에서는 작성기 표시, 취소, 복사와 초안 보존까지만 확인한다.
 
-- **스킴이 두 개다**:
+- **공유 스킴은 세 개다**:
   - `ChalNa` — 실제 사진 라이브러리 사용(`AppMode.real`).
   - `ChalNa Dev` — `CHALNA_APP_MODE=devMock` 환경변수를 주입해 **번들 고정 fixture 미디어**(`BundledDevMediaSource`)로 동작. 사진 권한 없이 전체 플로우를 돌릴 때 사용 (DEBUG 빌드 한정).
+  - `ChalNa Studio` — `CHALNA_STUDIO_LOCAL=1` 과 로컬 StoreKit 설정(`ChalNa/StudioTests/StudioTest.storekit`)으로 찰나 스튜디오 구입 흐름을 Debug 실행하고, test 액션은 앱 호스트 유닛 테스트 `ChalNaStudioTests` 만 돌린다.
 - 단일 모듈만 빌드/포커스: `tuist generate <Module>` (예: `tuist generate DesignSystem`) — 나머지 타겟은 가능하면 바이너리로 링크된다. Tuist 4(현재 환경 4.209.0)에 `tuist focus` 서브커맨드는 없다. **Xcode 27 에선 Tuist 4.197.1 이상이 필요하다** — 그 전 버전은 서드파티 패키지 타깃을 선언값(GoogleUtilities iOS 12.0 등) 그대로 생성해 Xcode 27 하한(iOS 15.0 · macOS 12.0) 미달 에러로 빌드가 막힌다(tuist/tuist#11169). 같은 이유로 SPM 핀도 Xcode 27 수정이 들어간 버전으로 올렸다 — TCA 1.26.1 · swift-sharing 2.9.1 · xctest-dynamic-overlay 1.11.0(1.9.0 은 Swift 6.4 의 Swift Testing 레이아웃 변경 때문에 `TestStore` 테스트가 전부 크래시). TCA 1.26.2 · swift-sharing 2.10.x 부터는 IssueReporting 을 개명 패키지 `swift-issue-reporting` 2.x 로 옮겼으니, 그 이상으로 올릴 땐 나머지 pointfree 패키지까지 한꺼번에 맞추고 유닛 테스트로 확인한다.
-- 의존성 그래프: `tuist graph`. 그래프 출력물·설계 문서를 두는 `docs/` 는 `.gitignore` 대상인 임시 디렉터리라 저장소에 없다 — 그래서 이 문서는 설계 문서 링크 대신 **코드를 근거로 인용한다**.
-- iOS 빌드/시뮬레이터 실행은 위 `xcodebuild` 명령으로 직접 한다 (매번 fresh build → 설치/실행으로 시각 검증). 전용 `ios-build-run` 서브에이전트는 이 저장소에도 사용자 전역 설정에도 없다.
-- **유닛 테스트 타겟은 10개** (`Project.swift`의 `Module.unitTests(for:)` 10회 호출): `AppCoreTests` · `FilmDetailFeatureTests` · `FilmStillFeatureTests` · `ExportFeatureTests` · `CompositionServiceTests` · `PhotosServiceTests` · `TimelineFeatureTests` · `MediaPickerFeatureTests` · `SettingsFeatureTests` · `DesignSystemTests`. Preview 보조용 고정 데이터 `SampleData` 는 현재 TimelineFeature 테스트 2곳(`TimelinePlaybackTests`·`TimelineReorderTests`)만 쓴다 — 재사용할 수 있으면 쓰고, 나머지 타겟은 자체 픽스처를 만든다.
+- 의존성 그래프: `tuist graph`. `.gitignore` 가 `docs/*` 를 무시하지만 계획 문서는 강제로 추가돼 **추적되고 있다**(`docs/plans/*.md` 24개 등 28개 파일). 새 문서를 `docs/` 에 두려면 `git add -f` 가 필요하고, 안 하면 조용히 빠진다. 이 문서는 여전히 설계 문서 링크 대신 **코드를 근거로 인용한다**.
+- iOS 빌드/시뮬레이터 실행은 위 `xcodebuild` 명령으로 직접 한다 (매번 fresh build → 설치/실행으로 시각 검증). 전용 `ios-build-run` **서브에이전트**는 없고, 사용자 계정에 같은 이름의 Claude **스킬**(`ios-build-run`)이 있다.
+- **유닛 테스트 타겟은 10개** (`Project.swift`의 `Module.unitTests(for:)` 10회 호출): `AppCoreTests` · `FilmDetailFeatureTests` · `FilmStillFeatureTests` · `ExportFeatureTests` · `CompositionServiceTests` · `PhotosServiceTests` · `TimelineFeatureTests` · `MediaPickerFeatureTests` · `SettingsFeatureTests` · `DesignSystemTests`. 이와 별도로 StoreKit 로컬 상점이 앱 호스트를 필요로 해서 `.target` 으로 직접 선언한 앱 호스트 유닛 테스트 `ChalNaStudioTests`(`ChalNa/StudioTests`, `ChalNa Studio` 스킴)가 있다. Preview 보조용 고정 데이터 `SampleData` 는 현재 TimelineFeature 테스트 2곳(`TimelinePlaybackTests`·`TimelineReorderTests`)만 쓴다 — 재사용할 수 있으면 쓰고, 나머지 타겟은 자체 픽스처를 만든다.
 - **Tuist 는 테스트 타겟을 위한 별도 스킴을 만들지 않는다.** `<Module>Tests` 타겟은 베이스 모듈(`<Module>`) 이 자동 생성하는 스킴에 Test 액션으로 붙는다. 즉 `-scheme DesignSystemTests` 는 존재하지 않고, `-scheme DesignSystem` · `-scheme SettingsFeature` · `-scheme TimelineFeature` 처럼 **베이스 모듈명**으로 실행해야 한다 (`-only-testing:` 의 대상은 타겟명 `<모듈>Tests` 그대로 맞다).
-- **UI 테스트**는 별도로 `ChalNaUITests` 타겟(`ChalNa` 앱 타겟에 의존, `-scheme ChalNa`로 실행)에 네 파일이 있다 — `CropAdjustUITests` · `HomeLibraryCoverUITests`(export → 라이브러리 저장 → 홈 노출의 유일한 엔드투엔드 검증이자 표지 스크린샷 소스) · `LabelEditorUITests`(4케이스 — 2스텝 플로우 컨트롤·키보드 도달성 1 · `testLabelEditor_DynamicTypeAccessibility5_CapsAtAccessibility1`("크기" 캡션 렌더 높이를 실측하는 Dynamic Type 상한 가드) 1 · 키보드 하강만으로 스타일 스텝에 도달하는지 1 · 두 손가락 핀치/회전 무크래시 스모크 1) · `TimelineLayoutUITests`. 여기가 **XCTest 의 유일한 예외 대상**이다(아래 "기술 스택" 참고) — 다만 devMock 픽스처를 쓰는 이유는 사진 권한 없이 화면에 도달하기 위해서일 뿐이고, **시각 검증 채널이 아니다**. `CropAdjustUITests`는 도달성·무크래시 스모크 테스트로만 취급하지만, `HomeLibraryCoverUITests`의 엔드투엔드 단언·`LabelEditorUITests`의 Dynamic Type 케이스·`TimelineLayoutUITests`의 오프스크린 기하 가드(하단 툴바 4개·재생 버튼에 `screen.contains(button.frame)`)는 실제로 값을 재는 가드다 — 근거와 실제 기하·라벨 가드의 위치는 아래 "검증 방법" 절 참고.
+- **UI 테스트**는 별도로 `ChalNaUITests` 타겟(`ChalNa` 앱 타겟에 의존, `-scheme ChalNa`로 실행, 소스 `ChalNa/UITests/`)에 여덟 파일이 있다 — `SplashUITests`(부팅 화면의 이름이 앱 언어의 이름으로 바뀌고 홈에 닿는지) · `CropAdjustUITests` · `ExportRecoveryUITests` · `HomeLibraryCoverUITests`(export → 라이브러리 저장 → 홈 노출의 유일한 엔드투엔드 검증이자 표지 스크린샷 소스) · `LabelEditorUITests`(4케이스 — 2스텝 플로우 컨트롤·키보드 도달성 1 · `testLabelEditor_DynamicTypeAccessibility5_CapsAtAccessibility1`("크기" 캡션 렌더 높이를 실측하는 Dynamic Type 상한 가드) 1 · 키보드 하강만으로 스타일 스텝에 도달하는지 1 · 두 손가락 핀치/회전 무크래시 스모크 1) · `PhotoPrintUITests` · `SettingsSplitViewUITests` · `TimelineLayoutUITests`. 여기가 **XCTest 의 유일한 예외 대상**이다(아래 "기술 스택" 참고) — 다만 devMock 픽스처를 쓰는 이유는 사진 권한 없이 화면에 도달하기 위해서일 뿐이고, **시각 검증 채널이 아니다**. `CropAdjustUITests`는 도달성·무크래시 스모크 테스트로만 취급하지만, `HomeLibraryCoverUITests`의 엔드투엔드 단언·`LabelEditorUITests`의 Dynamic Type 케이스·`TimelineLayoutUITests`의 오프스크린 기하 가드(하단 툴바 4개·재생 버튼에 `screen.contains(button.frame)`)는 실제로 값을 재는 가드다 — 근거와 실제 기하·라벨 가드의 위치는 아래 "검증 방법" 절 참고.
 
 ## 기술 스택 (엄수)
 - **Swift 6.0+, iOS 18+** (`AVAssetExportSession` async API 등으로 deployment 18 고정).
-- **SwiftUI 전용** (UIKit 은 불가피한 경우에만 `UIViewControllerRepresentable`/`UIViewRepresentable` 로 래핑 — `PHPickerViewController`, `AVPlayerViewController`, `UIActivityViewController`(공유), `UICollectionView` 기반 FilmStrip(`FilmStripCollectionView`), `AVPlayerLayer` 호스트(`PlayerLayerView`·`PreviewPlayerLayerView`·움직이는 인화의 `MotionPrintPlayer`), 핀치/팬 제스처(`PinchPanGesture`), edge swipe-back).
+- **SwiftUI 전용** (UIKit 은 불가피한 경우에만 `UIViewControllerRepresentable`/`UIViewRepresentable` 로 래핑 — `PHPickerViewController`, `AVPlayerViewController`, `UIActivityViewController`(공유), `UICollectionView` 기반 FilmStrip(`FilmStripCollectionView`), `AVPlayerLayer` 호스트(`PlayerLayerView`·`PreviewPlayerLayerView`·움직이는 인화의 `MotionPrintPlayer`), 핀치/팬 제스처(`PinchPanGesture`)).
 - **The Composable Architecture (TCA)** — Feature 는 `@Reducer` + `@ObservableState`, 의존성은 `@Dependency`. SPM `swift-composable-architecture` 1.18+.
 - **Firebase Analytics** — `FirebaseAnalytics` (SPM `firebase-ios-sdk` 12.13.0, staticFramework). 모든 Firebase 제품은 `Tuist/Package.swift`의 `PackageSettings`에서 staticFramework 로 강제.
 - **Swift Concurrency 전용**: `async/await`, `actor`, `Task`, `AsyncStream`.
@@ -76,7 +77,9 @@ xcodebuild ... test \
 앱 셸     ChalNa  ── @main ChalNaApp · ContentView · App/{AppFeature(TCA root)·RootView·AppMode}
             │
 Feature   HomeFeature · MediaPickerFeature · TimelineFeature · ExportFeature · FilmDetailFeature · SettingsFeature
-(모두 @Reducer)   │  (Feature끼리 직접 import 금지)
+(모두 @Reducer)   │  (Feature끼리 직접 import 금지 — 예외는 아래 공용 Feature 하나)
+            │
+공용 Feature FilmStillFeature  ← HomeFeature · ExportFeature · FilmDetailFeature 가 import
             │
 서비스/코어  AppCore(EditSession · FilmLibraryReading · FilmArchiving · FilmRemoving · ExportQuota) · FilmLibrary · PhotosService · CompositionService · AnalyticsService
             │
@@ -137,11 +140,22 @@ External(SPM): ComposableArchitecture(TCA) · FirebaseAnalytics
    - `GoogleService-Info.plist`(번들: `ChalNa/Resources/`)가 있으면 `FirebaseApp.configure()` 후 `FirebaseAnalyticsTracker`, 없으면 `NoopAnalyticsTracker` 로 `prepareDependencies { $0.analyticsTracker = ... }`.
    - 하나의 `ModelContainer(for: Film.self)`를 생성해 FilmLibrary와 SwiftUI에 전달한다. 열기 실패 시 보관함 열기 오류를 표시한다.
 2. `ContentView` → `RootView`. `RootView`는 TCA `Store`(AppFeature)를 `@State`로 만들고, `EditSession` 은 `@Dependency(\.editSession)`(liveValue 싱글턴)에서 얻어 environment 로도 주입한다 — **Reducer 와 View 가 같은 인스턴스를 공유**.
-3. **네비게이션**: `NavigationStack(path: $store.scope(state: \.path, action: \.path))`. `AppFeature`의 `Path` enum(`mediaPicker`/`timeline`/`export`/`filmDetail`/`settings`/...)이 스택 케이스. 루트는 `home`(Scope).
+3. **네비게이션**: `NavigationStack(path: $store.scope(state: \.path, action: \.path))`. `AppFeature`의 `Path` enum(`mediaPicker`/`timeline`/`export`/`filmDetail`/`clipAdjust`)이 스택 케이스. 설정(`settings`)은 스택이 아니라 `RootView` 의 `fullScreenCover` 로 뜬다. 루트는 `home`(Scope).
 4. **전환 트리거(delegate 패턴)**: 자식 Feature 는 `Action.Delegate` enum 으로 네비게이션 인텐트를 선언하고(예: MediaPicker 의 `.selectionConfirmed(clips:title:)`), 리듀서가 비즈니스 로직 결과로 `.send(.delegate(...))` 를 방출 → `AppFeature`가 `case .path(.element(id:action:.mediaPicker(.delegate(...))))` 매칭으로 `state.path.append/removeAll` 수행. 화면 전환을 수반하는 기능 액션은 리듀서에서 처리한다.
 5. **편집 상태 전달**: 선택한 `[Clip]`·제목·회전(`rotations`)·박스 자막(`labels`)·크롭 변환(`transforms`)은 Route payload 나 TCA State 가 아니라 **`EditSession`에 실어** MediaPicker → Timeline → Export 로 흘려보낸다. View 는 `@Environment(EditSession.self)`, Reducer 는 `@Dependency(\.editSession)` 로 접근 (예: AppFeature 가 `selectionConfirmed` delegate 를 받으면 `editSession.replace(clips:title:)` 후 Timeline push).
 6. **AppMode / devMock**: `App/AppMode.swift`의 `AppMode.current` 가 DEBUG + `CHALNA_APP_MODE=devMock` 일 때 `.devMock`. `AppFeature`가 MediaPicker push 시 소스를 `.photoLibrary` ↔ `.devFixtures(BundledDevMediaSource())`로 분기.
 7. Push 화면은 `NavigationStack`의 기본 뒤로 가기를 사용한다. 탐색 액션은 제목과 시스템 심볼을 갖춘 `ToolbarItem`으로 제공해 iPhone Duo의 시스템 세로 바에도 배치될 수 있게 한다.
+
+### 부팅 화면 ‘셔터’
+
+- 런치 화면은 `ChalNa/Resources/LaunchScreen.storyboard`(Info.plist `UILaunchStoryboardName`)이고 **글자 없는 종이색**(`ChalNaColor.bg`)이다. `SplashView`(앱 셸)의 첫 프레임(`progress` 0)이 같은 그림이라 넘어가는 순간이 보이지 않는다. 색이 어긋나지 않게 `ChalNaShutterTests.testLaunchStoryboard_IsPlainPaper` 가 스토리보드 XML 을 읽어 대조한다.
+- 순서: ‘찰나’가 나타남(0.25초) → 읽을 틈(0.35초) → 조리개 날개 여섯 장이 돌면서 가운데로 닫힘(0.40초) → 닫힌 채 0.08초, **이 사이에 화면이 먹색으로 뒤집히고 이름이 앱 언어의 이름으로 바뀜** → 날개가 다시 열림(0.52초) → 볼 틈 0.45초 → 홈으로 0.35초 겹침.
+- **이름**: 닫히기 전은 어느 언어에서나 ‘찰나’(`Text(verbatim:)`)이고, 다시 열린 뒤는 **앱에서 고른 언어**의 이름이다(문자열 카탈로그의 `부팅 화면의 앱 이름` 항목 — 한국어 `찰나`, 영어 `ChalNa`, 일본어 `ひととき`. 그 나라 App Store 의 이름을 쓰며, 앱 안의 다른 일본어 문구는 그대로 `ChalNa` 다). 고른 적이 없으면 기기 언어를 따른다. `SplashView` 는 `ContentView` 안에서 `RootView` 의 형제라 `\.locale` 환경값을 받지 못한다 — `Text` 에 키를 넘기면 기기 언어를 따라가서, 기기가 한국어이고 앱 언어만 영어일 때 ‘찰나’로 남았다(실측). 그래서 `String(localized:bundle: AppLocalization.bundle)` 로 고른 언어의 번들에서 직접 읽는다.
+- **날개는 실제 조리개 모양이다.** 배치는 순수 타입 `ChalNaShutter` — 날개마다 안쪽 모서리가 둥근 초승달이고(반지름 `edgeRadius` 인 원 `edgeCircle` 의 바깥이 날개, 구멍은 그 원들이 겹치는 자리), 여섯 장이 닫히는 동안 52° 돌면서 화면 모퉁이에서 사선으로 감겨 든다. 날개마다 다음 번호 날개 밑으로 들어간다. 시간표는 `ChalNaShutterTimeline`, 그림은 `ChalNaShutterView`(`Animatable`, `Canvas`), 색은 `ChalNaShutterPalette` 다. 날개는 끝에서 뿌리로 어두워지고, 위에 놓인 날개의 그림자를 받고, 모서리에 가는 빛이 걸린다. 날개 모양(`bladePath`)은 사각형에서 원을 뺀 것이라 **짝홀 채우기**로 그린다. 움직임 값 `progress` 는 `.linear` 로 올리고 굴곡은 시간표가 만든다. 세 타입은 `Components/` 에 파일 하나씩이다.
+- **값은 두 번에 나눠 올린다**(`SplashView`): 0 → `ChalNaShutterTimeline.flipProgress`(다 닫힌 한가운데, 화면이 뒤집히는 값), 그 움직임의 `completion` 에서 → 1. 한 번에 올리면 화면이 뒤집히는 것을 가려 주는 틈이 80ms 뿐이라, 프레임이 그보다 길게 밀리면 다 닫힌 그림을 건너뛰고 열린 구멍 안에서 바탕이 바뀐다. 나눠 올리면 첫 움직임의 끝값(다 닫힌 그림)이 반드시 한 번 그려진다.
+- `ChalNaShutterTests` 가 날개가 화면을 다 덮는지, 닫히는 동안 가려진 자리가 다시 드러나지 않는지, 모서리가 둥근지, 돌면서 닫히는지, 화면이 다 닫힌 사이에만 뒤집히는지를 숫자로 잠근다. `ChalNaShutterRenderTests.testShut_BladesHideTheFlip` 은 뒤집히기 직전과 직후의 그림이 픽셀까지 같은지 본다.
+- ‘동작 줄이기’에서는 날개 없이 두 화면을 서서히 겹친다(`movesBlades: false`). 이름은 앞 절반에 사라지고 뒤 절반에 나타나 두 이름이 겹쳐 보이지 않는다.
+- **그림은 화면 밖에서 렌더해 본다.** `TEST_RUNNER_SHUTTER_INSPECT_DIR=<폴더>` 를 주고 `DesignSystem` 스킴의 테스트를 돌리면 `ChalNaShutterRenderTests` 가 움직이는 순서대로 PNG 를 남긴다. DEBUG 빌드에서 `CHALNA_SPLASH_HOLD=<초>` 는 부팅 화면을 붙잡아 둔다(`ChalNaUITests/SplashUITests` 가 뒤집힌 뒤의 이름과 홈 도달을 확인한다 — 기기 언어와 앱 언어가 다른 경우, 앱 언어를 고른 적이 없는 경우 포함). 날개 수를 바꿔 보려면 `ChalNaShutterView(blades:)` 로 렌더한다(기본은 `ChalNaShutter.bladeCount` 6 이고, 검사 프레임 `four-*.png` 가 네 장짜리다).
 
 ### 모델 / 영속화 경계
 - **`Clip`** (`Models/Clip.swift`) — 편집 세션의 in-memory **value type(struct)**, SwiftData 아님. 필드: `id·kind·capturedAt·duration·preset·thumbnailData·videoURL·locationNote·displaySize`. `videoURL == nil` 이면 해당 클립 번호를 알리고 합성을 중단한다. `displaySize`는 `preferredTransform` 적용 후 표시 사이즈(출력 캔버스/정렬용).
@@ -173,7 +187,7 @@ External(SPM): ComposableArchitecture(TCA) · FirebaseAnalytics
 - **`DevMediaSourcing`** (`BundledDevMediaSource` actor, `PhotosService/Sources/DevMediaSource.swift`) — devMock 전용. 번들 `DevFixtures` mp4 4개를 고정 ID(`dev-jeju-sea` 등, 파일명이 곧 asset ID)로 제공. 실패는 `DevMediaError`(LocalizedError).
 
 ## 비디오 합성 원칙
-- **출력은 9:16 세로 30fps.** 설정에서 4K(2160×3840), Full HD(1080×1920), HD(720×1280)를 고르며 기본값은 Full HD다. 기본 프레이밍은 aspectFill 센터 크롭(`ClipTransform.fill`)이지만 **사용자 확대·축소·이동에 제약이 없다** — scale < 1 로 줄이거나 캔버스 밖으로 밀어낼 수 있고, 드러나는 여백은 **검정**이다(합성은 `ChalNaVideoCompositor` 의 불투명 검정 베이스, 프리뷰는 `ChalNaColor.canvas`). `ClipTransform.minScale`/`maxScale`(0.1 / 10)은 UX 한계가 아니라 **산술 안전 가드**이며 적용 지점은 `ClipTransform.sanitized` 하나다 — 프리뷰(`ClipFraming.resolvedRect`)와 export(`AVFoundationCompositionService.transform`)가 둘 다 이걸 경유한다(예전엔 export 만 clamp 하는 비대칭이 있었다). 과거의 `ClipFraming.clampedOffset`/`maxOffsetFraction` 은 삭제됐다 — identity 로 남기지 않은 이유는 아무것도 안 하는 clamp 가 호출부 독자에게 제약이 아직 있다고 잘못 알리기 때문이다. 배치 기하 SSOT 는 여전히 `ClipFraming`(Models)이고 프리뷰·조정 화면·export 가 공유한다(WYSIWYG). 사용자 크롭 조정은 `EditSession.transforms`.
+- **출력은 30fps, 비율은 스토리 9:16 또는 피드 4:5**(`FilmOutputAspect`). 타임라인 기준 좌표는 9:16 으로 고정하고 최종 프레임 비율만 고른다(피드는 폭 × 5/4 높이). 설정에서 해상도 4K(폭 2160), Full HD(폭 1080), HD(폭 720)를 고르며(스토리 기준 2160×3840 · 1080×1920 · 720×1280) 기본값은 Full HD다. 기본 프레이밍은 aspectFill 센터 크롭(`ClipTransform.fill`)이지만 **사용자 확대·축소·이동에 제약이 없다** — scale < 1 로 줄이거나 캔버스 밖으로 밀어낼 수 있고, 드러나는 여백은 **검정**이다(합성은 `ChalNaVideoCompositor` 의 불투명 검정 베이스, 프리뷰는 `ChalNaColor.canvas`). `ClipTransform.minScale`/`maxScale`(0.1 / 10)은 UX 한계가 아니라 **산술 안전 가드**이며 적용 지점은 `ClipTransform.sanitized` 하나다 — 프리뷰(`ClipFraming.resolvedRect`)와 export(`AVFoundationCompositionService.transform`)가 둘 다 이걸 경유한다(예전엔 export 만 clamp 하는 비대칭이 있었다). 과거의 `ClipFraming.clampedOffset`/`maxOffsetFraction` 은 삭제됐다 — identity 로 남기지 않은 이유는 아무것도 안 하는 clamp 가 호출부 독자에게 제약이 아직 있다고 잘못 알리기 때문이다. 배치 기하 SSOT 는 여전히 `ClipFraming`(Models)이고 프리뷰·조정 화면·export 가 공유한다(WYSIWYG). 사용자 크롭 조정은 `EditSession.transforms`.
 - `AVMutableComposition` + `AVMutableVideoComposition`. 모든 트랙 조작은 **`CompositionService` actor 내부에서만**.
 - 익스포트는 `AVAssetExportSession` + `AsyncStream<ExportEvent>`로 진행률 폴링/래핑.
 - 출력 영상의 자동 시간/날짜 라벨은 `CATextLayer`로 합성하며 **시스템 기본 폰트 bold** 를 쓴다. 번들 커스텀 폰트는 없다(구 KERISKEDU 는 제거됨 — `UIAppFonts` 키 자체가 사라졌다).
@@ -181,7 +195,7 @@ External(SPM): ComposableArchitecture(TCA) · FirebaseAnalytics
   - 위치: **우측 하단 고정**. 시각(`timeFontFraction 0.045`, 1080 기준 ≈49px)이 위, 날짜(`dateFontFraction 0.030`, ≈32px)가 아래로 쌓이고 둘 다 우측 정렬(`stackGapFraction 0.010`, 여백 `paddingFraction 0.04`).
   - 불투명도: `LabelLayout.opacity` = **0.75** 로 시각·날짜 공통.
   - 9구역 위치 체계(`LabelPosition`)·`LabelSettings`/`LabelKind` 모델·[설정 → 라벨] 화면 전체가 삭제됐다. 그래서 `CompositionServicing.export` 에는 `labelSettings` 파라미터가 없다 — 라벨을 끌 방법이 없으므로, 합성 픽셀 테스트는 샘플 지점이 라벨 박스를 피하는 것으로 격리한다. **그 회피는 주석의 손계산이 아니라 `LabelText.stampRect` 계산으로 검증한다**(`expectClearOfAutoLabelStamp`) — 예전엔 세 파일에 좌표를 손으로 적어둬서, 라벨 기하를 바꾸면 "컴포지터가 틀렸다"는 엉뚱한 메시지로 실패했다.
-  - 설정 항목은 **언어 · 문의·신고 · 영상 해상도**다.
+  - 설정 항목은 **영상 저장 위치 · 언어 · 문의·신고 · 영상 해상도**이고, 찰나 스튜디오 진입 행이 따로 있다.
 - **사용자 박스 자막(`ClipLabel`)의 스타일은 `hasBackground` 로 갈린다** — `true`(기본) = 흰 배경 + 검정 글씨 + 검정 테두리, `false` = 배경·테두리 없는 흰 글씨(장식 없음). **패딩은 ON/OFF 항상 동일하게 유지한다.** 근거는 두 개다. ① **합성**(`customLabelOrigin`)은 `textSize`(패딩 제외)만으로 중심을 정하고 `makeCustomLabelLayers` 가 패딩을 대칭으로 더하므로, 패딩과 무관하게 박스 중심 = 텍스트 중심이 항상 성립한다(`CustomLabelLayoutTests.customLabelLayers_ToggleKeepsTextFrame` 이 `textLayer.frame` 동일성으로 잠근다). ② **자동 축소의 판정 대상이 패딩 포함 박스 폭**이라, 패딩이 갈리면 ON/OFF 에서 축소 결과 폰트가 갈린다. **에디터 쪽 근거는 사라졌다** — 예전엔 좌상단 `anchorCorner` 가 `@State` 단일 출처여서 "코너가 고정된 채 패딩이 달라지면 중심이 옮겨간다"가 실제 위험이었지만, 지금 `LabelEditorView` 는 **정규화 중심 `anchorCenter`** 를 배치 단일 출처로 쓰므로 패딩이 달라져도 라벨이 움직이지 않는다(저장 좌표계와 같아 커밋 역산도 없다).
   - **문구가 길면 폰트가 자동 축소된다.** 라벨 박스(패딩 포함)의 좌우가 캔버스 폭의 **92%**(양쪽 각각 4%, `LabelLayout.paddingFraction` 재사용) 안에 머물도록 줄인다. 하한은 **8px**이고, 거기서도 넘치면 넘침을 허용한다(초장문 방어). **`ClipLabel.sizeFraction` 은 사용자 의도로 그대로 저장하고 덮어쓰지 않는다** — 실제 렌더 폰트는 `renderedSizeFraction`/`fontPx(canvasHeight:)` 로 파생되므로, 문구를 짧게 고치면 원래 크기로 복귀한다. 세로 맞춤은 없다(자막은 1줄).
   - **폰트·실측·축소 SSOT 는 `Models.ClipLabelMetrics` 하나다.** 판정은 출력과 같은 기준 캔버스(1080×1920)에서 하고 **비율**을 돌려주므로 프리뷰(작은 박스)와 합성이 근사치가 아니라 **정확히 같은 비율**을 쓴다. 예전엔 같은 실측 코드가 `LabelAnchorMath.textSize`·`ClipLabelText.measuredSize`·`CompositionService.measureCustomText` **3곳에 복제**돼 있어 한쪽만 고쳐도 컴파일·테스트가 조용히 통과했다.
@@ -211,12 +225,13 @@ External(SPM): ComposableArchitecture(TCA) · FirebaseAnalytics
 ```
 DesignSystem/Sources/
 ├─ BundleAccessor.swift  (`Bundle.module` 접근자 — 디렉터리 없이 루트에 있고 소비자 0건)
-├─ Tokens/      ChalNaColor · ChalNaTypography · ChalNaRadius · ChalNaShadow · ChalNaMotion
+├─ Tokens/      ChalNaColor · ChalNaTypography · ChalNaRadius · ChalNaShadow · ChalNaMotion · ChalNaLayout
+│               ChalNaShutterPalette (부팅 화면 날개 색)
 ├─ Components/  ChalNaButton · ChalNaBottomBar · ChalNaCanvas · ChalNaCard · ChalNaListRow(+Divider)
 │               ChalNaNavBar · ChalNaNavAction · ChalNaTag · MediaThumb · ChalNaTextField
 │               ChalNaTextArea · ChalNaSlider · ChalNaEmptyState · ChalNaNotice
-│               ChalNaProgressBar · ChalNaToast · ChalNaBlockingOverlay · ChalNaTrimStrip  (18개)
-├─ Modifiers/   View+ChalNaScreen · +ChalNaScrollHairline · +ChalNaSwipeBack
+│               ChalNaProgressBar · ChalNaToast · ChalNaBlockingOverlay · ChalNaTrimStrip · ChalNaShutter  (19개)
+├─ Modifiers/   View+ChalNaScreen · +ChalNaScrollHairline
 │               +ChalNaHitTarget · +ScrollProgress
 ├─ Icons/       ChalNaIcon (SF Symbols 24종 — 구 Lucide 커스텀 패스는 Task 5 에서 제거)
 └─ Showcase/    DesignSystemShowcaseView
@@ -275,7 +290,7 @@ DesignSystem/Sources/
 ### 접근성 — Dynamic Type 상한
 `RootView` 의 전역 상한(`.dynamicTypeSize(...DynamicTypeSize.accessibility1)`)은 **`.sheet`/`.fullScreenCover` 경계를 넘어 전달되지 않는다** — SwiftUI 환경값이 프레젠테이션 경계에서 다시 시작되기 때문이다(Task 25 실측: 기본 16.0pt에서 상한 미적용 시 AX1 27.5pt를 지나 AX5 53.0pt까지 커짐, 상한 적용 후 34pt 미만). 개발 언어·기본 텍스트 크기로 테스트하면 이 누락은 전혀 보이지 않는다.
 
-**그래서 `.sheet`/`.fullScreenCover` 로 뜨는 화면마다 그 안에서 상한을 다시 걸어야 한다.** 현재 7곳 전부 걸려 있다: `MediaPickerView`(포토 피커 시트·프리뷰 시트, 2곳) · `ExportView` · `TimelineView`(LabelEditor fullScreenCover) · `FilmDetailView`(재생 시트·공유 시트, 2곳) · `SupportView`. **새 `.sheet`/`.fullScreenCover` 를 추가할 때마다 반드시 같은 상한을 붙인다** — 잊으면 조용히 새는 버그가 된다.
+**그래서 `.sheet`/`.fullScreenCover` 로 뜨는 화면마다 그 안에서 상한을 다시 걸어야 한다.** 프레젠테이션 지점은 2026-12-14 기준 10개 파일 20곳이라 목록을 여기 적지 않는다 — `grep -rnE '\.sheet\(|\.fullScreenCover\(' Modules ChalNa/Sources --include='*.swift'` 로 찾고, 상한은 호출부 클로저나 표시되는 뷰 본문(`StudioView`·`FilmStillView` 처럼) 중 한 곳에 있으면 된다. **새 `.sheet`/`.fullScreenCover` 를 추가할 때마다 반드시 같은 상한을 붙인다** — 잊으면 조용히 새는 버그가 된다.
 
 > **상한은 프레젠테이션 *콘텐츠* 에 걸어야 한다 — 띄우는 쪽 뷰에 걸면 안 된다.** 즉
 > `.sheet { Foo().dynamicTypeSize(...) }` 이지 `.sheet { Foo() }.dynamicTypeSize(...)` 가 아니다.
@@ -290,11 +305,7 @@ DesignSystem/Sources/
 - 서비스/모델은 **Swift Testing**(`@Test`/`#expect`)으로 작성, `SampleData` 활용. actor/Client 는 프로토콜 + `testValue` 로 격리.
 - 모델·서비스를 직접(예: `ClipFraming.resolvedRect`, `AVFoundationCompositionService().export(clips:)`) 테스트하거나, 필요 시 TCA `TestStore` 사용 가능(현재 5개 테스트 파일이 쓴다).
 - UI 는 스냅샷 대신 `#Preview` 적극 활용 (각 뷰 상태별).
-- 2026-08-25 기준 8개 유닛 스위트 전부 그린(17 Pro, 총 **187** 케이스): `DesignSystem` 22 · `TimelineFeature` 26 · `SettingsFeature` 13 · `MediaPickerFeature` 2 · `ExportFeature` 7 · `CompositionService` 81 · `AppCore` 32 · `PhotosService` 4. UI 테스트(`ChalNaUITests`)는 별도 7 케이스. 이후 태스크가 이 수치를 크게 벗어나면 회귀를 의심한다.
-  - **직전 기재값 166 은 1 만큼 틀렸다** — `TimelineFeature` 는 25 가 아니라 **26** 이었다(`ClipLabelBoxPaletteTests` 가 4 가 아니라 5 케이스). 실제 기준선은 167 이었고, 아래 증감은 그 167 을 기준으로 센 것이다. 수치를 옮겨 적을 때는 실행 출력을 세어 맞춘다.
-  - 167 → 187(**+20**), 전부 라벨 개선 3건에서 나왔다: `CompositionService` +17(`ClipLabelMetricsTests` 10 신규 · `ClipLabelRotationTests` 6 신규 · `CompositorLabelTests` +1 회전 잘림 픽셀 가드), `AppCore` +3(`ClipLabelTests` 에 회전 기본값·동등성·clamp). `TimelineFeature` 는 26 그대로인데 내부적으로 1건 교체가 있었다 — `LabelAnchorMathTests.testSizeGrows_TopLeadingCornerFixed_ExpandsRightAndDown`(코너 고정)을 `testSizeGrows_CenterFixed_ExpandsEvenly`(중심 고정)로 바꿨다. 그 테스트는 순수 함수만 보므로 정책이 바뀌어도 **통과했지만**, 에디터 정책과 정반대를 설명하고 있었다.
-  - 라벨 설정 삭제로 SettingsFeature 는 **28→13** 으로 줄었다(삭제분: `LabelPositionFeatureTests` 2 · `LabelPositionTests` 7 · `LabelSettingsFeatureTests` 5 · `labelMenuTapEmitsDelegate` 1 = 15). 한때 이 문단이 "직전 기재값 28 은 스테일이고 실제로는 26→13" 이라고 적었는데 **28 이 맞았다** — 세어보면 13+15=28 이다.
-  - PR #38 리뷰 후속으로 10 케이스가 늘었다: `AppCore/RemovedSettingsCleanupTests` 3 · `CompositionService/LabelTextTests` 5(대신 change-detector 였던 `fontFractionsAreCornerStampSized` 1 삭제) · `TimelineFeature/AutoLabelsOverlayFidelityTests` 3.
+- 2026-12-14 기준 유닛 테스트 타겟 10개의 `@Test` 선언 수(소스 정적 집계, 총 **529**): `FilmStillFeature` 119 · `CompositionService` 96 · `AppCore` 83 · `TimelineFeature` 76 · `PhotosService` 51 · `ExportFeature` 29 · `MediaPickerFeature` 26 · `DesignSystem` 21 · `SettingsFeature` 20 · `FilmDetailFeature` 8. 별도로 `ChalNaStudioTests` 2 · UI 테스트(`ChalNaUITests`) `func test` 45. 파라미터화 테스트는 실행 시 케이스가 늘어나므로 실행 출력과 다를 수 있다 — 기준선을 옮겨 적을 때는 `ChalNa-Workspace` 실행 출력을 세어 맞춘다. 예전 기재값(8개 스위트·187 케이스, 2026-08-25)은 FilmStillFeature·FilmDetailFeature 타겟 추가 전 수치다.
 
 ## 검증 방법 (시뮬레이터 / UI 테스트 노하우)
 다크 리디자인 사이클에서 실제로 시간을 잡아먹은 함정들이다. 다음 사람이 또 반복하지 않도록 적어둔다.
