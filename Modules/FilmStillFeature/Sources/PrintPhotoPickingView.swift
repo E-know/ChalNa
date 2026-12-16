@@ -391,9 +391,10 @@ struct PrintPhotoConfirmView: View {
     }
 }
 
-/// 확인 화면의 사진 한 칸.
+/// 확인 화면의 사진 한 칸. 고른 사진이 맞는지 보는 화면이라 사진과 영상을 자르지 않고 칸 안에 전체를 보인다.
+/// 칸은 아이폰 사진 비율(3:4)이라 세로 Live Photo는 칸을 꽉 채우고, 가로 사진은 위아래가 빈다.
 private struct PrintConfirmTile: View {
-    static let aspect: CGFloat = 166 / 196
+    static let aspect: CGFloat = 3 / 4
 
     let index: Int
     let entry: PrintPhotoPicking.Entry
@@ -444,7 +445,7 @@ private struct PrintConfirmTile: View {
             .background(ChalNaColor.surface)
             .overlay {
                 if let image = entry.photo?.image {
-                    Image(decorative: image, scale: 1).resizable().scaledToFill()
+                    Image(decorative: image, scale: 1).resizable().scaledToFit()
                 }
             }
             .overlay {
@@ -536,7 +537,7 @@ private struct PrintConfirmTile: View {
     }
 }
 
-/// 쌍 영상을 칸에 꽉 채워 소리 없이 반복 재생한다.
+/// 쌍 영상을 자르지 않고 칸 안에 전체가 보이게 소리 없이 반복 재생한다.
 private struct PrintLoopPlayer: UIViewRepresentable {
     let url: URL
     let playing: Bool
@@ -544,7 +545,7 @@ private struct PrintLoopPlayer: UIViewRepresentable {
     func makeUIView(context: Context) -> MotionPlayerView { MotionPlayerView() }
 
     func updateUIView(_ view: MotionPlayerView, context: Context) {
-        view.show(url, playing: playing, gravity: .resizeAspectFill)
+        view.show(url, playing: playing, gravity: .resizeAspect)
     }
 
     static func dismantleUIView(_ view: MotionPlayerView, coordinator: ()) {
