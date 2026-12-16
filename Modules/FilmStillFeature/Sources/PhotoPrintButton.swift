@@ -1,3 +1,4 @@
+import ComposableArchitecture
 import DesignSystem
 import PhotosUI
 import SwiftUI
@@ -26,7 +27,7 @@ public struct PhotoPrintButton: View {
 }
 
 /// 홈의 가로·세로 레이아웃이 바뀌어도 선택기와 편집 세션은 같은 위치에서 유지한다.
-/// 필름 만들기처럼 시스템 선택기를 전체 화면으로 띄우고, 사진을 고르면 같은 화면에서 편집으로 넘어간다.
+/// 전체 화면 안에서 사진 고르기 → 사진 확인 → 편집으로 넘어간다.
 public struct PhotoPrintPresentation: ViewModifier {
     @Binding private var picking: Bool
 
@@ -43,47 +44,33 @@ public struct PhotoPrintPresentation: ViewModifier {
     }
 }
 
-/// 선택기 → 사진 준비 → 편집. 선택기에서 취소하면 홈으로 돌아간다.
-/// 라이브 포토카드는 3장이나 4장이다. 시스템 선택기는 최소 장수를 정할 수 없어 적게 고르면 알리고 다시 고르게 한다.
+/// 사진 고르기 → 사진 확인 → 편집. 고르기 화면에서 닫으면 홈으로 돌아간다.
+/// 확인 화면에서 읽어 둔 사진과 쌍 영상을 편집기에 그대로 넘긴다. 쌍 영상 폴더는 이 화면을 닫을 때 지운다.
 private struct PhotoPrintFlow: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var picked: [PickedPrintPhoto]?
-    @State private var tooFew = false
-    /// 다시 고를 때 선택기를 새로 만들어 이전 선택을 지운다.
-    @State private var pickerID = 0
+    @State private var store = Store(initialState: PrintPhotoPicking.State()) { PrintPhotoPicking() }
 
     var body: some View {
-        if let picked {
-            PhotoPrintSession(items: picked)
-        } else {
-            PrintPhotoPicker(limit: PrintPhotoSet.counts.upperBound) { results in
-                if results.isEmpty {
-                    dismiss()
-                } else if PrintPhotoSet.counts.contains(results.count) {
-                    picked = results
-                } else {
-                    tooFew = true
-                }
-            }
-            .id(pickerID)
-            .ignoresSafeArea()
-            .alert("사진을 3장이나 4장 골라 주세요", isPresented: $tooFew) {
-                Button("다시 고르기") { pickerID += 1 }
-            } message: {
-                Text("라이브 포토카드는 사진 3장이나 4장으로 만들어요.")
+        Group {
+            if let made = store.made {
+                FilmStillView(photos: made.photos, clips: made.clips)
+            } else {
+                PrintPhotoPickingView(store: store)
             }
         }
+        .onDisappear { store.send(.disappeared) }
     }
 }
 
-/// 고른 사진만 전달받는다. 보관함을 지정하지 않으므로 사진 앱 읽기 권한을 묻지 않는다.
-/// 홈에서는 3~4장, 편집기의 교체는 1장, 추가는 남은 장수만큼 고른다.
+/// 고른 사진만 전달받는다. 사진 앱 읽기 권한을 묻지 않는다.
+/// 편집기의 교체는 1장, 추가는 남은 장수만큼, 사진 확인 화면의 바꾸기·한 장 더는 1장을 고른다.
+/// `library` 이면 보관함을 지정해 사진 앱 식별자도 받는다(이미 고른 사진인지 가릴 때 쓴다).
 struct PrintPhotoPicker: UIViewControllerRepresentable {
     var limit = PrintPhotoSet.counts.upperBound
+    var library = false
     let onPicked: ([PickedPrintPhoto]) -> Void
 
     func makeUIViewController(context: Context) -> PHPickerViewController {
-        var config = PHPickerConfiguration()
+        var config = library ? PHPickerConfiguration(photoLibrary: .shared()) : PHPickerConfiguration()
         config.filter = .images
         config.selection = .ordered
         config.selectionLimit = limit
@@ -105,92 +92,7 @@ struct PrintPhotoPicker: UIViewControllerRepresentable {
         }
 
         func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-            onPicked(results.map { PickedPrintPhoto($0.itemProvider) })
-        }
-    }
-}
-
-private struct PhotoPrintSession: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var prepared: PrintPhotoSet?
-    @State private var loaded = 0
-    @State private var firstThumbnail: UIImage?
-    @State private var failed = false
-    @State private var attempt = 0
-    let items: [PickedPrintPhoto]
-
-    var body: some View {
-        Group {
-            if let prepared {
-                FilmStillView(photos: prepared)
-            } else {
-                NavigationStack {
-                    GeometryReader { proxy in
-                        ScrollView {
-                            VStack(spacing: 16) {
-                                if failed {
-                                    Text("사진을 불러오지 못했어요")
-                                        .font(ChalNaTypography.title)
-                                    Text("연결을 확인한 뒤 다시 시도하거나 다른 사진을 골라 주세요.")
-                                        .font(ChalNaTypography.body)
-                                        .foregroundStyle(ChalNaColor.textSecondary)
-                                    Button("다시 시도") { attempt += 1 }
-                                        .buttonStyle(.chalNa(.primary, size: .lg))
-                                        .accessibilityIdentifier("photoPrint.retry")
-                                } else {
-                                    if let firstThumbnail {
-                                        Image(uiImage: firstThumbnail).resizable().scaledToFill()
-                                            .frame(width: 148, height: 172)
-                                            .clipShape(RoundedRectangle(cornerRadius: ChalNaRadius.sm))
-                                            .accessibilityHidden(true)
-                                    } else {
-                                        ProgressView().accessibilityHidden(true)
-                                    }
-                                    Text("사진을 준비하고 있어요")
-                                        .font(ChalNaTypography.title)
-                                    Text(verbatim: "\(loaded) / \(items.count)")
-                                        .font(ChalNaTypography.label)
-                                        .monospacedDigit()
-                                        .foregroundStyle(ChalNaColor.textSecondary)
-                                }
-                                Button("취소") { dismiss() }
-                                    .buttonStyle(.chalNa(.secondary, size: .lg))
-                                    .accessibilityIdentifier("photoPrint.cancel")
-                            }
-                            .multilineTextAlignment(.center)
-                            .foregroundStyle(ChalNaColor.textPrimary)
-                            .padding(24)
-                            .frame(maxWidth: .infinity, minHeight: proxy.size.height)
-                        }
-                    }
-                    .chalNaScreen()
-                    .navigationTitle("라이브 포토카드")
-                    .navigationBarTitleDisplayMode(.inline)
-                }
-                .task(id: attempt) { await prepare() }
-            }
-        }
-    }
-
-    private func prepare() async {
-        loaded = 0
-        firstThumbnail = nil
-        failed = false
-        do {
-            let photos = try await PrintPhotoSet.load(items) { count, data in
-                await MainActor.run {
-                    guard !Task.isCancelled else { return }
-                    loaded = count
-                    if count == 1, let data { firstThumbnail = UIImage(data: data) }
-                }
-            }
-            guard !Task.isCancelled else { return }
-            firstThumbnail = nil
-            prepared = photos
-        } catch {
-            guard !Task.isCancelled else { return }
-            firstThumbnail = nil
-            failed = true
+            onPicked(results.map { PickedPrintPhoto($0.itemProvider, assetID: $0.assetIdentifier) })
         }
     }
 }

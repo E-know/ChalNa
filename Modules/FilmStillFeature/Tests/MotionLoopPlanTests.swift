@@ -14,12 +14,13 @@ struct MotionLoopPlanTests {
         #expect(plan.outputFrame(0) == MotionLoopFrame(primary: 51, blend: nil, weight: 1))
     }
 
-    /// Live Photo 의 3초 쌍 영상과 1.5초 대표 사진.
-    @Test func livePhotoUsesTheWholePairedVideo() throws {
+    /// Live Photo 의 3초 쌍 영상과 1.5초 대표 사진. 0.5초 단위로 2.5초 주기를 쓰고 대표 사진을 가운데에 둔다.
+    @Test func livePhotoUsesTheLongestHalfSecondPeriodOfThePairedVideo() throws {
         let period = try #require(MotionLoop.period(available: 90))
-        #expect(period == 78)
+        #expect(period == 75)
         let plan = try #require(MotionLoop.plan(range: 0..<90, key: 45, period: period))
-        #expect(plan.windowStart == 0 && plan.key == 45 && plan.windowCount == 90)
+        #expect(plan.windowStart == 2 && plan.key == 43 && plan.crossfade == 12 && plan.windowCount == 87)
+        #expect(plan.keyFrame == 45)
     }
 
     @Test func movesAKeyNearTheClipEdgeIntoTheUntouchedPart() throws {
@@ -35,8 +36,25 @@ struct MotionLoopPlanTests {
     @Test func shortRangesStayStill() {
         #expect(MotionLoop.period(available: 41) == nil)
         #expect(MotionLoop.period(available: 42) == 30)
-        #expect(MotionLoop.plan(range: 0..<41, key: 20, period: 30) == nil)
+        #expect(MotionLoop.plan(range: 0..<35, key: 20, period: 30) == nil)
         #expect(MotionLoop.plan(range: 0..<42, key: 20, period: 30) != nil)
+    }
+
+    /// 주기는 0.5초 단위다. 다음 단위에 닿을 수 있으면 겹침을 0.4초에서 0.2초까지 줄인다.
+    @Test func periodsSnapToHalfSecondsAndTheCrossfadeShrinksToReachTheNextStep() throws {
+        let cases: [(available: Int, period: Int, crossfade: Int)] = [
+            (42, 30, 12), (50, 30, 12), (51, 45, 6), (57, 45, 12),
+            (80, 60, 12), (81, 75, 6), (86, 75, 11), (87, 75, 12),
+            (96, 90, 6), (102, 90, 12), (500, 90, 12),
+        ]
+        for item in cases {
+            let period = try #require(MotionLoop.period(available: item.available))
+            #expect(period == item.period, "\(item.available)프레임")
+            #expect(period % MotionLoop.step == 0)
+            let plan = try #require(MotionLoop.plan(range: 0..<item.available, key: item.available / 2, period: period))
+            #expect(plan.crossfade == item.crossfade, "\(item.available)프레임")
+            #expect(plan.windowRange.upperBound <= item.available)
+        }
     }
 
     /// 칸마다 자기 주기로 돌고, 영상 한 바퀴는 주기들의 최소공배수다.
@@ -44,49 +62,43 @@ struct MotionLoopPlanTests {
         let film = MotionLoop.timing(longest: [90, 45, 60])
         #expect(film.periods == [90, 45, 60])
         #expect(film.length == 180)
-        // 한 바퀴가 가장 긴 주기의 두 배라 한 번만 넣는다.
-        #expect(film.repeats == 1)
+        // 한 바퀴가 이미 5초를 넘어 한 번만 넣는다.
+        #expect(film.repeats == 1 && film.fileLength == 180)
 
-        let live = MotionLoop.timing(longest: [80, nil, 60])
-        #expect(live.periods == [80, nil, 60])
-        #expect(live.length == 240)
+        let live = MotionLoop.timing(longest: [75, nil, 60])
+        #expect(live.periods == [75, nil, 60])
+        #expect(live.length == 300)
         // 확대·축소 칸은 한 바퀴를 나누는 3초 이하의 가장 긴 주기를 쓴다.
-        #expect(live.driftPeriod == 80)
-        #expect(live.cellPeriods == [80, 80, 60])
+        #expect(live.driftPeriod == 75)
+        #expect(live.cellPeriods == [75, 75, 60])
         #expect(live.repeats == 1)
     }
 
-    /// 같은 주기면 한 바퀴가 짧아서 저장 파일에 두 번 넣는다. 기존 규칙과 같다.
-    @Test func equalPeriodsLoopTwiceInTheFile() {
-        let timing = MotionLoop.timing(longest: [78, nil, 78])
-        #expect(timing.periods == [78, nil, 78])
-        #expect(timing.length == 78 && timing.driftPeriod == 78 && timing.repeats == 2)
+    /// 한 바퀴가 5초보다 짧으면 5초를 넘을 때까지 이어 붙인다. 인스타그램 스토리가 영상 길이만큼 보이기 때문이다.
+    @Test func shortLoopsRepeatUntilTheFileIsFiveSecondsLong() {
+        let equal = MotionLoop.timing(longest: [75, nil, 75])
+        #expect(equal.length == 75 && equal.driftPeriod == 75 && equal.repeats == 2 && equal.fileLength == 150)
+        let lengths = [30, 45, 60, 75, 90].map { MotionLoop.timing(longest: [$0]).fileLength }
+        #expect(lengths == [150, 180, 180, 150, 180])
     }
 
-    /// 최소공배수가 10초를 넘으면 가장 짧은 칸은 그대로 두고 긴 칸만 필요한 만큼 줄인다.
-    @Test func longerCellsShortenOnlyAsMuchAsTheTenSecondLimitNeeds() {
-        // 78과 76의 최소공배수는 2964프레임(99초)이다.
-        let close = MotionLoop.timing(longest: [78, 76])
-        #expect(close.periods == [76, 76])
-        #expect(close.length == 76)
-        // 72와 60의 최소공배수는 360프레임(12초)이라 상한을 넘는다.
-        let apart = MotionLoop.timing(longest: [72, 60])
-        #expect(apart.periods == [60, 60])
-        // 짧은 칸부터 정하므로 나중 칸이 앞 칸과 잘 맞으면 줄이지 않는다.
-        let mixed = MotionLoop.timing(longest: [90, 72, 60])
-        #expect(mixed.periods == [90, 60, 60])
-        #expect(mixed.length == 180)
-        for longest in [[78, 76], [72, 60], [90, 72, 60], [89, 83, 79], [31, 90, 61]] {
-            let timing = MotionLoop.timing(longest: longest)
-            #expect(timing.length <= MotionLoop.maxLength)
-            for (period, limit) in zip(timing.periods, longest) {
-                guard let period else {
-                    Issue.record("움직이는 칸의 주기가 비었습니다: \(longest)")
-                    continue
-                }
-                #expect(period <= limit && period >= longest.min()! && timing.length % period == 0)
+    /// 어느 칸도 줄이지 않는다. 0.5초 단위 1~3초 주기는 몇 칸을 섞어도 최소공배수가 30초 이하다.
+    @Test func noCellIsShortenedAndTheLoopStaysWithinThirtySeconds() {
+        let choices: [Int?] = [nil, 30, 45, 60, 75, 90]
+        var combinations: [[Int?]] = [[]]
+        for _ in 0..<4 {
+            combinations = combinations.flatMap { prefix in choices.map { prefix + [$0] } }
+            for longest in combinations {
+                let timing = MotionLoop.timing(longest: longest)
+                #expect(timing.periods == longest)
+                #expect(timing.length <= MotionLoop.maxLength, "\(longest)")
+                #expect(timing.cellPeriods.allSatisfy { timing.length % $0 == 0 }, "\(longest)")
+                #expect(timing.fileLength >= MotionLoop.minimumLength, "\(longest)")
+                #expect(timing.fileLength - timing.length < MotionLoop.minimumLength, "가장 적게 이어 붙인다: \(longest)")
+                #expect(timing.cellPeriods.allSatisfy { timing.fileLength >= 2 * $0 }, "모든 칸이 두 번 이상 돈다: \(longest)")
             }
         }
+        #expect(MotionLoop.timing(longest: [90, 75, 60]).length == MotionLoop.maxLength)
     }
 
     @Test func cellsWithoutMotionZoomOverThreeSeconds() {

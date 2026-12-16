@@ -33,8 +33,10 @@ public struct MotionPrintOutput: Equatable, Sendable {
         /// 영상 한 바퀴의 프레임 수. 칸마다 자기 주기로 반복하고, 모든 칸이 이만큼 지나면 처음으로 돌아온다
         /// (칸 주기들의 최소공배수).
         let period: Int
+        /// 저장 파일의 프레임 수. 한 바퀴를 5초 이상이 될 때까지 이어 붙인 길이다.
+        let frames: Int
 
-        var periodSeconds: Double { Double(period) / Double(MotionLoop.fps) }
+        var seconds: Double { Double(frames) / Double(MotionLoop.fps) }
     }
 
     let pages: [Page]

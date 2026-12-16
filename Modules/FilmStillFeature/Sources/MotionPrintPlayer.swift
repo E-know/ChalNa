@@ -58,14 +58,14 @@ final class MotionPlayerView: UIView {
     private var looper: AVPlayerLooper?
     private var url: URL?
 
-    func show(_ url: URL, playing: Bool) {
+    func show(_ url: URL, playing: Bool, gravity: AVLayerVideoGravity = .resizeAspect) {
+        playerLayer?.videoGravity = gravity
         if url != self.url {
             stop()
             let player = AVQueuePlayer()
             player.isMuted = true
             player.preventsDisplaySleepDuringVideoPlayback = false
             looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
-            playerLayer?.videoGravity = .resizeAspect
             playerLayer?.player = player
             self.player = player
             self.url = url

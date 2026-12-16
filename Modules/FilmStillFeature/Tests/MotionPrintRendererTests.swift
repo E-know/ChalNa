@@ -23,7 +23,7 @@ struct MotionPrintRendererTests {
         let output = try await renderer.motionPrint(request)
         try Self.keep(output, name: "film-single")
         let page = try #require(output.pages.first)
-        #expect(output.pages.count == 1 && page.period == 90)
+        #expect(output.pages.count == 1 && page.period == 90 && page.frames == 180)
         // 0..<180 전체가 한 장면이다. 대표 90번이 가운데에 오도록 39번부터 읽는다.
         let window = try #require(output.windows.first ?? nil)
         #expect(abs(window.lowerBound - 39.0 / 30) < 1e-9 && abs(window.upperBound - 141.0 / 30) < 1e-9)
@@ -61,12 +61,13 @@ struct MotionPrintRendererTests {
         let output = try await renderer.motionPrint(request)
         try Self.keep(output, name: "film-cut")
         let page = try #require(output.pages.first)
-        // 100..<180 의 80프레임에서 겹침을 빼면 68프레임 주기다.
-        #expect(page.period == 68)
+        // 100..<180 의 80프레임에서 겹침을 빼고 0.5초 단위로 맞추면 2초(60프레임) 주기다.
+        // 5초를 넘도록 세 번 이어 붙인다.
+        #expect(page.period == 60 && page.frames == 180)
         let window = try #require(output.windows.first ?? nil)
         #expect(window.lowerBound >= 100.0 / 30 - 1e-9)
         let frames = try await Self.read(page.url)
-        #expect(frames.count == 136)
+        #expect(frames.count == 180)
         #expect(frames.first?.height == 1350)
         // 컷 뒤 장면은 빨간색이다. 앞 장면(회색)이 한 프레임도 섞이지 않는다.
         for (j, frame) in frames.enumerated() {
@@ -129,11 +130,12 @@ struct MotionPrintRendererTests {
         let cell = FilmStripGeometry(format: .story, paper: PrintCover().paper, count: 3).rect(for: 0)
         let source = try await Self.read(live)
 
-        // 길이를 조절하지 않으면 3초 쌍 영상에서 2.6초 주기로, 대표 사진(30번)부터 돈다.
+        // 길이를 조절하지 않으면 3초 쌍 영상에서 0.5초 단위로 2.5초 주기를 쓰고, 대표 사진(30번)부터 돈다.
+        // 5초가 되도록 두 바퀴를 넣는다.
         let whole = try await renderer.motionPrint(
             MotionRequest(layout: .strip(strip), format: .story, grade: .init(), cover: .init(), clips: [live, nil, nil]))
         try Self.keep(whole, name: "live-whole")
-        #expect(whole.pages[0].period == 78 && whole.windows == [nil, nil, nil])
+        #expect(whole.pages[0].period == 75 && whole.pages[0].frames == 150 && whole.windows == [nil, nil, nil])
         let first = try await Self.read(whole.pages[0].url, stride: 30)[0].pixel(x: Int(cell.midX), y: Int(cell.midY))
         #expect(abs(Int(first.r) - Int(source[30].center.r)) <= 4)
 
@@ -143,7 +145,8 @@ struct MotionPrintRendererTests {
             MotionRequest(layout: .strip(strip), format: .story, grade: .init(), cover: .init(), clips: [live, nil, nil],
                           trims: [1.5...2.9, nil, nil]))
         try Self.keep(trimmed, name: "live-trim")
-        #expect(trimmed.pages[0].period == 30)
+        // 1초 주기는 5초가 되도록 다섯 번 넣는다.
+        #expect(trimmed.pages[0].period == 30 && trimmed.pages[0].frames == 150)
         let values = try await Self.read(trimmed.pages[0].url).map { Int($0.pixel(x: Int(cell.midX), y: Int(cell.midY)).r) }
         let low = Int(source[45].center.r), high = Int(source[86].center.r)
         #expect(values.allSatisfy { $0 >= low - 4 && $0 <= high + 4 }, "\(low)...\(high) \(values)")
@@ -215,8 +218,8 @@ struct MotionPrintRendererTests {
         }
     }
 
-    /// 칸마다 자기 주기로 돈다. 80프레임과 60프레임 칸이면 영상 한 바퀴는 최소공배수인 240프레임(8초)이다.
-    /// 같은 주기로 자르던 예전 규칙이면 두 칸 모두 60프레임마다 같은 장면이었다.
+    /// 칸마다 자기 주기로 돈다. 2.5초(75프레임)와 2초(60프레임) 칸이면 영상은 최소공배수인 300프레임(10초)이다.
+    /// 어느 칸도 줄이지 않는다. 10초 상한으로 긴 칸을 줄이던 예전 규칙이면 두 칸 모두 60프레임마다 같은 장면이었다.
     @Test func stripCellsLoopOnTheirOwnPeriodsOverTheirLeastCommonMultiple() async throws {
         let long = try await Self.movie(frames: 92, stillImageTime: 1.5)
         // 짧은 쌍 영상은 빨간 장면이라 어느 칸인지 색으로 구별한다.
@@ -232,9 +235,9 @@ struct MotionPrintRendererTests {
                           clips: [long, nil, short]))
         try Self.keep(output, name: "photo-strip-lcm")
         let page = try #require(output.pages.first)
-        #expect(page.period == 240)
+        #expect(page.period == 300 && page.frames == 300)
         let frames = try await Self.read(page.url)
-        #expect(frames.count == 240)
+        #expect(frames.count == 300)
 
         let geometry = FilmStripGeometry(format: .story, paper: PrintCover().paper, count: 3)
         func samples(_ index: Int, x: CGFloat? = nil) -> [(r: Int, g: Int)] {
@@ -247,27 +250,27 @@ struct MotionPrintRendererTests {
         let ends = [samples(0), samples(2)]
         let redEnd = try #require(ends.firstIndex { $0[0].r - $0[0].g > 80 })
         let shortCell = ends[redEnd].map(\.r), longCell = ends[1 - redEnd].map(\.r)
-        #expect((0..<160).allSatisfy { abs(longCell[$0] - longCell[$0 + 80]) <= 3 }, "긴 칸은 80프레임마다 반복")
-        #expect((0..<180).allSatisfy { abs(shortCell[$0] - shortCell[$0 + 60]) <= 3 }, "짧은 칸은 60프레임마다 반복")
-        #expect((0..<180).contains { abs(longCell[$0] - longCell[$0 + 60]) > 10 }, "긴 칸이 짧은 칸 주기로 잘리지 않음")
-        #expect((0..<160).contains { abs(shortCell[$0] - shortCell[$0 + 80]) > 10 })
+        #expect((0..<225).allSatisfy { abs(longCell[$0] - longCell[$0 + 75]) <= 3 }, "긴 칸은 75프레임마다 반복")
+        #expect((0..<240).allSatisfy { abs(shortCell[$0] - shortCell[$0 + 60]) <= 3 }, "짧은 칸은 60프레임마다 반복")
+        #expect((0..<240).contains { abs(longCell[$0] - longCell[$0 + 60]) > 10 }, "긴 칸이 짧은 칸 주기로 잘리지 않음")
+        #expect((0..<225).contains { abs(shortCell[$0] - shortCell[$0 + 75]) > 10 })
         // 두 칸 모두 0번 프레임은 대표 사진이다(긴 칸 45번, 짧은 칸 30번). 원본도 같은 색 관리를 거쳐 읽는다.
         let longSource = try await Self.read(long), shortSource = try await Self.read(short)
         #expect(abs(longCell[0] - Int(longSource[45].center.r)) <= 4)
         #expect(abs(shortCell[0] - Int(shortSource[30].center.r)) <= 4)
 
-        // 확대·축소 칸은 한 바퀴를 나누어떨어지게 하는 80프레임 주기다.
+        // 확대·축소 칸은 한 바퀴를 나누어떨어지게 하는 75프레임 주기다.
         let middle = geometry.rect(for: 1)
         let edges = [middle.minX + middle.width * 0.05, middle.maxX - middle.width * 0.05].map { samples(1, x: $0).map(\.r) }
         for edge in edges {
-            #expect((0..<160).allSatisfy { abs(edge[$0] - edge[$0 + 80]) <= 2 })
+            #expect((0..<225).allSatisfy { abs(edge[$0] - edge[$0 + 75]) <= 2 })
         }
-        #expect(edges.map { abs($0[0] - $0[40]) }.max()! >= 4, "가운데 칸이 확대돼야 한다")
+        #expect(edges.map { abs($0[0] - $0[37]) }.max()! >= 4, "가운데 칸이 확대돼야 한다")
         #if DEBUG
         let layout = page.url.deletingLastPathComponent().appendingPathComponent("ChalNa.layout.json")
         let json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: layout)) as? [String: Any])
-        #expect((json["cellPeriods"] as? [Double])?.map { Int(($0 * 30).rounded()) } == [80, 80, 60])
-        #expect(json["period"] as? Double == 8)
+        #expect((json["cellPeriods"] as? [Double])?.map { Int(($0 * 30).rounded()) } == [75, 75, 60])
+        #expect(json["period"] as? Double == 10)
         #endif
     }
 

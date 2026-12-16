@@ -503,6 +503,8 @@ let width = Int(naturalSize.width), height = Int(naturalSize.height)
 check("출력 크기", width == 1080 && (height == 1920 || height == 1350), "\(width)×\(height) (1080×1920 또는 1080×1350)")
 check("30fps", abs(fps - 30) < 0.01, "nominal \(round2(fps))")
 check("프레임 수 = 길이 × 30", abs(Double(frames.count) - duration * 30) <= 1, "\(frames.count) vs \(round2(duration * 30))")
+// 인스타그램 스토리는 영상 길이만큼 보이므로 저장 영상은 5초 이상이다(MotionLoop.minimumLength).
+check("5초 이상", frames.count >= 150, "\(frames.count)프레임(\(round2(Double(frames.count) / 30))초) ≥ 150")
 check("소리 없음", audioTracks.isEmpty, "오디오 트랙 \(audioTracks.count)개")
 check("회전 없음", transform.isIdentity, "preferredTransform \(transform)")
 let tags = ["colorPrimaries", "transferFunction", "yCbCrMatrix"].map { container[$0] as? String ?? "untagged" }

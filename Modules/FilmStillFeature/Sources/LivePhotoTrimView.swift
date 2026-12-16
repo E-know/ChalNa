@@ -31,6 +31,13 @@ enum LivePhotoTrimRange {
         }
     }
 
+    /// 움직이는 인화가 이 구간에서 반복하는 길이(초). 렌더러와 같은 규칙(`MotionLoop.period(available:)`)으로
+    /// 0.5초 단위다. 반복할 수 없을 만큼 짧으면 nil.
+    static func loopSeconds(_ range: ClosedRange<Double>) -> Double? {
+        let frames = MotionClip.frames(trim: range, frameCount: .max).count
+        return MotionLoop.period(available: frames).map { Double($0) / Double(MotionLoop.fps) }
+    }
+
     /// 편집기에 남길 값. 영상 전체와 한 프레임 안쪽으로 같으면 nil(전체)이다.
     static func stored(_ range: ClosedRange<Double>, duration: Double) -> ClosedRange<Double>? {
         let frame = 1 / Double(MotionLoop.fps)
@@ -141,7 +148,8 @@ struct LivePhotoTrimView: View {
                 .accessibilityIdentifier("trim.play")
                 Text("반복 길이").font(ChalNaTypography.label).foregroundStyle(ChalNaColor.textSecondary)
                 Spacer(minLength: 4)
-                Text(verbatim: chalNaClock(range.upperBound - range.lowerBound))
+                // 고른 구간 길이가 아니라 카드에서 실제로 반복하는 0.5초 단위 길이를 보인다.
+                Text("\(FilmStillView.loopSeconds(LivePhotoTrimRange.loopSeconds(range) ?? 0))초")
                     .font(ChalNaTypography.title).monospacedDigit()
                     .accessibilityIdentifier("trim.duration")
             }
@@ -152,7 +160,7 @@ struct LivePhotoTrimView: View {
                 seekPreview(to: edge == .start ? range.lowerBound : range.upperBound)
             }
             HStack(spacing: 8) {
-                Text("움직이는 인화가 이 구간을 이어서 반복해요")
+                Text("움직이는 인화가 이 구간에서 0.5초 단위로 가장 길게 반복해요")
                     .font(ChalNaTypography.caption)
                     .foregroundStyle(ChalNaColor.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)

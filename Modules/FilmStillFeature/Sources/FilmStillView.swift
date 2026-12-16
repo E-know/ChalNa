@@ -21,8 +21,8 @@ public struct FilmStillView: View {
         })
     }
 
-    init(photos: PrintPhotoSet) {
-        _store = State(initialValue: Store(initialState: FilmStillFeature.State(photos: photos)) {
+    init(photos: PrintPhotoSet, clips: [UUID: URL?] = [:]) {
+        _store = State(initialValue: Store(initialState: FilmStillFeature.State(photos: photos, clips: clips)) {
             FilmStillFeature()
         })
     }
@@ -353,8 +353,8 @@ public struct FilmStillView: View {
             .buttonStyle(.chalNa(.secondary, size: .md, fillWidth: fillWidth))
             .fixedSize(horizontal: !fillWidth, vertical: false)
             .accessibilityHint(Text("움직이는 인화에서 반복할 구간을 골라요"))
-            .accessibilityValue(store.selectedTrim.map { Text("\(FilmStillView.loopSeconds($0.upperBound - $0.lowerBound))초") }
-                                ?? Text("전체"))
+            .accessibilityValue(store.selectedTrim.flatMap(LivePhotoTrimRange.loopSeconds)
+                                .map { Text("\(FilmStillView.loopSeconds($0))초") } ?? Text("전체"))
             .accessibilityIdentifier("photoPrint.trim")
             .disabled(isSaving || !store.canTrimSelected || store.trimPending != nil)
         }
@@ -498,7 +498,8 @@ public struct FilmStillView: View {
                         .monospacedDigit()
                     if store.outputCount > 1 { Text("· 3장") }
                     if store.isMotionOutput, let page = store.motion.output?.pages.first {
-                        Text("· \(Self.loopSeconds(page.periodSeconds))초 반복")
+                        Text("· \(Self.loopSeconds(page.seconds))초 영상")
+                            .accessibilityIdentifier("filmStill.motionLength")
                     }
                 }
             }

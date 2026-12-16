@@ -5,11 +5,18 @@ import Photos
 import UniformTypeIdentifiers
 
 /// 시스템 선택기가 넘겨준 사진 한 장. 공급자는 어느 스레드에서든 불러오기를 요청할 수 있다.
-public struct PickedPrintPhoto: @unchecked Sendable {
+public struct PickedPrintPhoto: @unchecked Sendable, Equatable {
     public let provider: NSItemProvider
+    /// 사진 앱의 식별자. 보관함을 지정한 선택기만 준다(읽기 권한은 필요 없다).
+    public let assetID: String?
 
-    public init(_ provider: NSItemProvider) {
+    public init(_ provider: NSItemProvider, assetID: String? = nil) {
         self.provider = provider
+        self.assetID = assetID
+    }
+
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.provider === rhs.provider && lhs.assetID == rhs.assetID
     }
 }
 

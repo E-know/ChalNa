@@ -301,6 +301,13 @@ public struct FilmStillFeature {
             self.init(input: .movie(url), title: title)
         }
 
+        /// `clips` 는 사진 확인 화면에서 미리 읽은 쌍 영상이다. 일반 사진은 `nil` 항목이고,
+        /// 받지 못한 Live Photo는 항목이 없어 움직임을 켤 때 다시 읽는다.
+        init(photos: PrintPhotoSet, clips: [UUID: URL?]) {
+            self.init(photos: photos)
+            if !clips.isEmpty { motion.clips = clips }
+        }
+
         init(photos: PrintPhotoSet) {
             self.init(input: .photos(photos))
             thumbnails = photos.thumbnails

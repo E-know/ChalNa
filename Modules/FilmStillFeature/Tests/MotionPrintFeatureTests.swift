@@ -14,7 +14,7 @@ struct MotionPrintFeatureTests {
     nonisolated private static func output(pages: Int, period: Int = 90, windows: [ClosedRange<Double>?]? = nil) -> MotionPrintOutput {
         let names = pages == 1 ? ["ChalNa"] : (1...pages).map { "ChalNa-0\($0)" }
         return MotionPrintOutput(
-            pages: names.map { .init(url: URL(fileURLWithPath: "/tmp/\($0).mp4"), poster: Data([9]), period: period) },
+            pages: names.map { .init(url: URL(fileURLWithPath: "/tmp/\($0).mp4"), poster: Data([9]), period: period, frames: period * 2) },
             windows: windows ?? Array(repeating: 1.0...4.0, count: pages))
     }
 

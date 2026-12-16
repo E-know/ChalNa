@@ -288,7 +288,7 @@ struct LivePhotocardFeatureTests {
         source.motionFolder = URL(fileURLWithPath: "/tmp/motion-live")
         source.motion = { request, _ in
             requests.withValue { $0.append(request) }
-            return MotionPrintOutput(pages: [.init(url: URL(fileURLWithPath: "/tmp/m.mp4"), poster: Data([1]), period: 90)],
+            return MotionPrintOutput(pages: [.init(url: URL(fileURLWithPath: "/tmp/m.mp4"), poster: Data([1]), period: 90, frames: 90 * 2)],
                                      windows: [nil])
         }
         let store = Store(initialState: FilmStillFeature.State(photos: input)) { FilmStillFeature() } withDependencies: {
@@ -330,7 +330,7 @@ struct LivePhotocardFeatureTests {
         source.motionFolder = URL(fileURLWithPath: "/tmp/motion-trim")
         source.motion = { request, _ in
             requests.withValue { $0.append(request) }
-            return MotionPrintOutput(pages: [.init(url: URL(fileURLWithPath: "/tmp/m.mp4"), poster: Data([1]), period: 60)],
+            return MotionPrintOutput(pages: [.init(url: URL(fileURLWithPath: "/tmp/m.mp4"), poster: Data([1]), period: 60, frames: 60 * 2)],
                                      windows: [nil])
         }
         let store = Store(initialState: FilmStillFeature.State(photos: input)) { FilmStillFeature() } withDependencies: {

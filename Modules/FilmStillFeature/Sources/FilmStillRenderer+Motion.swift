@@ -58,7 +58,7 @@ extension FilmStillRenderer {
                     progress(Double(base + frame) / total)
                 }
                 done += page.length
-                output.append(.init(url: url, poster: poster, period: page.length))
+                output.append(.init(url: url, poster: poster, period: page.length, frames: page.timing.fileLength))
             }
             try Task.checkCancellation()
             return MotionPrintOutput(pages: output, windows: pages.flatMap(\.windows))
@@ -288,8 +288,9 @@ extension FilmStillRenderer {
             AVVideoCompressionPropertiesKey: [
                 AVVideoAverageBitRateKey: 12_000_000,
                 AVVideoExpectedSourceFrameRateKey: MotionLoop.fps,
-                // 한 바퀴마다 키프레임으로 시작해야 재인코딩 없이 이어 붙일 수 있다.
-                AVVideoMaxKeyFrameIntervalKey: page.length,
+                // 한 바퀴의 첫 프레임은 늘 키프레임이라 재인코딩 없이 이어 붙일 수 있다. 한 바퀴가 30초까지
+                // 길어질 수 있어 키프레임 간격은 3초를 넘지 않게 한다.
+                AVVideoMaxKeyFrameIntervalKey: min(page.length, MotionLoop.maxPeriod),
                 AVVideoAllowFrameReorderingKey: false,
                 AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
             ] as [String: Any],
