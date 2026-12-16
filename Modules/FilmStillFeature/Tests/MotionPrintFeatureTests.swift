@@ -96,6 +96,8 @@ struct MotionPrintFeatureTests {
         await store.send(.saveTapped)
         await store.receive(\.saveFinished)
         #expect(store.state.saveStatus == .saved)
+        // 필름은 저장해도 편집기에 남는다. 완성 알림은 라이브 포토카드에만 뜬다.
+        #expect(!store.state.isPhotocardDone)
         #expect(saved.value == [URL(fileURLWithPath: "/tmp/ChalNa.mp4")])
         await store.finish()
     }
@@ -215,9 +217,14 @@ struct MotionPrintFeatureTests {
             requests.withValue { $0.append(request) }
             return Self.output(pages: 1)
         }
+        let saved = LockIsolated<[URL]>([])
         let store = TestStore(initialState: FilmStillFeature.State(photos: input)) { FilmStillFeature() } withDependencies: {
             $0.continuousClock = ImmediateClock()
             $0.photoPrintSource = { _ in source }
+            $0.videoWriter = { url in
+                saved.withValue { $0.append(url) }
+                return .ok(localIdentifier: "card")
+            }
             $0.printMotionLoader = { item, folder in
                 #expect(folder.lastPathComponent == "motion-live")
                 let id = item.provider.suggestedName ?? ""
@@ -247,6 +254,13 @@ struct MotionPrintFeatureTests {
         #expect(requests.value.last?.clips == [nil, URL(fileURLWithPath: "/tmp/live-0.mov"),
                                                URL(fileURLWithPath: "/tmp/live-2.mov")])
         #expect(loads.value.count == 2)
+
+        // 영상으로 저장하면 완성 알림을 띄운다(편집기는 `홈으로`에서 흐름을 닫는다).
+        #expect(!store.state.isPhotocardDone)
+        await store.send(.saveTapped)
+        await store.receive(\.saveFinished)
+        #expect(store.state.saveStatus == .saved && store.state.isPhotocardDone)
+        #expect(saved.value == [URL(fileURLWithPath: "/tmp/ChalNa.mp4")])
         await store.finish()
     }
 

@@ -3662,6 +3662,40 @@
         }
       }
     },
+    "완성되었습니다" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All done"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成しました"
+          }
+        }
+      }
+    },
+    "완성한 라이브 포토카드" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finished Live Photocard"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成したライブフォトカード"
+          }
+        }
+      }
+    },
     "완성된 영상 재생" : {
       "extractionState" : "manual",
       "localizations" : {

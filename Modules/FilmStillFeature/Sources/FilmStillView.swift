@@ -98,6 +98,20 @@ public struct FilmStillView: View {
                 }
             }
         }
+        .overlay {
+            if store.isPhotocardDone {
+                PhotocardDoneAlert(image: previewImage,
+                                   videoURL: store.isMotionOutput ? store.motion.output?.pages.first?.url : nil,
+                                   aspect: CGFloat(store.format.width) / CGFloat(store.format.height),
+                                   message: savedMessage) {
+                    store.send(.cancelTapped)
+                    dismiss()
+                }
+                .transition(.opacity)
+            }
+        }
+        .animation(ChalNaMotion.standard, value: store.isPhotocardDone)
+        .sensoryFeedback(.success, trigger: store.isPhotocardDone) { _, done in done }
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .sheet(isPresented: $showsStyles) { PrintStyleSheet(store: store) }
         .fullScreenCover(isPresented: Binding(get: { store.picker != nil },

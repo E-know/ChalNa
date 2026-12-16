@@ -4,8 +4,8 @@ import Foundation
 import Testing
 @testable import FilmStillFeature
 
-/// 라이브 포토카드의 사진 고르기 → 사진 확인.
-/// 선택기가 목록 전체를 다시 보내도 사진을 한 번만 읽는지, 바꾸기가 자리를 지키는지,
+/// 라이브 포토카드의 iOS 사진 선택기 → 사진 확인.
+/// 다시 고르기가 목록 전체를 다시 보내도 사진을 한 번만 읽는지, 바꾸기가 자리를 지키는지,
 /// 미리 읽은 쌍 영상이 편집기로 그대로 넘어가는지를 본다.
 @MainActor
 @Suite(.serialized)
@@ -61,49 +61,54 @@ struct PrintPhotoPickingTests {
         FileManager.default.temporaryDirectory.appendingPathComponent("PrintPhotoPickingTests-\(UUID().uuidString)")
     }
 
-    @Test func pickerSelectionFollowsTheOrderAndReadsEachPhotoOnce() async throws {
+    /// 흐름은 iOS 선택기로 시작한다. 고르면 확인 화면이고, `다시 고르기`는 지금 선택을 미리 고른 채 다시 열어
+    /// 받은 순서로 바꾼다. 이미 읽은 사진은 다시 읽지 않고, 취소하면 그대로다.
+    @Test func firstPickOpensTheCheckAndChoosingAgainKeepsWhatWasRead() async throws {
         let calls = Calls()
         let store = try picking(calls, folder: Self.folder())
         let (a, b, c) = (Self.item("a"), Self.item("b"), Self.item("c"))
+        #expect(store.picker == .all && !store.hasPicked)
 
-        await store.send(.pickerChanged([a, b])).finish()
-        #expect(store.ids == ["a", "b"] && store.missing == 1 && !store.canContinue)
-        // 두 장이면 다음으로 가지 않는다.
-        store.send(.nextTapped)
-        #expect(!store.isConfirming)
+        await store.send(.pickerFinished([a, b])).finish()
+        #expect(store.hasPicked && store.picker == nil)
+        // 두 장이면 만들지 못하고, 모자란 한 장을 더 고르게 한다.
+        #expect(store.ids == ["a", "b"] && store.missing == 1 && !store.canMake)
 
-        // 선택기는 매번 목록 전체를 보낸다. 새 사진만 읽는다.
-        await store.send(.pickerChanged([a, b, c])).finish()
-        #expect(store.ids == ["a", "b", "c"] && store.canContinue && store.canMake)
-        await store.send(.pickerChanged([b, c, a])).finish()
-        #expect(store.ids == ["b", "c", "a"])
+        store.send(.againTapped)
+        #expect(store.picker == .all && store.picker?.limit == 4)
+        // 취소하면 아무것도 바뀌지 않는다.
+        await store.send(.pickerFinished([])).finish()
+        #expect(store.picker == nil && store.ids == ["a", "b"])
+
+        store.send(.againTapped)
+        await store.send(.pickerFinished([b, c, a])).finish()
+        #expect(store.ids == ["b", "c", "a"] && store.canContinue && store.canMake)
         #expect(calls.photos.value.sorted() == ["a", "b", "c"])
-
-        store.send(.nextTapped)
-        #expect(store.isConfirming)
-        // 선택기에서 한 장을 풀어 3장 아래로 내려가면 확인 화면을 닫는다.
-        await store.send(.pickerChanged([b, c])).finish()
-        #expect(!store.isConfirming)
     }
 
-    @Test func traySlotsRemovePhotosAndTheSelectionStopsAtFour() async throws {
+    /// `사진 추가`는 남은 장수만큼 고르고, 이미 고른 사진은 건너뛰며 4장에서 멈춘다.
+    /// `다시 고르기`에서 뺀 사진은 받아 둔 쌍 영상을 지운다.
+    @Test func addingFillsWhatIsMissingAndChoosingAgainRemovesPhotos() async throws {
         let calls = Calls()
         let folder = Self.folder()
         let store = try picking(calls, folder: folder)
-        let items = ["La", "b", "c", "d", "e"].map(Self.item)
 
-        await store.send(.pickerChanged(items)).finish()
-        #expect(store.ids == ["La", "b", "c", "d"] && !store.canAdd)
+        await store.send(.pickerFinished([Self.item("La")])).finish()
+        #expect(store.missing == 2)
+        store.send(.addTapped)
+        #expect(store.picker == .add(limit: 3))
+        await store.send(.pickerFinished(["b", "La", "c", "d", "e"].map(Self.item))).finish()
+        #expect(store.ids == ["La", "b", "c", "d"] && !store.canAdd && store.picker == nil)
+        store.send(.addTapped)
+        #expect(store.picker == nil)
+
         let video = folder.appendingPathComponent("La.mov")
         #expect(store.entries[id: "La"]?.clipURL == video)
         #expect(FileManager.default.fileExists(atPath: video.path))
-
-        // 칸을 눌러 빼면 받아 둔 쌍 영상도 지운다.
-        await store.send(.slotTapped("La")).finish()
-        #expect(store.ids == ["b", "c", "d"] && store.canAdd)
-        #expect(!FileManager.default.fileExists(atPath: video.path))
-        await store.send(.slotTapped("c")).finish()
+        store.send(.againTapped)
+        await store.send(.pickerFinished(["b", "d"].map(Self.item))).finish()
         #expect(store.ids == ["b", "d"] && store.missing == 1)
+        #expect(!FileManager.default.fileExists(atPath: video.path))
     }
 
     @Test func livePhotoVideosAreReadOnceAndHandedToTheEditor() async throws {
@@ -112,7 +117,7 @@ struct PrintPhotoPickingTests {
         let store = try picking(calls, folder: folder)
         calls.offline.withValue { $0.insert("Lc") }
 
-        await store.send(.pickerChanged(["La", "b", "Lc"].map(Self.item))).finish()
+        await store.send(.pickerFinished(["La", "b", "Lc"].map(Self.item))).finish()
         #expect(store.liveCount == 2 && store.stillCount == 1)
         if case let .ready(url, _) = store.entries[id: "La"]?.clip {
             #expect(url == folder.appendingPathComponent("La.mov"))
@@ -143,31 +148,30 @@ struct PrintPhotoPickingTests {
         let calls = Calls()
         let folder = Self.folder()
         let store = try picking(calls, folder: folder)
-        await store.send(.pickerChanged(["a", "La", "c"].map(Self.item))).finish()
-        store.send(.nextTapped)
+        await store.send(.pickerFinished(["a", "La", "c"].map(Self.item))).finish()
 
         store.send(.replaceTapped("La"))
-        #expect(store.single == .replace("La"))
+        #expect(store.picker == .replace("La") && store.picker?.limit == 1)
         // 이미 고른 사진을 다시 고르면 그대로 둔다.
-        await store.send(.singlePicked(Self.item("c"))).finish()
-        #expect(store.ids == ["a", "La", "c"] && store.single == nil && store.pickerRevision == 0)
+        await store.send(.pickerFinished([Self.item("c")])).finish()
+        #expect(store.ids == ["a", "La", "c"] && store.picker == nil)
 
         store.send(.replaceTapped("La"))
-        await store.send(.singlePicked(Self.item("x"))).finish()
-        #expect(store.ids == ["a", "x", "c"] && store.pickerRevision == 1 && store.isConfirming)
+        await store.send(.pickerFinished([Self.item("x")])).finish()
+        #expect(store.ids == ["a", "x", "c"] && store.hasPicked)
         #expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent("La.mov").path))
 
         // 취소하면 아무것도 바뀌지 않는다.
         store.send(.addTapped)
-        #expect(store.single == .add)
-        await store.send(.singlePicked(nil)).finish()
-        #expect(store.ids == ["a", "x", "c"] && store.single == nil)
+        #expect(store.picker == .add(limit: 1))
+        await store.send(.pickerDismissed).finish()
+        #expect(store.ids == ["a", "x", "c"] && store.picker == nil)
 
         store.send(.addTapped)
-        await store.send(.singlePicked(Self.item("Ly"))).finish()
-        #expect(store.ids == ["a", "x", "c", "Ly"] && store.pickerRevision == 2 && !store.canAdd)
+        await store.send(.pickerFinished([Self.item("Ly")])).finish()
+        #expect(store.ids == ["a", "x", "c", "Ly"] && !store.canAdd)
         store.send(.addTapped)
-        #expect(store.single == nil)
+        #expect(store.picker == nil)
         #expect(calls.photos.value.sorted() == ["La", "Ly", "a", "c", "x"])
     }
 
@@ -176,7 +180,7 @@ struct PrintPhotoPickingTests {
         let store = try picking(calls, folder: Self.folder())
         calls.failOnce.withValue { $0.insert("b") }
 
-        await store.send(.pickerChanged(["a", "b", "c"].map(Self.item))).finish()
+        await store.send(.pickerFinished(["a", "b", "c"].map(Self.item))).finish()
         #expect(store.entries[id: "b"]?.failed == true && !store.canMake && !store.isLoading)
         await store.send(.makeTapped).finish()
         #expect(store.made == nil)
@@ -191,7 +195,7 @@ struct PrintPhotoPickingTests {
         let calls = Calls()
         let folder = Self.folder()
         let store = try picking(calls, folder: folder)
-        await store.send(.pickerChanged(["La", "Lb", "c"].map(Self.item))).finish()
+        await store.send(.pickerFinished(["La", "Lb", "c"].map(Self.item))).finish()
         #expect(FileManager.default.fileExists(atPath: folder.path))
         await store.send(.disappeared).finish()
         #expect(!FileManager.default.fileExists(atPath: folder.path))

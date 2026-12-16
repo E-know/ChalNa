@@ -4,22 +4,22 @@ import Foundation
 
 /// 라이브 포토카드의 `사진 고르기 → 사진 확인`.
 ///
-/// 앱 화면 안에 넣은 선택기에서 고른 순서대로 3~4장을 모으고, 확인 화면에서 Live Photo의 쌍 영상을
-/// 소리 없이 반복 재생해 맞는 사진인지 보여 준다. 사진과 쌍 영상은 고르는 즉시 뒤에서 읽어 두고,
-/// `이 사진으로 만들기`에서 그대로 편집기에 넘긴다(편집기가 다시 읽지 않는다).
+/// iOS 사진 선택기(`PrintPhotoPicker`)에서 고른 순서대로 3~4장을 받고, 확인 화면에서 Live Photo의 쌍 영상을
+/// 소리 없이 반복 재생해 맞는 사진인지 보여 준다. 확인 화면에서 바꾸기·더 고르기·다시 고르기로 고친 뒤
+/// `이 사진으로 만들기`에서 편집기로 넘어간다. 사진과 쌍 영상은 받는 즉시 뒤에서 읽어 두고 그대로 편집기에 넘긴다
+/// (편집기가 다시 읽지 않는다). 2026-12-16 사용자 결정으로 앱 안에 넣었던 선택기를 iOS 선택기로 되돌렸다.
 ///
-/// 선택 상태의 기준은 선택기가 알려 주는 순서다. 사진마다 사진 앱의 식별자(`PickedPrintPhoto.assetID`)를
-/// 키로 두어, 선택기가 목록 전체를 다시 보내도 이미 읽은 사진은 다시 읽지 않는다.
+/// 사진마다 사진 앱의 식별자(`PickedPrintPhoto.assetID`)를 키로 두어, `다시 고르기`가 목록 전체를 다시 보내도
+/// 이미 읽은 사진은 다시 읽지 않는다.
 @Reducer
 struct PrintPhotoPicking {
     @ObservableState
     struct State: Equatable {
         var entries: IdentifiedArrayOf<Entry> = []
-        var isConfirming = false
-        /// 확인 화면에서 띄우는 한 장짜리 선택기. 바꿀 사진이거나 네 번째 사진 추가다.
-        var single: Single?
-        /// 확인 화면에서 사진을 바꾸거나 더하면 커진다. 고르기 화면의 선택기를 새 선택으로 다시 만든다.
-        var pickerRevision = 0
+        /// 띄워 둔 iOS 사진 선택기. 흐름은 처음 고르기(`.all`)로 시작한다.
+        var picker: Picker? = .all
+        /// 처음 고르기를 마쳤다. 그 전에는 선택기가 흐름의 첫 화면이고, 그 뒤로는 확인 화면이다.
+        var hasPicked = false
         var made: Made?
         /// 쌍 영상을 꺼내 두는 폴더. 편집기가 이 파일을 그대로 쓰므로 흐름을 닫을 때 지운다.
         let folder: URL
@@ -34,6 +34,8 @@ struct PrintPhotoPicking {
         /// 3장에 모자란 장수.
         var missing: Int { max(0, PrintPhotoSet.counts.lowerBound - entries.count) }
         var canAdd: Bool { entries.count < PrintPhotoSet.counts.upperBound }
+        /// `더 고르기`로 고를 수 있는 장수.
+        var addLimit: Int { PrintPhotoSet.counts.upperBound - entries.count }
         /// 사진은 모두 읽어야 만든다. 쌍 영상은 편집기가 필요할 때 다시 읽으므로 기다리지 않는다.
         var canMake: Bool { canContinue && entries.allSatisfy { $0.photo != nil } }
         var isLoading: Bool { entries.contains { $0.photo == nil && !$0.failed } }
@@ -70,9 +72,22 @@ struct PrintPhotoPicking {
         }
     }
 
-    enum Single: Equatable {
+    /// iOS 사진 선택기를 띄운 까닭.
+    enum Picker: Equatable {
+        /// 처음 고르기와 `다시 고르기`. 지금 고른 사진을 미리 고른 채 3~4장을 다시 고른다.
+        case all
+        /// 그 자리의 사진 한 장을 바꾼다.
         case replace(String)
-        case add
+        /// 모자란 장수나 네 번째 사진을 더한다.
+        case add(limit: Int)
+
+        var limit: Int {
+            switch self {
+            case .all: PrintPhotoSet.counts.upperBound
+            case .replace: 1
+            case let .add(limit): limit
+            }
+        }
     }
 
     /// 편집기에 넘길 사진 묶음과 미리 읽은 쌍 영상. 일반 사진은 `nil` 항목, 못 받은 Live Photo는 항목이 없다.
@@ -83,16 +98,12 @@ struct PrintPhotoPicking {
 
     enum Action: BindableAction {
         case binding(BindingAction<State>)
-        /// 앱 안의 선택기가 알려 주는 지금 선택 전체(고른 순서).
-        case pickerChanged([PickedPrintPhoto])
-        /// 위쪽 칸을 눌러 그 사진을 뺀다.
-        case slotTapped(String)
-        case nextTapped
+        /// 선택기가 끝나며 알려 준 선택(고른 순서). 취소하면 빈 목록이다.
+        case pickerFinished([PickedPrintPhoto])
+        case pickerDismissed
         case againTapped
         case replaceTapped(String)
         case addTapped
-        /// 한 장짜리 선택기의 결과. 취소하면 nil.
-        case singlePicked(PickedPrintPhoto?)
         case retryTapped(String)
         case photoLoaded(String, Result<PrintPhotoSet.Photo, any Error>)
         case clipLoaded(String, URL?, seconds: Double?)
@@ -115,69 +126,43 @@ struct PrintPhotoPicking {
             case .binding:
                 return .none
 
-            case let .pickerChanged(items):
-                var next: IdentifiedArrayOf<Entry> = []
-                var effects: [Effect<Action>] = []
-                for item in items.prefix(PrintPhotoSet.counts.upperBound) {
+            case let .pickerFinished(items):
+                guard let picker = state.picker else { return .none }
+                state.picker = nil
+                guard !items.isEmpty else { return .none }
+                switch picker {
+                case .all:
+                    state.hasPicked = true
+                    return select(items, &state)
+                case let .replace(old):
+                    let item = items[0]
                     let id = Self.id(item)
-                    guard next[id: id] == nil else { continue }
-                    if let existing = state.entries[id: id] {
-                        next.append(existing)
-                    } else {
-                        next.append(Entry(id: id, item: item))
-                        effects.append(load(id, item))
-                    }
+                    // 이미 고른 사진을 다시 고르면 그대로 둔다.
+                    guard state.entries[id: id] == nil, let index = state.entries.index(id: old) else { return .none }
+                    let removed = state.entries.remove(at: index)
+                    state.entries.insert(Entry(id: id, item: item), at: index)
+                    return .merge(discard(removed), load(id, item))
+                case .add:
+                    return select(state.entries.map(\.item) + items, &state)
                 }
-                for entry in state.entries where next[id: entry.id] == nil {
-                    effects.append(discard(entry))
-                }
-                state.entries = next
-                if !state.canContinue { state.isConfirming = false }
-                return .merge(effects)
 
-            case let .slotTapped(id):
-                guard let entry = state.entries.remove(id: id) else { return .none }
-                return discard(entry)
-
-            case .nextTapped:
-                guard state.canContinue else { return .none }
-                state.isConfirming = true
+            case .pickerDismissed:
+                state.picker = nil
                 return .none
 
             case .againTapped:
-                state.isConfirming = false
+                state.picker = .all
                 return .none
 
             case let .replaceTapped(id):
                 guard state.entries[id: id] != nil else { return .none }
-                state.single = .replace(id)
+                state.picker = .replace(id)
                 return .none
 
             case .addTapped:
                 guard state.canAdd else { return .none }
-                state.single = .add
+                state.picker = .add(limit: state.addLimit)
                 return .none
-
-            case let .singlePicked(item):
-                guard let single = state.single else { return .none }
-                state.single = nil
-                guard let item else { return .none }
-                let id = Self.id(item)
-                // 이미 고른 사진을 다시 고르면 그대로 둔다.
-                guard state.entries[id: id] == nil else { return .none }
-                switch single {
-                case let .replace(old):
-                    guard let index = state.entries.index(id: old) else { return .none }
-                    let removed = state.entries.remove(at: index)
-                    state.entries.insert(Entry(id: id, item: item), at: index)
-                    state.pickerRevision += 1
-                    return .merge(discard(removed), load(id, item))
-                case .add:
-                    guard state.canAdd else { return .none }
-                    state.entries.append(Entry(id: id, item: item))
-                    state.pickerRevision += 1
-                    return load(id, item)
-                }
 
             case let .retryTapped(id):
                 guard let entry = state.entries[id: id] else { return .none }
@@ -225,7 +210,6 @@ struct PrintPhotoPicking {
                     }
                 }
                 state.made = Made(photos: photos, clips: clips)
-                state.isConfirming = false
                 // 아직 읽는 쌍 영상은 편집기를 열 때 다시 읽는다.
                 return .merge(state.entries.map { .cancel(id: CancelID.clip($0.id)) })
 
@@ -238,9 +222,31 @@ struct PrintPhotoPicking {
         }
     }
 
-    /// 선택기가 사진 앱 식별자를 주지 않는 경우(보관함을 지정하지 않은 선택기)에도 같은 공급자는 같은 키다.
+    /// 선택기가 사진 앱 식별자를 주지 않는 경우에도 같은 공급자는 같은 키다.
     static func id(_ item: PickedPrintPhoto) -> String {
         item.assetID ?? "provider-\(UInt(bitPattern: ObjectIdentifier(item.provider)))"
+    }
+
+    /// 고른 순서대로 최대 4장을 남긴다. 이미 고른 사진은 읽어 둔 것을 쓰고, 빠진 사진은 받아 둔 쌍 영상을 지운다.
+    private func select(_ items: [PickedPrintPhoto], _ state: inout State) -> Effect<Action> {
+        var next: IdentifiedArrayOf<Entry> = []
+        var effects: [Effect<Action>] = []
+        for item in items {
+            guard next.count < PrintPhotoSet.counts.upperBound else { break }
+            let id = Self.id(item)
+            guard next[id: id] == nil else { continue }
+            if let existing = state.entries[id: id] {
+                next.append(existing)
+            } else {
+                next.append(Entry(id: id, item: item))
+                effects.append(load(id, item))
+            }
+        }
+        for entry in state.entries where next[id: entry.id] == nil {
+            effects.append(discard(entry))
+        }
+        state.entries = next
+        return .merge(effects)
     }
 
     private func load(_ id: String, _ item: PickedPrintPhoto) -> Effect<Action> {

@@ -258,6 +258,9 @@ public struct FilmStillFeature {
 
         /// 버튼 문구·상태 줄·저장 경로를 고르는 단일 기준.
         public var isMotionOutput: Bool { motion.isOn && !motion.loadFailed && canMove }
+        /// 라이브 포토카드를 사진 앱에 저장했다. 편집기는 완성 알림을 띄우고 `홈으로` 에서 흐름을 닫는다.
+        /// 필름의 정지 사진·영상은 저장해도 편집기에 남는다.
+        var isPhotocardDone: Bool { photos != nil && saveStatus == .saved }
 
         /// 라이브 포토카드에서 아직 받지 않은 Live Photo 영상을 받아야 하는지.
         var needsMotionClips: Bool { motion.isOn && canMove && !missingClipIDs.isEmpty }

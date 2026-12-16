@@ -5,197 +5,6 @@ import Models
 import PhotosUI
 import SwiftUI
 
-/// 라이브 포토카드의 첫 화면. 위에 안내와 고른 사진 4칸, 가운데 앱 안의 사진 선택기, 아래 버튼 하나다.
-/// 버튼 문구가 다음 행동을 알려 준다(`사진 3장을 골라 주세요` → `1장 더 골라 주세요` → `다음`).
-struct PrintPhotoPickingView: View {
-    @Bindable var store: StoreOf<PrintPhotoPicking>
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            GeometryReader { proxy in
-                if ChalNaLayout.isSplit(proxy.size) {
-                    HStack(spacing: 0) {
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 16) {
-                                header
-                                tray
-                            }
-                            .padding(.vertical, 8)
-                        }
-                        .frame(width: min(360, proxy.size.width * 0.42))
-                        .safeAreaInset(edge: .bottom) { ChalNaBottomBar { nextButton } }
-                        Rectangle().fill(ChalNaColor.border).frame(width: 1)
-                        picker
-                    }
-                } else {
-                    VStack(spacing: 0) {
-                        // 가장 큰 글자에서도 선택기 자리가 남도록 안내만 스크롤한다.
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 16) {
-                                header
-                                tray
-                            }
-                            .padding(.top, 8)
-                            .padding(.bottom, 16)
-                        }
-                        .scrollBounceBehavior(.basedOnSize)
-                        .frame(maxHeight: min(proxy.size.height * 0.42, 260))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("photoPick.header")
-                        Rectangle().fill(ChalNaColor.border).frame(height: 1)
-                        picker
-                    }
-                    .safeAreaInset(edge: .bottom, spacing: 0) {
-                        VStack(spacing: 0) {
-                            Rectangle().fill(ChalNaColor.border).frame(height: 1)
-                            ChalNaBottomBar { nextButton }
-                        }
-                    }
-                }
-            }
-            .chalNaScreen()
-            .navigationTitle("사진 고르기")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("닫기", systemImage: "xmark") { dismiss() }
-                        .accessibilityIdentifier("photoPick.close")
-                }
-            }
-            .navigationDestination(isPresented: $store.isConfirming) {
-                PrintPhotoConfirmView(store: store)
-            }
-        }
-        .tint(ChalNaColor.textPrimary)
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Live Photo 3장이나 4장을 골라 주세요")
-                .font(ChalNaTypography.title)
-                .foregroundStyle(ChalNaColor.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            Text("고른 순서대로 카드에 놓여요. 칸을 누르면 그 사진을 빼요.")
-                .font(ChalNaTypography.label)
-                .foregroundStyle(ChalNaColor.textSecondary)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 24)
-    }
-
-    private var tray: some View {
-        HStack(alignment: .bottom, spacing: 10) {
-            ForEach(0..<PrintPhotoSet.counts.upperBound, id: \.self) { index in
-                if store.entries.indices.contains(index) {
-                    let entry = store.entries[index]
-                    Button {
-                        store.send(.slotTapped(entry.id), animation: ChalNaMotion.fast)
-                    } label: {
-                        PrintPickSlot(index: index, entry: entry)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text("\(index + 1)번 사진 빼기"))
-                    .accessibilityIdentifier("photoPick.slot.\(index)")
-                } else {
-                    PrintPickSlot(index: index, entry: nil)
-                        .accessibilityHidden(true)
-                }
-            }
-            Spacer(minLength: 0)
-            Text(verbatim: "\(store.entries.count) / \(PrintPhotoSet.counts.upperBound)")
-                .font(ChalNaTypography.label)
-                .monospacedDigit()
-                .lineLimit(1)
-                .fixedSize()
-                .foregroundStyle(store.canContinue ? ChalNaColor.textPrimary : ChalNaColor.textSecondary)
-                .accessibilityLabel(Text("\(store.entries.count)장 고름"))
-                .accessibilityIdentifier("photoPick.count")
-        }
-        .padding(.horizontal, 24)
-    }
-
-    private var picker: some View {
-        PrintPhotoLibraryPicker(selected: store.ids) { items in
-            store.send(.pickerChanged(items), animation: ChalNaMotion.fast)
-        }
-        // 확인 화면에서 바꾸거나 더하면 새 선택으로 다시 만든다.
-        .id(store.pickerRevision)
-    }
-
-    private var nextButton: some View {
-        Button {
-            store.send(.nextTapped)
-        } label: {
-            if store.entries.isEmpty {
-                Text("사진 3장을 골라 주세요")
-            } else if store.missing > 0 {
-                Text("\(store.missing)장 더 골라 주세요")
-            } else {
-                Text("다음")
-            }
-        }
-        .buttonStyle(.chalNa(.primary, size: .lg, fillWidth: true))
-        .disabled(!store.canContinue)
-        .accessibilityIdentifier("photoPick.next")
-    }
-}
-
-/// 고른 사진 한 칸. 1~3번 빈 칸은 실선, 4번은 비워도 되는 점선 칸이다.
-private struct PrintPickSlot: View {
-    let index: Int
-    let entry: PrintPhotoPicking.Entry?
-    @ScaledMetric(relativeTo: .body) private var width: CGFloat = 56
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: ChalNaRadius.sm, style: .continuous)
-        // 가장 큰 글자에서도 네 칸과 장수가 한 줄에 들어가는 폭(64)까지만 커진다.
-        let size = CGSize(width: min(width, 64), height: min(width, 64) * 1.25)
-        ZStack(alignment: .topLeading) {
-            if let entry {
-                Group {
-                    if let data = entry.photo?.thumbnail, let image = UIImage(data: data) {
-                        Image(uiImage: image).resizable().scaledToFill()
-                    } else {
-                        ChalNaColor.surface.overlay {
-                            if entry.failed {
-                                Image(systemName: "exclamationmark.triangle")
-                                    .font(ChalNaTypography.caption)
-                                    .foregroundStyle(ChalNaColor.textSecondary)
-                            } else {
-                                ProgressView().controlSize(.small)
-                            }
-                        }
-                    }
-                }
-                .frame(width: size.width, height: size.height)
-                .clipShape(shape)
-                PrintPickNumber(index: index).padding(5)
-            } else if PrintPhotoSet.counts.contains(index) {
-                shape.strokeBorder(ChalNaColor.border, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
-                    .frame(width: size.width, height: size.height)
-                    .overlay {
-                        Text("선택")
-                            .font(ChalNaTypography.caption)
-                            .foregroundStyle(ChalNaColor.textTertiary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.5)
-                            .padding(.horizontal, 3)
-                    }
-            } else {
-                shape.strokeBorder(ChalNaColor.borderStrong, lineWidth: 1.5)
-                    .frame(width: size.width, height: size.height)
-                    .overlay {
-                        Text(verbatim: "\(index + 1)")
-                            .font(ChalNaTypography.caption)
-                            .foregroundStyle(ChalNaColor.textSecondary)
-                    }
-            }
-        }
-        .frame(width: size.width, height: size.height)
-    }
-}
-
 /// 사진 위 고른 순서 번호.
 struct PrintPickNumber: View {
     let index: Int
@@ -212,67 +21,34 @@ struct PrintPickNumber: View {
     }
 }
 
-/// 앱 화면 안의 사진 선택기. 고를 때마다 지금 선택 전체를 고른 순서대로 알려 준다.
-/// 사진 앱 식별자만 받으므로 읽기 권한을 묻지 않는다. 시스템의 추가·선택 취소 막대와 아래 고른 사진 줄은 숨긴다.
-struct PrintPhotoLibraryPicker: UIViewControllerRepresentable {
-    /// 화면이 아는 지금 선택. 위쪽 칸에서 뺀 사진은 선택기에서도 푼다.
-    let selected: [String]
-    let onChange: ([PickedPrintPhoto]) -> Void
-
-    func makeUIViewController(context: Context) -> PHPickerViewController {
-        var config = PHPickerConfiguration(photoLibrary: .shared())
-        config.filter = .images
-        config.selection = .continuousAndOrdered
-        config.selectionLimit = PrintPhotoSet.counts.upperBound
-        config.preferredAssetRepresentationMode = .current
-        config.preselectedAssetIdentifiers = selected
-        config.disabledCapabilities = [.selectionActions, .stagingArea]
-        config.edgesWithoutContentMargins = .all
-        let picker = PHPickerViewController(configuration: config)
-        picker.delegate = context.coordinator
-        context.coordinator.shown = selected
-        return picker
-    }
-
-    func updateUIViewController(_ picker: PHPickerViewController, context: Context) {
-        context.coordinator.onChange = onChange
-        let removed = context.coordinator.shown.filter { !selected.contains($0) }
-        guard !removed.isEmpty else { return }
-        context.coordinator.shown.removeAll { removed.contains($0) }
-        picker.deselectAssets(withIdentifiers: removed)
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator(onChange: onChange) }
-
-    final class Coordinator: NSObject, PHPickerViewControllerDelegate {
-        var onChange: ([PickedPrintPhoto]) -> Void
-        /// 선택기 안에서 지금 고른 사진.
-        var shown: [String] = []
-
-        init(onChange: @escaping ([PickedPrintPhoto]) -> Void) {
-            self.onChange = onChange
-        }
-
-        func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-            shown = results.compactMap(\.assetIdentifier)
-            onChange(results.map { PickedPrintPhoto($0.itemProvider, assetID: $0.assetIdentifier) })
-        }
-    }
-}
-
-/// 고른 3~4장을 크게 보여 주는 확인 화면. Live Photo는 쌍 영상을 소리 없이 반복 재생한다.
+/// iOS 사진 선택기에서 고른 사진을 크게 보여 주는 확인 화면. Live Photo는 쌍 영상을 소리 없이 반복 재생한다.
+/// 여기서 바꾸기·사진 추가·다시 고르기로 고친 뒤 편집기로 넘어간다. 3장보다 적게 골랐으면 `사진 추가`로 채운다.
 struct PrintPhotoConfirmView: View {
     @Bindable var store: StoreOf<PrintPhotoPicking>
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     /// 동작 줄이기에서 누른 칸만 재생한다.
     @State private var playing: Set<String> = []
 
     var body: some View {
+        NavigationStack {
+            content
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("닫기", systemImage: "xmark") { dismiss() }
+                            .accessibilityIdentifier("photoPick.close")
+                    }
+                }
+        }
+        .tint(ChalNaColor.textPrimary)
+    }
+
+    private var content: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("이 사진으로 만들까요?")
+                    Text(store.missing > 0 ? LocalizedStringKey("Live Photo 3장이나 4장을 골라 주세요") : "이 사진으로 만들까요?")
                         .font(ChalNaTypography.title)
                         .foregroundStyle(ChalNaColor.textPrimary)
                         .accessibilityAddTraits(.isHeader)
@@ -311,7 +87,9 @@ struct PrintPhotoConfirmView: View {
                         Button {
                             store.send(.makeTapped)
                         } label: {
-                            if store.isLoading {
+                            if store.missing > 0 {
+                                Text("\(store.missing)장 더 골라 주세요")
+                            } else if store.isLoading {
                                 HStack(spacing: 8) {
                                     ProgressView().controlSize(.small)
                                     Text("사진을 불러오고 있어요")
@@ -330,11 +108,13 @@ struct PrintPhotoConfirmView: View {
                 }
             }
         }
-        .fullScreenCover(isPresented: Binding(get: { store.single != nil },
-                                              set: { if !$0 { store.send(.singlePicked(nil)) } })) {
-            // 바꾸기·한 장 더는 한 장만 고른다. 사진 앱 식별자로 이미 고른 사진인지 가린다.
-            PrintPhotoPicker(limit: 1, library: true) { results in
-                store.send(.singlePicked(results.first))
+        .fullScreenCover(isPresented: Binding(get: { store.picker != nil },
+                                              set: { if !$0 { store.send(.pickerDismissed) } })) {
+            // 다시 고르기는 지금 고른 사진을 미리 고른 채 연다. 바꾸기는 한 장, 사진 추가는 남은 장수만큼 고른다.
+            // 사진 앱 식별자로 이미 고른 사진인지 가린다.
+            PrintPhotoPicker(limit: store.picker?.limit ?? 1, library: true,
+                             preselected: store.picker == .all ? store.ids : []) { results in
+                store.send(.pickerFinished(results), animation: ChalNaMotion.fast)
             }
             .ignoresSafeArea()
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
@@ -356,20 +136,23 @@ struct PrintPhotoConfirmView: View {
         }
     }
 
+    /// 3장보다 적으면 모자란 장수를 채우는 `사진 추가`(실선), 3장이면 넣지 않아도 되는 `한 장 더`(점선)다.
     private var addTile: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let needed = store.missing > 0
+        return VStack(alignment: .leading, spacing: 6) {
             Button {
                 store.send(.addTapped)
             } label: {
                 RoundedRectangle(cornerRadius: ChalNaRadius.sm, style: .continuous)
-                    .strokeBorder(ChalNaColor.border, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                    .strokeBorder(needed ? ChalNaColor.borderStrong : ChalNaColor.border,
+                                  style: needed ? StrokeStyle(lineWidth: 1.5) : StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
                     .aspectRatio(PrintConfirmTile.aspect, contentMode: .fit)
                     .overlay {
                         VStack(spacing: 8) {
                             Image(systemName: "plus")
                                 .font(ChalNaTypography.title)
                                 .accessibilityHidden(true)
-                            Text("한 장 더")
+                            Text(needed ? LocalizedStringKey("사진 추가") : "한 장 더")
                                 .font(ChalNaTypography.headline)
                         }
                         .foregroundStyle(ChalNaColor.textPrimary)
@@ -377,12 +160,18 @@ struct PrintPhotoConfirmView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(Text("한 장 더 넣기"))
+            .accessibilityLabel(needed ? Text("사진 추가") : Text("한 장 더 넣기"))
             .accessibilityIdentifier("photoPick.add")
-            Text("넣지 않아도 돼요")
-                .font(ChalNaTypography.caption)
-                .foregroundStyle(ChalNaColor.textSecondary)
-                .frame(minHeight: 36, alignment: .leading)
+            Group {
+                if needed {
+                    Text("\(store.missing)장 더 골라 주세요")
+                } else {
+                    Text("넣지 않아도 돼요")
+                }
+            }
+            .font(ChalNaTypography.caption)
+            .foregroundStyle(needed ? ChalNaColor.textPrimary : ChalNaColor.textSecondary)
+            .frame(minHeight: 36, alignment: .leading)
         }
     }
 
@@ -537,8 +326,8 @@ private struct PrintConfirmTile: View {
     }
 }
 
-/// 쌍 영상을 자르지 않고 칸 안에 전체가 보이게 소리 없이 반복 재생한다.
-private struct PrintLoopPlayer: UIViewRepresentable {
+/// 영상을 자르지 않고 칸 안에 전체가 보이게 소리 없이 반복 재생한다. 확인 화면의 쌍 영상과 완성 알림의 결과 영상이 쓴다.
+struct PrintLoopPlayer: UIViewRepresentable {
     let url: URL
     let playing: Bool
 
