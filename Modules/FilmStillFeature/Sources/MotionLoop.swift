@@ -22,11 +22,22 @@ enum MotionLoop {
     /// 영상 한 바퀴의 최대 길이. 0.5초 단위 주기 1~3초의 최소공배수 lcm(30, 45, 60, 75, 90) = 900프레임(30초).
     static let maxLength = 900
 
-    /// 쓸 수 있는 프레임 수로 만들 수 있는 가장 긴 0.5초 단위 주기. 1.4초(주기 1초 + 겹침 0.4초)보다 짧으면 nil.
+    /// 필름 장면의 주기. 쓸 수 있는 프레임 수로 만들 수 있는 가장 긴 0.5초 단위 주기이고, 주기 뒤에 겹칠 프레임을
+    /// 남긴다. 1.4초(주기 1초 + 겹침 0.4초)보다 짧으면 nil.
     static func period(available frames: Int) -> Int? {
         guard frames >= minPeriod + crossfade else { return nil }
         let limit = min(maxPeriod, frames - minCrossfade)
         return limit - limit % step
+    }
+
+    /// Live Photo 칸의 주기는 그 영상(또는 `길이 조절` 구간)의 길이다. 가장 가까운 0.5초로 맞추고 1~3초로 둔다.
+    /// 3초 Live Photo는 3초로 돈다 — 이음매에 쓸 프레임을 따로 떼어 2.5초로 줄이지 않는다(2026-12-16 사용자 결정:
+    /// ‘영상 길이는 영상들 길이의 5초 이상 최소공배수’, 예: 1.5초와 3초면 6초). 0.75초보다 짧으면 nil(멈춘 칸).
+    static func livePeriod(frames: Int) -> Int? {
+        guard frames > 0 else { return nil }
+        let rounded = Int((Double(frames) / Double(step)).rounded()) * step
+        guard rounded >= minPeriod else { return nil }
+        return min(rounded, maxPeriod)
     }
 
     /// 칸마다 자기 주기로 반복하고, 영상 한 바퀴는 주기들의 최소공배수다. 어느 칸도 줄이지 않는다.
@@ -61,6 +72,21 @@ enum MotionLoop {
         let offset = min(max(key - start, crossfade), period - 1)
         return MotionLoopPlan(windowStart: start, period: period, crossfade: crossfade, key: offset)
     }
+
+    /// Live Photo 칸의 반복. 주기 뒤에 겹칠 프레임이 0.2초 이상 남으면 필름과 같은 겹침(`plan`)으로 잇는다.
+    /// 남지 않으면 주기를 줄이지 않고 끝 프레임에서 처음으로 넘어간다: 주기의 첫 0.4초 동안 끝 프레임이 흐려지며
+    /// 처음 장면이 나타난다(`MotionLoopPlan.Seam.hold`). 영상이 주기보다 짧으면(반올림으로 늘어난 0.25초 미만)
+    /// 끝 프레임에 머문다.
+    static func livePlan(range: Range<Int>, key: Int, period: Int) -> MotionLoopPlan? {
+        guard period >= minPeriod, period <= maxPeriod, !range.isEmpty else { return nil }
+        if range.count - period >= minCrossfade { return plan(range: range, key: key, period: period) }
+        let played = min(range.count, period)
+        guard period - played <= step / 2 else { return nil }
+        let fade = min(crossfade, played - 1)
+        let start = min(max(key - played / 2, range.lowerBound), range.upperBound - played)
+        let offset = min(max(key - start, fade), played - 1)
+        return MotionLoopPlan(windowStart: start, period: period, crossfade: fade, key: offset, seam: .hold, played: played)
+    }
 }
 
 /// 한 장의 반복 시간표.
@@ -76,19 +102,41 @@ struct MotionLoopTiming: Equatable, Sendable {
     var fileLength: Int { length * repeats }
 }
 
-/// 한 칸의 반복. 창 `F[windowStart ..< windowStart + period + crossfade]` 에서
+/// 한 칸의 반복. 창 `F[windowStart ..< windowStart + windowCount]` 에서
 /// 주기 `C[0 ..< period]` 를 만들고, 출력은 `C[(key + j) mod period]` 순서다.
 struct MotionLoopPlan: Equatable, Sendable {
+    /// 주기의 끝에서 처음으로 넘어가는 방법.
+    enum Seam: Equatable, Sendable {
+        /// 주기 뒤의 프레임(`period ..< period + crossfade`)을 처음과 겹친다. 둘 다 움직이며 넘어간다.
+        case overlap
+        /// 주기 뒤에 남은 프레임이 없다. 끝 프레임(`played - 1`)이 처음 `crossfade` 프레임 동안 흐려지며 넘어간다.
+        case hold
+    }
+
     /// 창의 첫 프레임(절대 번호).
     let windowStart: Int
     let period: Int
-    /// 끝과 처음을 겹쳐 잇는 프레임 수(6~12).
+    /// 끝과 처음을 겹쳐 잇는 프레임 수. 겹침은 6~12, 머무름은 12(짧은 영상은 그보다 작다).
     let crossfade: Int
     /// 대표 프레임의 창 안 번호. 출력 0번 프레임이다.
     let key: Int
+    let seam: Seam
+    /// 한 주기에 차례로 보이는 원본 프레임 수. 겹침은 `period`, 머무름은 `period` 이하다(모자라면 끝 프레임에 머문다).
+    let played: Int
 
-    var windowCount: Int { period + crossfade }
+    init(windowStart: Int, period: Int, crossfade: Int, key: Int, seam: Seam = .overlap, played: Int? = nil) {
+        self.windowStart = windowStart
+        self.period = period
+        self.crossfade = crossfade
+        self.key = key
+        self.seam = seam
+        self.played = played ?? period
+    }
+
+    var windowCount: Int { seam == .overlap ? period + crossfade : played }
     var windowRange: Range<Int> { windowStart..<(windowStart + windowCount) }
+    /// 겹침에서 섞는 원본(창 안 번호). 주기마다 같으므로 한 번만 읽어 둔다.
+    var blendFrames: Range<Int> { seam == .overlap ? period..<(period + crossfade) : (played - 1)..<played }
     /// 출력 0번 프레임의 원본 번호(절대 번호).
     var keyFrame: Int { windowStart + key }
 
@@ -96,8 +144,10 @@ struct MotionLoopPlan: Equatable, Sendable {
     /// 겹침 구간이면 `blend` 를 `1 - weight`, `primary` 를 `weight` 비중으로 섞는다.
     func cycleFrame(_ index: Int) -> MotionLoopFrame {
         let i = ((index % period) + period) % period
-        guard i < crossfade else { return MotionLoopFrame(primary: i, blend: nil, weight: 1) }
-        return MotionLoopFrame(primary: i, blend: period + i, weight: Double(i + 1) / Double(crossfade + 1))
+        let primary = min(i, played - 1)
+        guard i < crossfade else { return MotionLoopFrame(primary: primary, blend: nil, weight: 1) }
+        let blend = seam == .overlap ? period + i : played - 1
+        return MotionLoopFrame(primary: primary, blend: blend, weight: Double(i + 1) / Double(crossfade + 1))
     }
 
     /// 출력 `j` 번 프레임이 쓰는 원본. 0번은 대표 프레임이다.

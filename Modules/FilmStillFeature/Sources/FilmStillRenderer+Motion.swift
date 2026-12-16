@@ -100,13 +100,18 @@ extension FilmStillRenderer {
     /// 한 장의 칸들이 저마다의 주기로 반복하도록 계획한다. 영상 한 바퀴는 주기들의 최소공배수다.
     /// 반복할 영상이 없는 칸(Live Photo가 아닌 사진, 쌍 영상을 받지 못한 Live Photo, 너무 짧은 장면)은
     /// 정지 인화의 칸 그대로 멈춰 있다. 영상이 없는데 확대·축소로 움직이는 척하지 않는다.
+    /// Live Photo 칸은 그 영상 길이(가장 가까운 0.5초)로 돌고, 필름 장면은 겹칠 프레임을 남긴 가장 긴 0.5초로 돈다.
     private func page(_ name: String, composition: PrintComposition, cells: [MotionCell]) -> MotionPage {
+        let live: Bool
+        if case .photos = input { live = true } else { live = false }
         let timing = MotionLoop.timing(longest: cells.map { cell in
-            cell.clip == nil ? nil : MotionLoop.period(available: cell.range.count)
+            guard cell.clip != nil else { return nil }
+            return live ? MotionLoop.livePeriod(frames: cell.range.count) : MotionLoop.period(available: cell.range.count)
         })
         let plans = zip(cells, timing.periods).map { cell, period -> MotionLoopPlan? in
             guard cell.clip != nil, let period else { return nil }
-            return MotionLoop.plan(range: cell.range, key: cell.key, period: period)
+            return live ? MotionLoop.livePlan(range: cell.range, key: cell.key, period: period)
+                        : MotionLoop.plan(range: cell.range, key: cell.key, period: period)
         }
         let fps = Double(MotionLoop.fps)
         let windows = zip(cells, plans).map { cell, plan -> ClosedRange<Double>? in

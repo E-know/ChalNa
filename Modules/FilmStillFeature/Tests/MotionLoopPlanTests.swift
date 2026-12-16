@@ -14,13 +14,60 @@ struct MotionLoopPlanTests {
         #expect(plan.outputFrame(0) == MotionLoopFrame(primary: 51, blend: nil, weight: 1))
     }
 
-    /// Live Photo 의 3초 쌍 영상과 1.5초 대표 사진. 0.5초 단위로 2.5초 주기를 쓰고 대표 사진을 가운데에 둔다.
-    @Test func livePhotoUsesTheLongestHalfSecondPeriodOfThePairedVideo() throws {
-        let period = try #require(MotionLoop.period(available: 90))
-        #expect(period == 75)
-        let plan = try #require(MotionLoop.plan(range: 0..<90, key: 45, period: period))
-        #expect(plan.windowStart == 2 && plan.key == 43 && plan.crossfade == 12 && plan.windowCount == 87)
-        #expect(plan.keyFrame == 45)
+    /// Live Photo 의 3초 쌍 영상과 1.5초 대표 사진. 영상 길이 그대로 3초 주기로 돌고(이음매 프레임을 떼어
+    /// 2.5초로 줄이지 않는다), 주기 뒤에 남은 프레임이 없으니 끝 프레임이 처음 0.4초 동안 흐려지며 넘어간다.
+    @Test func livePhotoLoopsForItsOwnLength() throws {
+        let period = try #require(MotionLoop.livePeriod(frames: 90))
+        #expect(period == 90)
+        let plan = try #require(MotionLoop.livePlan(range: 0..<90, key: 45, period: period))
+        #expect(plan.seam == .hold && plan.played == 90 && plan.crossfade == 12 && plan.windowCount == 90)
+        #expect(plan.windowStart == 0 && plan.key == 45 && plan.keyFrame == 45)
+        let first = plan.cycleFrame(0)
+        #expect(first.primary == 0 && first.blend == 89)
+        #expect(abs(first.weight - 1.0 / 13.0) < 1e-12)
+        #expect(plan.cycleFrame(11).blend == 89 && abs(plan.cycleFrame(11).weight - 12.0 / 13.0) < 1e-12)
+        #expect(plan.cycleFrame(12) == MotionLoopFrame(primary: 12, blend: nil, weight: 1))
+        #expect(plan.cycleFrame(89) == MotionLoopFrame(primary: 89, blend: nil, weight: 1))
+        #expect(plan.blendFrames == 89..<90)
+        #expect(plan.outputFrame(90) == plan.outputFrame(0))
+    }
+
+    /// Live Photo 칸의 주기는 영상 길이를 가장 가까운 0.5초로 맞춘 값이다(1~3초). 주기 뒤에 0.2초 이상 남으면
+    /// 필름처럼 겹쳐 잇고, 아니면 끝 프레임에서 넘어간다. 반올림으로 늘어난 몫은 끝 프레임에 머문다.
+    @Test func livePhotoPeriodsRoundToTheNearestHalfSecond() throws {
+        #expect(MotionLoop.livePeriod(frames: 22) == nil)
+        let cases: [(frames: Int, period: Int, seam: MotionLoopPlan.Seam, played: Int, crossfade: Int)] = [
+            (23, 30, .hold, 23, 12), (42, 45, .hold, 42, 12), (45, 45, .hold, 45, 12), (51, 45, .overlap, 45, 6),
+            (60, 60, .hold, 60, 12), (72, 75, .hold, 72, 12), (82, 75, .overlap, 75, 7), (87, 90, .hold, 87, 12),
+            (90, 90, .hold, 90, 12), (94, 90, .hold, 90, 12), (96, 90, .overlap, 90, 6), (150, 90, .overlap, 90, 12),
+        ]
+        for item in cases {
+            let period = try #require(MotionLoop.livePeriod(frames: item.frames))
+            #expect(period == item.period, "\(item.frames)프레임")
+            let plan = try #require(MotionLoop.livePlan(range: 0..<item.frames, key: item.frames / 2, period: period))
+            #expect(plan.seam == item.seam && plan.played == item.played && plan.crossfade == item.crossfade,
+                    "\(item.frames)프레임: \(plan)")
+            #expect(plan.windowRange.upperBound <= item.frames && plan.windowStart >= 0)
+            // 0번(대표 프레임)은 섞이지 않은 원본이다.
+            #expect(plan.outputFrame(0).blend == nil && plan.outputFrame(0).primary == plan.key)
+        }
+        // 영상이 주기보다 짧으면 끝 프레임에 머문다.
+        let short = try #require(MotionLoop.livePlan(range: 0..<87, key: 40, period: 90))
+        #expect(short.cycleFrame(86).primary == 86 && short.cycleFrame(89) == MotionLoopFrame(primary: 86, blend: nil, weight: 1))
+    }
+
+    /// 사용자 예시: 1.5초와 3초 Live Photo는 최소공배수 3초를 5초 이상이 되도록 두 번 넣어 6초다.
+    /// 3초 Live Photo 두 장도 6초, 2.5초와 3초는 15초다.
+    @Test func videoLengthIsTheLeastCommonMultipleOfFiveSecondsOrMore() throws {
+        func seconds(_ frames: [Int]) -> Double {
+            Double(MotionLoop.timing(longest: frames.map(MotionLoop.livePeriod(frames:))).fileLength) / 30
+        }
+        #expect(seconds([45, 90]) == 6)
+        #expect(seconds([90, 90]) == 6)
+        #expect(seconds([88, 91]) == 6)
+        #expect(seconds([75, 90]) == 15)
+        #expect(seconds([75, 75]) == 5)
+        #expect(seconds([45, 60]) == 6)
     }
 
     @Test func movesAKeyNearTheClipEdgeIntoTheUntouchedPart() throws {

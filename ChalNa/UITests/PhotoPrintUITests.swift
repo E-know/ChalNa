@@ -367,7 +367,11 @@ final class PhotoPrintUITests: XCTestCase {
         XCTAssertTrue(share.wait(for: \.label, toEqual: "영상 공유", timeout: 10), share.label)
         XCTAssertTrue(share.wait(for: \.isEnabled, toEqual: true, timeout: 60))
         XCTAssertFalse(progress.exists)
-        XCTAssertTrue(app.descendants(matching: .any)["filmStill.motionLength"].firstMatch.exists)
+        // Studio 시뮬레이터의 Live Photo 두 장은 3.0초다. 칸마다 3초로 돌고(2.5초로 줄이지 않는다),
+        // 최소공배수 3초를 5초 이상이 되도록 두 번 넣어 6초다.
+        let length = app.descendants(matching: .any)["filmStill.motionLength"].firstMatch
+        XCTAssertTrue(length.exists)
+        XCTAssertTrue(length.label.contains("6초"), length.label)
         let still = app.staticTexts["filmStill.stillPhotos"].firstMatch
         XCTAssertTrue(still.exists)
         XCTAssertTrue(still.label.contains("2번") && still.label.contains("멈춰"), still.label)

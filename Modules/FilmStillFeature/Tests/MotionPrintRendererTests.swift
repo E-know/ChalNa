@@ -130,28 +130,28 @@ struct MotionPrintRendererTests {
         let cell = FilmStripGeometry(format: .story, paper: PrintCover().paper, count: 3).rect(for: 0)
         let source = try await Self.read(live)
 
-        // 길이를 조절하지 않으면 3초 쌍 영상에서 0.5초 단위로 2.5초 주기를 쓰고, 대표 사진(30번)부터 돈다.
-        // 5초가 되도록 두 바퀴를 넣는다.
+        // 길이를 조절하지 않으면 3초 쌍 영상은 그 길이 그대로 3초 주기로 돌고, 대표 사진(30번)부터 돈다.
+        // 이음매에 쓸 프레임을 떼어 2.5초로 줄이지 않는다. 5초 이상이 되도록 두 바퀴(6초)를 넣는다.
         let whole = try await renderer.motionPrint(
             MotionRequest(layout: .strip(strip), format: .story, grade: .init(), cover: .init(), clips: [live, nil, nil]))
         try Self.keep(whole, name: "live-whole")
-        #expect(whole.pages[0].period == 75 && whole.pages[0].frames == 150 && whole.windows == [nil, nil, nil])
+        #expect(whole.pages[0].period == 90 && whole.pages[0].frames == 180 && whole.windows == [nil, nil, nil])
         let first = try await Self.read(whole.pages[0].url, stride: 30)[0].pixel(x: Int(cell.midX), y: Int(cell.midY))
         #expect(abs(Int(first.r) - Int(source[30].center.r)) <= 4)
 
-        // 1.5~2.9초(45~86번)로 자르면 그 42프레임 안에서만 1초 주기로 돈다.
-        // 대표 사진이 구간 밖이라 구간 앞쪽에서 시작한다.
+        // 1.5~2.9초(45~86번, 1.4초)로 자르면 가장 가까운 0.5초인 1.5초 주기로 그 42프레임 안에서만 돈다.
+        // 모자란 3프레임은 끝 프레임에 머문다. 대표 사진이 구간 밖이라 구간 앞쪽에서 시작한다.
         let trimmed = try await renderer.motionPrint(
             MotionRequest(layout: .strip(strip), format: .story, grade: .init(), cover: .init(), clips: [live, nil, nil],
                           trims: [1.5...2.9, nil, nil]))
         try Self.keep(trimmed, name: "live-trim")
-        // 1초 주기는 5초가 되도록 다섯 번 넣는다.
-        #expect(trimmed.pages[0].period == 30 && trimmed.pages[0].frames == 150)
+        // 1.5초 주기는 5초 이상이 되도록 네 번(6초) 넣는다.
+        #expect(trimmed.pages[0].period == 45 && trimmed.pages[0].frames == 180)
         let values = try await Self.read(trimmed.pages[0].url).map { Int($0.pixel(x: Int(cell.midX), y: Int(cell.midY)).r) }
         let low = Int(source[45].center.r), high = Int(source[86].center.r)
         #expect(values.allSatisfy { $0 >= low - 4 && $0 <= high + 4 }, "\(low)...\(high) \(values)")
         #expect(Set(values.map { $0 / 4 }).count > 3, "구간 안에서는 움직여야 한다")
-        #expect((0..<(values.count - 30)).allSatisfy { abs(values[$0] - values[$0 + 30]) <= 3 }, "1초마다 반복")
+        #expect((0..<(values.count - 45)).allSatisfy { abs(values[$0] - values[$0 + 45]) <= 3 }, "1.5초마다 반복")
     }
 
     /// Live Photo가 아닌 사진 칸은 영상 내내 정지 인화 그대로다. 확대·축소로 움직이는 척하지 않는다.
@@ -223,10 +223,12 @@ struct MotionPrintRendererTests {
 
     /// 칸마다 자기 주기로 돈다. 2.5초(75프레임)와 2초(60프레임) 칸이면 영상은 최소공배수인 300프레임(10초)이다.
     /// 어느 칸도 줄이지 않는다. 10초 상한으로 긴 칸을 줄이던 예전 규칙이면 두 칸 모두 60프레임마다 같은 장면이었다.
+    /// 사용자 예시: 3초와 1.5초 Live Photo는 최소공배수 3초를 5초 이상이 되도록 두 바퀴 넣어 6초 영상이다.
     @Test func stripCellsLoopOnTheirOwnPeriodsOverTheirLeastCommonMultiple() async throws {
+        // 3.07초는 가장 가까운 0.5초인 3초로 돈다.
         let long = try await Self.movie(frames: 92, stillImageTime: 1.5)
         // 짧은 쌍 영상은 빨간 장면이라 어느 칸인지 색으로 구별한다.
-        let short = try await Self.movie(frames: 72, cutAt: 0, stillImageTime: 1.0)
+        let short = try await Self.movie(frames: 45, cutAt: 0, stillImageTime: 0.5)
         defer { for url in [long, short] { try? FileManager.default.removeItem(at: url) } }
         let photos = try PrintPhotoSet(images: [Self.photo(gray: 90), Self.gradientPhoto(), Self.photo(gray: 90)],
                                        thumbnails: [Data([1]), Data([2]), Data([3])])
@@ -238,9 +240,9 @@ struct MotionPrintRendererTests {
                           clips: [long, nil, short]))
         try Self.keep(output, name: "photo-strip-lcm")
         let page = try #require(output.pages.first)
-        #expect(page.period == 300 && page.frames == 300)
+        #expect(page.period == 90 && page.frames == 180)
         let frames = try await Self.read(page.url)
-        #expect(frames.count == 300)
+        #expect(frames.count == 180)
 
         let geometry = FilmStripGeometry(format: .story, paper: PrintCover().paper, count: 3)
         func samples(_ index: Int, x: CGFloat? = nil) -> [(r: Int, g: Int)] {
@@ -253,14 +255,14 @@ struct MotionPrintRendererTests {
         let ends = [samples(0), samples(2)]
         let redEnd = try #require(ends.firstIndex { $0[0].r - $0[0].g > 80 })
         let shortCell = ends[redEnd].map(\.r), longCell = ends[1 - redEnd].map(\.r)
-        #expect((0..<225).allSatisfy { abs(longCell[$0] - longCell[$0 + 75]) <= 3 }, "긴 칸은 75프레임마다 반복")
-        #expect((0..<240).allSatisfy { abs(shortCell[$0] - shortCell[$0 + 60]) <= 3 }, "짧은 칸은 60프레임마다 반복")
-        #expect((0..<240).contains { abs(longCell[$0] - longCell[$0 + 60]) > 10 }, "긴 칸이 짧은 칸 주기로 잘리지 않음")
-        #expect((0..<225).contains { abs(shortCell[$0] - shortCell[$0 + 75]) > 10 })
-        // 두 칸 모두 0번 프레임은 대표 사진이다(긴 칸 45번, 짧은 칸 30번). 원본도 같은 색 관리를 거쳐 읽는다.
+        #expect((0..<90).allSatisfy { abs(longCell[$0] - longCell[$0 + 90]) <= 3 }, "긴 칸은 90프레임마다 반복")
+        #expect((0..<135).allSatisfy { abs(shortCell[$0] - shortCell[$0 + 45]) <= 3 }, "짧은 칸은 45프레임마다 반복")
+        #expect((0..<135).contains { abs(longCell[$0] - longCell[$0 + 45]) > 10 }, "긴 칸이 짧은 칸 주기로 잘리지 않음")
+        #expect((0..<150).contains { abs(shortCell[$0] - shortCell[$0 + 30]) > 10 }, "짧은 칸은 1초보다 길게 돈다")
+        // 두 칸 모두 0번 프레임은 대표 사진이다(긴 칸 45번, 짧은 칸 15번). 원본도 같은 색 관리를 거쳐 읽는다.
         let longSource = try await Self.read(long), shortSource = try await Self.read(short)
         #expect(abs(longCell[0] - Int(longSource[45].center.r)) <= 4)
-        #expect(abs(shortCell[0] - Int(shortSource[30].center.r)) <= 4)
+        #expect(abs(shortCell[0] - Int(shortSource[15].center.r)) <= 4)
 
         // 가운데 일반 사진 칸은 처음부터 끝까지 멈춰 있다.
         let middle = geometry.rect(for: 1)
@@ -272,8 +274,8 @@ struct MotionPrintRendererTests {
         // 검사 도구에는 움직이는 두 칸만 넘긴다.
         let layout = page.url.deletingLastPathComponent().appendingPathComponent("ChalNa.layout.json")
         let json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: layout)) as? [String: Any])
-        #expect((json["cellPeriods"] as? [Double])?.map { Int(($0 * 30).rounded()) } == [75, 60])
-        #expect(json["period"] as? Double == 10)
+        #expect((json["cellPeriods"] as? [Double])?.map { Int(($0 * 30).rounded()) } == [90, 45])
+        #expect(json["period"] as? Double == 3)
         #endif
     }
 

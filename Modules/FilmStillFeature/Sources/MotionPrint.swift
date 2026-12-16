@@ -219,7 +219,7 @@ final class MotionCellStream {
             if tail.isEmpty {
                 let reader = try head ?? MotionFrameReader(
                     clip: clip, frames: (plan.windowStart + plan.key)..<plan.windowRange.upperBound)
-                tail = try (plan.period..<plan.windowCount).map { fitted(try reader.frame(plan.windowStart + $0)) }
+                tail = try plan.blendFrames.map { fitted(try reader.frame(plan.windowStart + $0)) }
             }
             head = nil
             body = try MotionFrameReader(clip: clip, frames: plan.windowStart..<(plan.windowStart + plan.key))
@@ -230,7 +230,7 @@ final class MotionCellStream {
         // 감마 부호화된 값에서 섞어야 밝기가 고르게 넘어간다. 선형광에서 섞으면 밝은 장면이 오래 남다가
         // 겹침 끝에서 한 번에 떨어진다.
         let filter = CIFilter.dissolveTransition()
-        filter.inputImage = tail[blend - plan.period].applyingFilter("CILinearToSRGBToneCurve")
+        filter.inputImage = tail[blend - plan.blendFrames.lowerBound].applyingFilter("CILinearToSRGBToneCurve")
         filter.targetImage = image.applyingFilter("CILinearToSRGBToneCurve")
         filter.time = Float(frame.weight)
         guard let mixed = filter.outputImage else { return image }

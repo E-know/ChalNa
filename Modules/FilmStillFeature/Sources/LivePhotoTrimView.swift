@@ -31,11 +31,11 @@ enum LivePhotoTrimRange {
         }
     }
 
-    /// 움직이는 인화가 이 구간에서 반복하는 길이(초). 렌더러와 같은 규칙(`MotionLoop.period(available:)`)으로
-    /// 0.5초 단위다. 반복할 수 없을 만큼 짧으면 nil.
+    /// 움직이는 인화가 이 구간에서 반복하는 길이(초). 렌더러와 같은 규칙(`MotionLoop.livePeriod(frames:)`)으로
+    /// 구간 길이를 가장 가까운 0.5초로 맞춘 값이다. 반복할 수 없을 만큼 짧으면 nil.
     static func loopSeconds(_ range: ClosedRange<Double>) -> Double? {
         let frames = MotionClip.frames(trim: range, frameCount: .max).count
-        return MotionLoop.period(available: frames).map { Double($0) / Double(MotionLoop.fps) }
+        return MotionLoop.livePeriod(frames: frames).map { Double($0) / Double(MotionLoop.fps) }
     }
 
     /// 편집기에 남길 값. 영상 전체와 한 프레임 안쪽으로 같으면 nil(전체)이다.
