@@ -1,7 +1,9 @@
 import CoreGraphics
 import DesignSystem
 import Foundation
+import SwiftUI
 import Testing
+import UIKit
 
 /// 부팅 화면 셔터의 날개 배치와 시간표.
 struct ChalNaShutterTests {
@@ -189,6 +191,21 @@ struct ChalNaShutterTests {
         #expect(flips == 1)
     }
 
+    /// 움직임을 끊는 값은 다 닫힌 그림이고, 이미 뒤집혀 있다. 첫 움직임이 여기서 멎으므로 프레임이
+    /// 밀려도 이 그림이 한 번은 그려진다. 그 뒤로는 뒤집힌 화면만 나온다.
+    @Test func testTimeline_FirstHalfEndsShutAndInverted() {
+        let flip = ChalNaShutterTimeline.flipProgress
+        #expect(flip > 0 && flip < 1)
+        #expect(ChalNaShutterTimeline.opening(progress: flip) == 0)
+        #expect(ChalNaShutterTimeline.isInverted(progress: flip))
+        #expect(ChalNaShutterTimeline.flipTime > ChalNaShutterTimeline.shutStart)
+        #expect(ChalNaShutterTimeline.flipTime < ChalNaShutterTimeline.openStart)
+        for step in 0...1000 {
+            let progress = CGFloat(step) / 1000
+            #expect(ChalNaShutterTimeline.isInverted(progress: progress) == (progress >= flip))
+        }
+    }
+
     @Test func testTimeline_TitleIsThereBeforeTheBladesMove() {
         #expect(ChalNaShutterTimeline.titleOpacity(progress: 0) == 0)
         for step in 0...1000 {
@@ -224,7 +241,9 @@ struct ChalNaShutterTests {
         .deletingLastPathComponent()
         .appendingPathComponent("ChalNa/Resources/LaunchScreen.storyboard")
 
-    /// 런치 화면은 글자 없는 종이색(#F8F6F0)이다. 부팅 화면의 첫 프레임과 같아야 한다.
+    /// 런치 화면은 글자 없는 종이색(`ChalNaColor.bg`)이다. 부팅 화면의 첫 프레임과 같아야 한다.
+    /// 기대값을 토큰에서 읽으므로, 토큰만 바꾸고 스토리보드를 두면 여기서 걸린다.
+    /// 소스 폴더가 없는 곳(기기에서 돌릴 때)에서는 스토리보드를 읽을 수 없어 건너뛴다.
     @Test(.enabled(if: FileManager.default.fileExists(atPath: storyboardURL.path)))
     func testLaunchStoryboard_IsPlainPaper() throws {
         let xml = try String(contentsOf: Self.storyboardURL, encoding: .utf8)
@@ -232,7 +251,9 @@ struct ChalNaShutterTests {
         let colors = xml.matches(of: pattern).map { match in
             [match.1, match.2, match.3].map { Int((Double($0)! * 255).rounded()) }
         }
-        #expect(colors == [[0xF8, 0xF6, 0xF0]])
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        #expect(UIColor(ChalNaColor.bg).getRed(&red, green: &green, blue: &blue, alpha: &alpha))
+        #expect(colors == [[red, green, blue].map { Int(($0 * 255).rounded()) }])
         #expect(!xml.contains("<label"))
         #expect(!xml.contains("<imageView"))
     }

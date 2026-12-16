@@ -4,14 +4,14 @@ import XCTest
 final class SplashUITests: XCTestCase {
     func testKorean_NameStaysChalNaInHangul() {
         continueAfterFailure = false
-        let app = launch(system: "ko", app: "ko")
+        let app = launch(system: "ko", app: "ko", hold: Self.holdBeforeHome)
         XCTAssertEqual(settledTitle(in: app, expected: "찰나"), "찰나")
         reachHome(in: app)
     }
 
     func testEnglish_NameBecomesTheEnglishAppName() {
         continueAfterFailure = false
-        let app = launch(system: "en", app: "en")
+        let app = launch(system: "en", app: "en", hold: Self.holdBeforeHome)
         XCTAssertEqual(settledTitle(in: app, expected: "ChalNa"), "ChalNa")
         reachHome(in: app)
     }
@@ -32,7 +32,7 @@ final class SplashUITests: XCTestCase {
     /// 일본어의 이름은 일본 App Store 의 이름 ‘ひととき’다.
     func testAppLanguageJapaneseOnKoreanDevice_NameIsTheJapaneseAppName() {
         continueAfterFailure = false
-        let app = launch(system: "ko", app: "ja")
+        let app = launch(system: "ko", app: "ja", hold: Self.holdBeforeHome)
         XCTAssertEqual(settledTitle(in: app, expected: "ひととき"), "ひととき")
         reachHome(in: app)
     }
@@ -50,15 +50,20 @@ final class SplashUITests: XCTestCase {
         XCTAssertEqual(settledTitle(in: app, expected: "ChalNa"), "ChalNa")
     }
 
+    /// 홈까지 가는 테스트가 부팅 화면을 붙잡아 두는 시간(초). 이름을 읽는 데 쓰는 시간(실행 뒤
+    /// 한가해지기를 기다리는 3~4초 + 아래의 최대 6초)보다 넉넉히 길어야 느린 러너에서도 이름을 읽기 전에
+    /// 화면이 걷히지 않는다.
+    private static let holdBeforeHome = 20
+
     /// - Parameters:
     ///   - system: 기기 언어.
     ///   - app: 앱에서 고른 언어. `system` 은 고른 적이 없는 처음 상태와 같다.
-    private func launch(system: String, app language: String) -> XCUIApplication {
+    ///   - hold: 부팅 화면을 붙잡아 두는 시간(초). 이름만 읽는 테스트는 화면이 걷히기를 기다리지 않으므로 길게 둔다.
+    private func launch(system: String, app language: String, hold: Int = 60) -> XCUIApplication {
         let locales = ["ko": "ko_KR", "en": "en_US", "ja": "ja_JP"]
         let app = XCUIApplication()
         app.launchEnvironment["CHALNA_APP_MODE"] = "devMock"
-        // 이름을 읽을 동안 부팅 화면을 붙잡아 둔다. 테스트 러너가 앱이 한가해지기를 기다리는 데만 3~4초를 쓴다.
-        app.launchEnvironment["CHALNA_SPLASH_HOLD"] = "12"
+        app.launchEnvironment["CHALNA_SPLASH_HOLD"] = "\(hold)"
         app.launchArguments = [
             "-AppleLanguages", "(\(system))", "-AppleLocale", locales[system] ?? "ko_KR", "-appLanguage", language,
         ]
@@ -82,7 +87,7 @@ final class SplashUITests: XCTestCase {
     }
 
     private func reachHome(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(app.staticTexts["splash.title"].waitForNonExistence(timeout: 20),
+        XCTAssertTrue(app.staticTexts["splash.title"].waitForNonExistence(timeout: TimeInterval(Self.holdBeforeHome) + 20),
                       "부팅 화면이 걷혀야 한다", file: file, line: line)
         let settings = app.buttons["home.settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10), app.debugDescription, file: file, line: line)
