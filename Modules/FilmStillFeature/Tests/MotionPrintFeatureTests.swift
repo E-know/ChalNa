@@ -206,7 +206,7 @@ struct MotionPrintFeatureTests {
         await store.finish()
     }
 
-    @Test func livePhotosLoadOnceAndPlainPhotosZoomInstead() async throws {
+    @Test func livePhotosLoadOnceAndPlainPhotosStayStill() async throws {
         let input = try photos(live: [true, false, true])
         let loads = LockIsolated<[String]>([])
         let requests = LockIsolated<[MotionRequest]>([])
@@ -234,15 +234,15 @@ struct MotionPrintFeatureTests {
         await store.receive(\.motionLoaded)
         await store.receive(\.motionRendered)
         #expect(loads.value == ["live-0", "live-2"])
-        #expect(store.state.zoomPhotoNumbers == [2])
+        #expect(store.state.stillPhotoNumbers == [2])
         #expect(requests.value.last?.clips == [URL(fileURLWithPath: "/tmp/live-0.mov"), nil,
                                                URL(fileURLWithPath: "/tmp/live-2.mov")])
 
-        // 순서를 바꿔도 받은 영상을 다시 받지 않고, 확대·축소 안내가 사진을 따라간다.
+        // 순서를 바꿔도 받은 영상을 다시 받지 않고, 멈춘 사진 안내가 사진을 따라간다.
         await store.send(.photoMoved(from: 1, to: 0))
         await store.receive(\.frameRendered)
         await store.receive(\.motionRendered)
-        #expect(store.state.canMove && store.state.isMotionOutput && store.state.zoomPhotoNumbers == [1])
+        #expect(store.state.canMove && store.state.isMotionOutput && store.state.stillPhotoNumbers == [1])
         #expect(requests.value.last?.clips == [nil, URL(fileURLWithPath: "/tmp/live-0.mov"),
                                                URL(fileURLWithPath: "/tmp/live-2.mov")])
         #expect(loads.value.count == 2)
@@ -273,15 +273,15 @@ struct MotionPrintFeatureTests {
         #expect(!store.state.motion.loadFailed)
         await store.receive(\.motionLoaded)
         await store.receive(\.motionRendered)
-        #expect(store.state.isMotionOutput && store.state.zoomPhotoNumbers == [2, 3])
+        #expect(store.state.isMotionOutput && store.state.stillPhotoNumbers == [2, 3])
         await store.finish()
     }
 
-    @Test func plainPhotosAloneStillMoveByZooming() async throws {
+    /// Live Photo가 없으면 움직일 칸이 없어 칩이 없고 사진 인화로만 만든다.
+    @Test func plainPhotosAloneCannotMove() async throws {
         let input = try photos(live: [false, false, false])
-        let requests = LockIsolated<[MotionRequest]>([])
-        let source = photoSource(input) { request, _ in
-            requests.withValue { $0.append(request) }
+        let source = photoSource(input) { _, _ in
+            Issue.record("움직일 칸이 없으면 영상을 만들지 않는다")
             return Self.output(pages: 1)
         }
         let store = TestStore(initialState: FilmStillFeature.State(photos: input)) { FilmStillFeature() } withDependencies: {
@@ -295,14 +295,48 @@ struct MotionPrintFeatureTests {
         store.exhaustivity = .off
         await store.send(.task)
         await store.receive(\.frameRendered)
-        #expect(store.state.isStrip && store.state.canMove)
+        #expect(store.state.isStrip && !store.state.canMove)
+
+        await store.send(.motionToggled)
+        #expect(!store.state.motion.isOn && !store.state.isMotionOutput && store.state.stillPhotoNumbers.isEmpty)
+        await store.finish()
+    }
+
+    /// 사진 확인 화면에서 Live Photo 영상을 받지 못하고 일반 사진의 빈 항목만 넘어온 뒤, 편집기에서 다시 읽어도
+    /// 못 받으면 움직일 칸이 없다. 칩을 끄고 실패를 알려 다시 시도할 수 있게 한다.
+    @Test func pickedClipsWithoutAnyLiveVideoTurnTheChipOffAndCanRetry() async throws {
+        let input = try photos(live: [true, false, false])
+        let attempts = LockIsolated(0)
+        let requests = LockIsolated<[MotionRequest]>([])
+        let source = photoSource(input) { request, _ in
+            requests.withValue { $0.append(request) }
+            return Self.output(pages: 1)
+        }
+        let clips: [UUID: URL?] = [input.photoIDs[1]: URL?.none, input.photoIDs[2]: URL?.none]
+        let store = TestStore(initialState: FilmStillFeature.State(photos: input, clips: clips)) {
+            FilmStillFeature()
+        } withDependencies: {
+            $0.continuousClock = ImmediateClock()
+            $0.photoPrintSource = { _ in source }
+            $0.printMotionLoader = { _, _ in
+                attempts.withValue { $0 += 1 }
+                return attempts.value == 1 ? nil : URL(fileURLWithPath: "/tmp/live-0.mov")
+            }
+        }
+        store.exhaustivity = .off
+        await store.send(.task)
+        await store.receive(\.frameRendered)
+        #expect(store.state.canMove)
+        await store.send(.motionToggled)
+        await store.receive(\.motionLoaded)
+        #expect(!store.state.motion.isOn && store.state.motion.loadFailed && !store.state.isMotionOutput)
+        #expect(store.state.canMove && requests.value.isEmpty)
 
         await store.send(.motionToggled)
         await store.receive(\.motionLoaded)
         await store.receive(\.motionRendered)
-        #expect(store.state.isMotionOutput && !store.state.motion.loadFailed && store.state.motion.output != nil)
-        #expect(store.state.zoomPhotoNumbers == [1, 2, 3])
-        #expect(requests.value.count == 1 && requests.value[0].clips == [nil, nil, nil])
+        #expect(store.state.isMotionOutput && store.state.stillPhotoNumbers == [2, 3])
+        #expect(requests.value.last?.clips == [URL(fileURLWithPath: "/tmp/live-0.mov"), nil, nil])
         await store.finish()
     }
 

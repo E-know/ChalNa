@@ -340,10 +340,10 @@ final class PhotoPrintUITests: XCTestCase {
         }
     }
 
-    /// Live Photo 두 장과 일반 사진 한 장을 Live, 일반, Live 순서로 고른다. 세 칸이 모두 움직인다.
-    /// 일반 사진 칸은 천천히 확대·축소되고 안내 문구에 번호가 나온다.
+    /// Live Photo 두 장과 일반 사진 한 장을 Live, 일반, Live 순서로 고른다. Live Photo 칸만 영상으로 움직인다.
+    /// 일반 사진 칸은 멈춰 있고 안내 문구에 번호가 나온다(멈춤은 `MotionPrintRendererTests` 가 픽셀로 확인한다).
     /// 시뮬레이터 보관함에 Live Photo가 없으면 건너뛴다(대표 JPEG와 쌍 MOV를 `simctl addmedia`로 넣는다).
-    func testLivePhotosAndPlainPhotoAllMoveInTheStrip() throws {
+    func testLivePhotosMoveAndPlainPhotoStaysStillInTheStrip() throws {
         let options = PHFetchOptions()
         options.predicate = NSPredicate(format: "(mediaSubtypes & %d) != 0", PHAssetMediaSubtype.photoLive.rawValue)
         try XCTSkipUnless(PHAsset.fetchAssets(with: .image, options: options).count >= 2,
@@ -371,9 +371,9 @@ final class PhotoPrintUITests: XCTestCase {
         XCTAssertTrue(share.wait(for: \.label, toEqual: "영상 공유", timeout: 10), share.label)
         XCTAssertTrue(share.wait(for: \.isEnabled, toEqual: true, timeout: 60))
         XCTAssertFalse(progress.exists)
-        let zoom = app.staticTexts["filmStill.zoomPhotos"].firstMatch
-        XCTAssertTrue(zoom.exists)
-        XCTAssertTrue(zoom.label.contains("2번") && zoom.label.contains("확대"), zoom.label)
+        let still = app.staticTexts["filmStill.stillPhotos"].firstMatch
+        XCTAssertTrue(still.exists)
+        XCTAssertTrue(still.label.contains("2번") && still.label.contains("멈춰"), still.label)
         saveScreenshot("motion-strip", in: app)
 
         let save = app.buttons["filmStill.save"].firstMatch

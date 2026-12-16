@@ -350,9 +350,9 @@ struct PrintPhotoConfirmView: View {
         } else if still == 0 {
             Text("Live Photo \(live)장이 카드 안에서 계속 움직여요.")
         } else if live == 0 {
-            Text("Live Photo가 없어요. 사진은 카드 안에서 천천히 확대돼요.")
+            Text("Live Photo가 없어요. 사진은 카드 안에서 멈춰 있어요.")
         } else {
-            Text("Live Photo \(live)장은 계속 움직이고, 사진 \(still)장은 천천히 확대돼요.")
+            Text("Live Photo \(live)장은 계속 움직이고, 사진 \(still)장은 멈춰 있어요.")
         }
     }
 
@@ -510,7 +510,7 @@ private struct PrintConfirmTile: View {
         } else if entry.photo == nil {
             Text("불러오는 중")
         } else if !entry.isLive {
-            Text("천천히 확대돼요")
+            Text("멈춰 있어요")
         } else {
             switch entry.clip {
             case .loading, .none: Text("영상 불러오는 중")

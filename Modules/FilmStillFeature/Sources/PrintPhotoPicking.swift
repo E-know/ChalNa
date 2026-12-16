@@ -48,7 +48,7 @@ struct PrintPhotoPicking {
             case loading
             /// 쌍 영상 파일과 길이(초).
             case ready(URL, seconds: Double?)
-            /// 쌍 영상을 받지 못했다(대개 오프라인). 편집기는 확대·축소로 움직인다.
+            /// 쌍 영상을 받지 못했다(대개 오프라인). 편집기가 움직임을 켤 때 다시 읽고, 그래도 못 받으면 그 칸은 멈춰 있다.
             case failed
         }
 

@@ -30,18 +30,15 @@ enum MotionLoop {
     }
 
     /// 칸마다 자기 주기로 반복하고, 영상 한 바퀴는 주기들의 최소공배수다. 어느 칸도 줄이지 않는다.
-    /// `longest` 는 칸마다 `period(available:)` 가 돌려준 주기이고, 반복할 영상이 없는 칸은 nil이다(확대·축소로 움직인다).
+    /// `longest` 는 칸마다 `period(available:)` 가 돌려준 주기이고, 반복할 영상이 없는 칸은 nil이다(멈춰 있다).
     /// 저장 파일은 한 바퀴를 5초 이상이 될 때까지 이어 붙인다. 한 바퀴는 모든 주기의 배수이고 주기는 3초 이하라,
     /// 5초 이상이면 어느 칸이든 두 번 이상 돈다.
     static func timing(longest: [Int?]) -> MotionLoopTiming {
         assert(longest.allSatisfy { $0.map { $0 % step == 0 && (minPeriod...maxPeriod).contains($0) } ?? true })
         let moving = longest.compactMap { $0 }
         let length = moving.isEmpty ? maxPeriod : moving.reduce(1, lcm)
-        // 확대·축소 칸은 한 바퀴를 나누어떨어지게 하는 3초 이하의 가장 긴 주기로 움직인다.
-        // 움직이는 칸의 주기도 그 후보라 늘 답이 있고, 모든 움직이는 칸의 주기 이상이다.
-        let drift = stride(from: min(length, maxPeriod), through: 1, by: -1).first { length % $0 == 0 } ?? length
         let repeats = max(1, (minimumLength + length - 1) / length)
-        return MotionLoopTiming(periods: longest, length: length, driftPeriod: drift, repeats: repeats)
+        return MotionLoopTiming(periods: longest, length: length, repeats: repeats)
     }
 
     static func gcd(_ a: Int, _ b: Int) -> Int {
@@ -68,20 +65,15 @@ enum MotionLoop {
 
 /// 한 장의 반복 시간표.
 struct MotionLoopTiming: Equatable, Sendable {
-    /// 칸마다의 주기. 반복할 영상이 없는 칸은 nil이고 `driftPeriod` 로 확대·축소한다.
+    /// 칸마다의 주기. 반복할 영상이 없는 칸(Live Photo가 아닌 사진, 너무 짧은 장면)은 nil이고 멈춰 있다.
     let periods: [Int?]
     /// 영상 한 바퀴. 모든 칸이 함께 처음으로 돌아오는 프레임 수(칸 주기들의 최소공배수)다.
     let length: Int
-    /// 확대·축소 칸의 주기. `length` 를 나누어떨어지게 한다.
-    let driftPeriod: Int
     /// 저장 파일에 한 바퀴를 이어 붙이는 횟수. 파일이 `MotionLoop.minimumLength`(5초) 이상이 되는 가장 작은 수다.
     let repeats: Int
 
     /// 저장 파일의 프레임 수.
     var fileLength: Int { length * repeats }
-
-    /// 칸마다 실제로 쓰는 주기. 확대·축소 칸은 `driftPeriod` 다.
-    var cellPeriods: [Int] { periods.map { $0 ?? driftPeriod } }
 }
 
 /// 한 칸의 반복. 창 `F[windowStart ..< windowStart + period + crossfade]` 에서

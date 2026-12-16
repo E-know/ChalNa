@@ -1,19 +1,19 @@
 {
   "sourceLanguage" : "ko",
   "strings" : {
-    "%@번은 Live Photo 움직임이 없어 천천히 확대·축소돼요" : {
+    "%@번은 Live Photo 영상이 없어 멈춰 있어요" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Photo %@ has no Live Photo motion, so it slowly zooms in and out."
+            "value" : "Photo %@ has no Live Photo video, so it stays still."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@枚目はLive Photosの動きがないため、ゆっくりズームイン・アウトします"
+            "value" : "%@枚目はLive Photoの動画がないため、止まったままです"
           }
         }
       }
@@ -10559,36 +10559,36 @@
         }
       }
     },
-    "Live Photo가 없어요. 사진은 카드 안에서 천천히 확대돼요." : {
+    "Live Photo가 없어요. 사진은 카드 안에서 멈춰 있어요." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No Live Photos. Photos slowly zoom in on the card."
+            "value" : "No Live Photos. Photos stay still on the card."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Live Photoがありません。写真はカードの中でゆっくりズームします。"
+            "value" : "Live Photoがありません。写真はカードの中で止まったままです。"
           }
         }
       }
     },
-    "Live Photo %lld장은 계속 움직이고, 사진 %lld장은 천천히 확대돼요." : {
+    "Live Photo %lld장은 계속 움직이고, 사진 %lld장은 멈춰 있어요." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$lld Live Photos keep moving, and %2$lld photos slowly zoom."
+            "value" : "%1$lld Live Photos keep moving, and %2$lld photos stay still."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Live Photo %1$lld枚は動き続け、写真%2$lld枚はゆっくりズームします。"
+            "value" : "Live Photo %1$lld枚は動き続け、写真%2$lld枚は止まったままです。"
           }
         }
       }
@@ -10729,19 +10729,19 @@
         }
       }
     },
-    "천천히 확대돼요" : {
+    "멈춰 있어요" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Slowly zooms"
+            "value" : "Stays still"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ゆっくりズーム"
+            "value" : "止まったまま"
           }
         }
       }

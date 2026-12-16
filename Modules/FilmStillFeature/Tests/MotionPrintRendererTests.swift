@@ -154,7 +154,9 @@ struct MotionPrintRendererTests {
         #expect((0..<(values.count - 30)).allSatisfy { abs(values[$0] - values[$0 + 30]) <= 3 }, "1초마다 반복")
     }
 
-    @Test func photoStripMovesEveryCellEvenWithoutLivePhotos() async throws {
+    /// Live Photo가 아닌 사진 칸은 영상 내내 정지 인화 그대로다. 확대·축소로 움직이는 척하지 않는다.
+    /// 가로로 밝아지는 사진이라 조금만 확대해도 칸 가장자리의 밝기가 바뀐다.
+    @Test func plainPhotoCellsStayStillLikeThePrint() async throws {
         let photos = try PrintPhotoSet(images: [Self.gradientPhoto(), Self.gradientPhoto(), Self.gradientPhoto()],
                                        thumbnails: [Data([1]), Data([2]), Data([3])])
         let renderer = FilmStillRenderer(photos: photos)
@@ -162,26 +164,27 @@ struct MotionPrintRendererTests {
         strip.layout = PrintLayout(shape: .threeRows)
         let output = try await renderer.motionPrint(
             MotionRequest(layout: .strip(strip), format: .story, grade: .init(), cover: .init(), clips: [nil, nil, nil]))
-        try Self.keep(output, name: "photo-strip-zoom")
+        try Self.keep(output, name: "photo-strip-still")
         let page = try #require(output.pages.first)
         #expect(page.period == 90 && output.windows == [nil, nil, nil])
         let frames = try await Self.read(page.url)
         #expect(frames.count == 180)
+        let still = try Self.decode(page.poster)
         let geometry = FilmStripGeometry(format: .story, paper: PrintCover().paper, count: 3)
         for index in 0..<3 {
             let rect = geometry.rect(for: index)
-            // 칸마다 기준점이 달라 더 먼 쪽 가장자리가 더 많이 바뀐다.
-            let shifts = [rect.minX + rect.width * 0.05, rect.maxX - rect.width * 0.05].map { x -> Int in
+            for x in [rect.minX + rect.width * 0.05, rect.midX, rect.maxX - rect.width * 0.05] {
                 let values = frames.map { Int($0.pixel(x: Int(x), y: Int(rect.midY)).r) }
-                #expect(abs(values[0] - values[90]) <= 2 && abs(values[45] - values[135]) <= 2, "칸 \(index) 둘째 주기")
-                return abs(values[0] - values[45])
+                let print = Int(Self.pixel(still, x: Int(x), y: Int(rect.midY)).r)
+                #expect(values.allSatisfy { abs($0 - print) <= 3 }, "칸 \(index) x=\(Int(x)): \(print) \(values)")
             }
-            #expect(shifts.max()! >= 4, "칸 \(index)가 확대돼야 한다: \(shifts)")
         }
-        // 칸 사이 종이는 멈춰 있다.
-        let gap = Int(geometry.rect(for: 0).maxY) + 6
-        let paper = frames.map { Int($0.pixel(x: 540, y: gap).r) }
-        #expect(paper.allSatisfy { abs($0 - paper[0]) <= 3 })
+        #if DEBUG
+        // 검사 도구에 넘기는 움직이는 칸이 없다.
+        let layout = page.url.deletingLastPathComponent().appendingPathComponent("ChalNa.layout.json")
+        let json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: layout)) as? [String: Any])
+        #expect((json["moving"] as? [[Double]])?.isEmpty == true)
+        #endif
     }
 
     /// 라이브 포토카드의 배치·사진별 색감이 영상에도 그대로 들어간다. 0번 프레임은 정지 인화와 같다.
@@ -259,23 +262,23 @@ struct MotionPrintRendererTests {
         #expect(abs(longCell[0] - Int(longSource[45].center.r)) <= 4)
         #expect(abs(shortCell[0] - Int(shortSource[30].center.r)) <= 4)
 
-        // 확대·축소 칸은 한 바퀴를 나누어떨어지게 하는 75프레임 주기다.
+        // 가운데 일반 사진 칸은 처음부터 끝까지 멈춰 있다.
         let middle = geometry.rect(for: 1)
-        let edges = [middle.minX + middle.width * 0.05, middle.maxX - middle.width * 0.05].map { samples(1, x: $0).map(\.r) }
-        for edge in edges {
-            #expect((0..<225).allSatisfy { abs(edge[$0] - edge[$0 + 75]) <= 2 })
+        for x in [middle.minX + middle.width * 0.05, middle.maxX - middle.width * 0.05] {
+            let edge = samples(1, x: x).map(\.r)
+            #expect(edge.allSatisfy { abs($0 - edge[0]) <= 3 }, "가운데 칸은 멈춰 있어야 한다: \(edge)")
         }
-        #expect(edges.map { abs($0[0] - $0[37]) }.max()! >= 4, "가운데 칸이 확대돼야 한다")
         #if DEBUG
+        // 검사 도구에는 움직이는 두 칸만 넘긴다.
         let layout = page.url.deletingLastPathComponent().appendingPathComponent("ChalNa.layout.json")
         let json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: layout)) as? [String: Any])
-        #expect((json["cellPeriods"] as? [Double])?.map { Int(($0 * 30).rounded()) } == [75, 75, 60])
+        #expect((json["cellPeriods"] as? [Double])?.map { Int(($0 * 30).rounded()) } == [75, 60])
         #expect(json["period"] as? Double == 10)
         #endif
     }
 
-    @Test func filmCellTooShortToLoopZoomsInstead() async throws {
-        // 0..<20 은 0.7초라 반복할 수 없다. 이 칸은 3초 동안 확대했다 돌아온다.
+    @Test func filmCellTooShortToLoopStaysStill() async throws {
+        // 0..<20 은 0.7초라 반복할 수 없다. 이 칸은 멈춘 채로 3초 한 바퀴를 두 번 넣는다.
         let url = try await Self.movie(frames: 180, cutAt: 20)
         defer { try? FileManager.default.removeItem(at: url) }
         let renderer = FilmStillRenderer(url: url)
@@ -284,12 +287,14 @@ struct MotionPrintRendererTests {
                           grade: .init(), cover: .init()))
         let page = try #require(output.pages.first)
         #expect(page.period == 90 && output.windows == [nil])
-        #expect(try await Self.read(page.url, stride: 30).count == 6)
+        let frames = try await Self.read(page.url, stride: 15)
+        #expect(frames.count == 12)
+        #expect(frames.allSatisfy { abs(Int($0.center.r) - Int(frames[0].center.r)) <= 3 })
         #if DEBUG
-        // 검사 도구는 이 칸을 움직이는 칸으로 검사한다.
+        // 검사 도구에 넘기는 움직이는 칸이 없다.
         let layout = page.url.deletingLastPathComponent().appendingPathComponent("ChalNa.layout.json")
         let json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: layout)) as? [String: Any])
-        #expect((json["moving"] as? [[Double]])?.count == 1)
+        #expect((json["moving"] as? [[Double]])?.isEmpty == true)
         #endif
     }
 

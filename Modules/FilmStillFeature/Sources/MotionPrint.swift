@@ -180,29 +180,27 @@ final class MotionFrameReader {
 /// 1) 대표 프레임부터 창 끝까지 읽으며 내보내고 마지막 겹침 길이만큼 보관한다.
 /// 2) 창 처음부터 대표 프레임 앞까지 읽으며 앞쪽 겹침은 보관한 프레임과 섞는다.
 /// 영상 한 바퀴가 칸의 주기보다 길면 주기마다 1)부터 다시 읽는다. 읽기는 앞으로만 진행한다.
-/// 반복할 영상이 없는 칸은 `drift` 로 대표 원본을 천천히 확대했다 되돌린다.
+/// 반복할 영상이 없는 칸은 대표 원본을 그대로 내보낸다. 정지 인화와 같은 픽셀로 멈춰 있다.
 final class MotionCellStream {
     private let still: CIImage
     private let clip: MotionClip?
     let plan: MotionLoopPlan?
-    let drift: MotionDrift?
     private var index = 0
     private var head: MotionFrameReader?
     private var body: MotionFrameReader?
     private var tail: [CIImage] = []
 
     /// `still` 은 정지 인화의 대표 원본이다. 움직이는 프레임도 같은 크기로 맞춰 같은 구도를 쓴다.
-    init(still: CIImage, clip: MotionClip?, plan: MotionLoopPlan?, drift: MotionDrift? = nil) {
+    init(still: CIImage, clip: MotionClip?, plan: MotionLoopPlan?) {
         self.still = still
         self.clip = clip
         self.plan = clip == nil ? nil : plan
-        self.drift = self.plan == nil ? drift : nil
     }
 
-    var moves: Bool { plan != nil || drift != nil }
+    var moves: Bool { plan != nil }
 
     func next() throws -> CIImage {
-        guard let plan, let clip else { return drifted() }
+        guard let plan, let clip else { return still }
         let cycle = (plan.key + index) % plan.period
         if index > 0, cycle == plan.key {
             head = nil
@@ -237,15 +235,6 @@ final class MotionCellStream {
         filter.time = Float(frame.weight)
         guard let mixed = filter.outputImage else { return image }
         return mixed.applyingFilter("CISRGBToneCurveToLinear").cropped(to: still.extent)
-    }
-
-    /// 확대하지 않는 프레임은 대표 원본 그대로 내보내 정지 인화와 같은 픽셀이 되게 한다.
-    private func drifted() -> CIImage {
-        defer { index += 1 }
-        guard let drift else { return still }
-        let transform = drift.transform(frame: index)
-        guard !transform.isIdentity else { return still }
-        return still.clampedToExtent().transformed(by: transform, highQualityDownsample: true).cropped(to: still.extent)
     }
 
     /// 영상 프레임을 대표 원본의 범위에 채워 맞춘다. 비율이 같으면 크기만 바뀐다.

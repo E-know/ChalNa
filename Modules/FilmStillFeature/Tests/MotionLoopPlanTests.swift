@@ -65,19 +65,17 @@ struct MotionLoopPlanTests {
         // 한 바퀴가 이미 5초를 넘어 한 번만 넣는다.
         #expect(film.repeats == 1 && film.fileLength == 180)
 
+        // 가운데 일반 사진 칸은 멈춰 있어 한 바퀴에 끼지 않는다.
         let live = MotionLoop.timing(longest: [75, nil, 60])
         #expect(live.periods == [75, nil, 60])
         #expect(live.length == 300)
-        // 확대·축소 칸은 한 바퀴를 나누는 3초 이하의 가장 긴 주기를 쓴다.
-        #expect(live.driftPeriod == 75)
-        #expect(live.cellPeriods == [75, 75, 60])
         #expect(live.repeats == 1)
     }
 
     /// 한 바퀴가 5초보다 짧으면 5초를 넘을 때까지 이어 붙인다. 인스타그램 스토리가 영상 길이만큼 보이기 때문이다.
     @Test func shortLoopsRepeatUntilTheFileIsFiveSecondsLong() {
         let equal = MotionLoop.timing(longest: [75, nil, 75])
-        #expect(equal.length == 75 && equal.driftPeriod == 75 && equal.repeats == 2 && equal.fileLength == 150)
+        #expect(equal.length == 75 && equal.repeats == 2 && equal.fileLength == 150)
         let lengths = [30, 45, 60, 75, 90].map { MotionLoop.timing(longest: [$0]).fileLength }
         #expect(lengths == [150, 180, 180, 150, 180])
     }
@@ -92,19 +90,21 @@ struct MotionLoopPlanTests {
                 let timing = MotionLoop.timing(longest: longest)
                 #expect(timing.periods == longest)
                 #expect(timing.length <= MotionLoop.maxLength, "\(longest)")
-                #expect(timing.cellPeriods.allSatisfy { timing.length % $0 == 0 }, "\(longest)")
+                let moving = timing.periods.compactMap { $0 }
+                #expect(moving.allSatisfy { timing.length % $0 == 0 }, "\(longest)")
                 #expect(timing.fileLength >= MotionLoop.minimumLength, "\(longest)")
                 #expect(timing.fileLength - timing.length < MotionLoop.minimumLength, "가장 적게 이어 붙인다: \(longest)")
-                #expect(timing.cellPeriods.allSatisfy { timing.fileLength >= 2 * $0 }, "모든 칸이 두 번 이상 돈다: \(longest)")
+                #expect(moving.allSatisfy { timing.fileLength >= 2 * $0 }, "모든 칸이 두 번 이상 돈다: \(longest)")
             }
         }
         #expect(MotionLoop.timing(longest: [90, 75, 60]).length == MotionLoop.maxLength)
     }
 
-    @Test func cellsWithoutMotionZoomOverThreeSeconds() {
+    /// 움직이는 칸이 없으면(모두 멈춘 칸) 3초를 한 바퀴로 두고 5초가 넘게 두 번 넣는다.
+    @Test func cellsWithoutMotionKeepAThreeSecondLoop() {
         let timing = MotionLoop.timing(longest: [nil, nil, nil])
         #expect(timing.periods == [nil, nil, nil])
-        #expect(timing.length == 90 && timing.driftPeriod == 90 && timing.repeats == 2)
+        #expect(timing.length == 90 && timing.repeats == 2)
         // 한 칸만 움직이면 그 칸의 주기가 한 바퀴다.
         let single = MotionLoop.timing(longest: [MotionLoop.period(available: 500)])
         #expect(single.periods == [90] && single.length == 90 && single.repeats == 2)

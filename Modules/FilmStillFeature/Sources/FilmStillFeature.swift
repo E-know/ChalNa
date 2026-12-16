@@ -247,14 +247,19 @@ public struct FilmStillFeature {
             photoIDs.filter { motion.clips?[$0] == nil }
         }
 
-        /// 칩 표시. 모든 결과가 움직인다. Live Photo가 아닌 칸은 천천히 확대·축소된다.
-        public var canMove: Bool { isReady }
+        /// 칩 표시. 필름은 언제나, 라이브 포토카드는 Live Photo 영상이 있는 사진이 있을 때만 움직일 수 있다.
+        /// Live Photo가 아닌 칸은 정지 인화 그대로 멈춰 있다(확대·축소로 움직이는 척하지 않는다).
+        public var canMove: Bool {
+            guard isReady else { return false }
+            guard photos != nil else { return true }
+            return outputPhotoIndices.contains(where: photoHasLiveMotion)
+        }
 
         /// 버튼 문구·상태 줄·저장 경로를 고르는 단일 기준.
         public var isMotionOutput: Bool { motion.isOn && canMove }
 
-        /// 움직이는 결과에서 Live Photo 움직임 대신 천천히 확대·축소되는 사진 번호(1부터).
-        public var zoomPhotoNumbers: [Int] {
+        /// 움직이는 결과에서 멈춰 있는 사진 번호(1부터). Live Photo가 아니거나 쌍 영상을 받지 못한 사진이다.
+        public var stillPhotoNumbers: [Int] {
             guard isMotionOutput, !motion.isLoading else { return [] }
             return outputPhotoIndices.filter { !photoHasLiveMotion($0) }.map { $0 + 1 }
         }
@@ -817,8 +822,11 @@ public struct FilmStillFeature {
                 guard state.motion.isLoading, let photos = state.photos else { return .none }
                 state.motion.isLoading = false
                 let live = clips.filter { id, _ in photos.index(of: id).map(photos.isLive) ?? false }
-                if state.motion.clips == nil, !live.isEmpty, live.allSatisfy({ $0.value == nil }) {
-                    // Live Photo를 하나도 받지 못했다(대개 오프라인). 다음에 칩이나 `길이 조절`을 누르면 다시 불러온다.
+                let received = state.motion.clips?.values.contains { $0 != nil } ?? false
+                if !received, !live.isEmpty, live.allSatisfy({ $0.value == nil }) {
+                    // Live Photo 영상을 하나도 받지 못했다(대개 오프라인). 움직일 칸이 없으니 칩을 끄고,
+                    // 다음에 칩이나 `길이 조절`을 누르면 다시 불러온다. 사진 확인 화면이 일반 사진의 빈 항목만
+                    // 넘긴 경우도 받은 영상이 없는 것으로 본다.
                     if state.motion.isOn { state.motion.loadFailed = true }
                     state.motion.isOn = false
                     if state.trimPending != nil {

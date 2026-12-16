@@ -92,30 +92,21 @@ extension FilmStillRenderer {
                 let composition = try fullFrameComposition(cell.still, format: request.format,
                                                            grade: strip.frames[index].grade ?? request.grade,
                                                            cover: request.cover, page: index + 1, pageCount: keys.count)
-                return page(String(format: "ChalNa-%02d", index + 1), composition: composition, cells: [cell],
-                            firstSlot: index)
+                return page(String(format: "ChalNa-%02d", index + 1), composition: composition, cells: [cell])
             }
         }
     }
 
     /// 한 장의 칸들이 저마다의 주기로 반복하도록 계획한다. 영상 한 바퀴는 주기들의 최소공배수다.
-    /// 반복할 영상이 없는 칸(일반 사진, 너무 짧은 장면)은 한 바퀴를 나누어떨어지게 하는 주기로 천천히
-    /// 확대했다 돌아온다. 그런 칸만 있으면 주기는 3초다.
-    /// `firstSlot` 은 첫 칸의 확대 기준점 순서다. 연작은 장마다 한 칸이라 장 순서를 넘긴다.
-    private func page(_ name: String, composition: PrintComposition, cells: [MotionCell],
-                      firstSlot: Int = 0) -> MotionPage {
+    /// 반복할 영상이 없는 칸(Live Photo가 아닌 사진, 쌍 영상을 받지 못한 Live Photo, 너무 짧은 장면)은
+    /// 정지 인화의 칸 그대로 멈춰 있다. 영상이 없는데 확대·축소로 움직이는 척하지 않는다.
+    private func page(_ name: String, composition: PrintComposition, cells: [MotionCell]) -> MotionPage {
         let timing = MotionLoop.timing(longest: cells.map { cell in
             cell.clip == nil ? nil : MotionLoop.period(available: cell.range.count)
         })
         let plans = zip(cells, timing.periods).map { cell, period -> MotionLoopPlan? in
             guard cell.clip != nil, let period else { return nil }
             return MotionLoop.plan(range: cell.range, key: cell.key, period: period)
-        }
-        let drifts = zip(plans, composition.cells).enumerated().map { slot, pair -> MotionDrift? in
-            let (plan, cell) = pair
-            guard plan == nil else { return nil }
-            let visible = cell.visible.isEmpty || cell.visible.isNull ? cell.reference : cell.visible
-            return MotionDrift(visible: visible, slot: firstSlot + slot, period: timing.driftPeriod)
         }
         let fps = Double(MotionLoop.fps)
         let windows = zip(cells, plans).map { cell, plan -> ClosedRange<Double>? in
@@ -126,7 +117,7 @@ extension FilmStillRenderer {
             name: name, composition: composition,
             streams: {
                 cells.indices.map {
-                    MotionCellStream(still: cells[$0].still, clip: cells[$0].clip, plan: plans[$0], drift: drifts[$0])
+                    MotionCellStream(still: cells[$0].still, clip: cells[$0].clip, plan: plans[$0])
                 }
             },
             timing: timing,
@@ -385,10 +376,11 @@ extension FilmStillRenderer {
         let height = page.composition.canvas.height
         let streams = (try? page.streams()) ?? []
         let fps = Double(MotionLoop.fps)
-        let cells = zip(zip(page.composition.cells, streams), page.timing.cellPeriods)
+        // 멈춘 칸은 넣지 않는다. 검사 도구가 그 자리를 정지 영역으로 본다.
+        let cells = zip(zip(page.composition.cells, streams), page.timing.periods)
             .compactMap { pair, period -> (rect: [Double], period: Double)? in
                 let (cell, stream) = pair
-                guard stream.moves else { return nil }
+                guard stream.moves, let period else { return nil }
                 let rect = cell.movingRect
                 return ([rect.minX, height - rect.maxY, rect.width, rect.height].map(Double.init), Double(period) / fps)
             }

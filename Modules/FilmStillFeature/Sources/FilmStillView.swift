@@ -234,13 +234,13 @@ public struct FilmStillView: View {
         VStack(spacing: 12) {
             StillTools(store: store)
                 .disabled(isSaving)
-            if !store.zoomPhotoNumbers.isEmpty {
-                let numbers = store.zoomPhotoNumbers.map(String.init).joined(separator: "·")
-                Text("\(numbers)번은 Live Photo 움직임이 없어 천천히 확대·축소돼요")
+            if !store.stillPhotoNumbers.isEmpty {
+                let numbers = store.stillPhotoNumbers.map(String.init).joined(separator: "·")
+                Text("\(numbers)번은 Live Photo 영상이 없어 멈춰 있어요")
                     .font(ChalNaTypography.label)
                     .foregroundStyle(ChalNaColor.textSecondary)
                     .multilineTextAlignment(.center)
-                    .accessibilityIdentifier("filmStill.zoomPhotos")
+                    .accessibilityIdentifier("filmStill.stillPhotos")
             }
             if store.isLayoutEditing {
                 PrintLayoutControls(store: store)

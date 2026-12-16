@@ -50,7 +50,9 @@ private struct PhotoPrintFlow: View {
     @State private var store = Store(initialState: PrintPhotoPicking.State()) { PrintPhotoPicking() }
 
     var body: some View {
-        Group {
+        // `Group` 에 붙인 수정자는 안의 뷰마다 붙어, 확인 화면이 편집기로 바뀔 때도 `onDisappear` 가 불릴 수 있다.
+        // 그러면 편집기가 쓸 쌍 영상 폴더가 지워지므로 전체 화면이 닫힐 때만 불리도록 한 겹으로 감싼다.
+        ZStack {
             if let made = store.made {
                 FilmStillView(photos: made.photos, clips: made.clips)
             } else {
