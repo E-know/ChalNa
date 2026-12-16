@@ -9675,23 +9675,6 @@
         }
       }
     },
-    "셔터 앞뒤 1.5초까지 담는 요령" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Capture the 1.5 seconds around the shutter"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "シャッター前後の1.5秒まで残すコツ"
-          }
-        }
-      }
-    },
     "셔터 앞뒤의 소리가 같이 녹음돼요." : {
       "extractionState" : "manual",
       "localizations" : {

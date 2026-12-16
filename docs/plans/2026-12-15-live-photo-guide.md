@@ -50,9 +50,9 @@
 
 ## 사용 흐름
 
-1. 홈의 **촬영 안내 줄**을 누른다. 빈 보관함에서는 안내 문구 바로 아래에, 필름이 있으면 목록 맨 아래에 있다.
-2. 안내가 시트로 올라온다. 맨 위에 한 줄 요약, 이어서 **찍는 법**(그림 + 3단계), **잘 찍는 법**(움직이는 그림 + 4가지), **Live Photo가 켜지지 않을 때**(2가지) 순서다.
-3. 아래로 훑어 읽고 **확인** 또는 닫기를 누르면 홈으로 돌아간다.
+1. 홈 내비게이션 바 오른쪽의 **전구 버튼**(설정 왼쪽)을 누른다. 보관함이 비어 있든 필름이 있든 같은 자리에 있다.
+2. 안내 화면이 홈 위로 푸시된다(시트 아님). 맨 위에 한 줄 요약, 이어서 **찍는 법**(그림 + 3단계), **잘 찍는 법**(움직이는 그림 + 4가지), **Live Photo가 켜지지 않을 때**(2가지) 순서다.
+3. 아래로 훑어 읽고 시스템 뒤로 가기(버튼 또는 가장자리 쓸기)로 홈에 돌아간다.
 
 ## 필수 기능
 
@@ -62,14 +62,14 @@
 | 진입 — 필름이 있을 때 | 스크롤 내용의 맨 아래(이전 필름 목록 뒤)에 둔다. 펼친 화면(두 열)에서는 오른쪽 열의 맨 아래다 |
 | 진입 — 불러오는 중·실패 | 줄을 보이지 않는다(보관함 상태가 먼저다) |
 | 안내 줄 | `surface` 바탕의 모서리 6pt 카드. 왼쪽 Live Photo 기호, 제목 `Live Photo 찍는 법`, 설명 `셔터 앞뒤 1.5초까지 담는 요령`, 오른쪽 `>` . 줄 전체가 버튼이고 높이 64pt 이상 |
-| 표시 | `.sheet`(큰 높이), 안에 `NavigationStack`. 제목은 `navigationTitle`(inline), 닫기는 다른 시트와 같은 `ToolbarItem(placement: .cancellationAction)`(`닫기`, `xmark`). 아래 고정 영역에 `확인`(primary, lg, 전체 폭) |
+| 표시 | 홈의 `NavigationStack`에 푸시한다(`AppFeature.Path.livePhotoGuide`). 제목은 `navigationTitle`(inline), 닫기는 시스템 뒤로 가기다. 아래 `확인` 버튼과 `닫기` 버튼은 두지 않는다. |
 | 요약 | `Live Photo는 셔터를 누르기 1.5초 전부터 누른 뒤 1.5초까지, 3초를 소리와 함께 담아요.` |
 | 찍는 법 그림 | 카메라 화면 그림. 위쪽 Live Photo 버튼을 흰 고리로 표시하고, 아래에 `켜짐`·`꺼짐` 두 상태를 나란히 보인다 |
 | iOS 버전 | 실행 중인 iOS가 26 이상이면 버튼을 **위쪽 가운데·노란색**으로 그리고, 2단계 아래에 “버튼이 보이지 않으면…” 도움말을 붙인다. iOS 18이면 **오른쪽 위·흰색**으로 그리고 도움말을 붙이지 않는다 |
 | 잘 찍는 법 그림 | 셔터를 누르면 노란 `LIVE` 표시가 떠서 1.5초 뒤 사라지는 모습을 반복한다. 그림 아래 띠는 `누르기 전 1.5초 · 셔터 · 누른 뒤 1.5초`이고 지금 위치가 움직인다. 뒤 절반은 노란색이다 |
 | 동작 줄이기 | `accessibilityReduceMotion`이면 그림을 움직이지 않는다. `LIVE` 표시가 떠 있는 순간(누른 뒤 0.75초)에 멈춘 그림을 보인다 |
 | 첫 번째 요령 강조 | `LIVE 표시가 사라질 때까지 그대로`는 네 요령 중 맨 위이고, 제목을 강조색으로 쓴다 |
-| 큰 글자 | 시트 내용에 `...accessibility1` 상한을 건다(프레젠테이션 경계에서 상한이 끊긴다). 그림은 글자 크기에 따라 커지지 않고, 글은 줄바꿈된다 |
+| 큰 글자 | 스택에 올린 화면이라 `RootView`의 `...accessibility1` 상한을 물려받는다. 그림은 글자 크기에 따라 커지지 않고, 글은 줄바꿈된다. |
 | 접근성 | 그림은 하나의 요소로 읽고 설명을 붙인다. 구역 제목은 머리말 특성이다. 단계는 `1단계, …`처럼 번호와 함께 읽는다. 안내 줄은 제목과 설명을 한 번에 읽는 버튼이다 |
 | 언어 | 한국어·영어·일본어. 그림 안의 `LIVE`는 카메라 화면 글자 그대로라 번역하지 않는다 |
 | 분석 | 안내를 열 때 `live_photo_guide_opened`(`source`: `home_empty` / `home`)를 남긴다 |
@@ -122,7 +122,7 @@
 
 - 안내는 `FilmStillFeature`에 둔다. 홈이 이미 이 모듈의 사진 시작 버튼을 쓰고 있고, 나중에 편집기 안에서도 같은 안내를 열 수 있다(기능 모듈끼리 서로 import하지 않는 규칙을 지킨다).
   - `LivePhotoGuide.swift` — 카메라 화면 종류(`CameraStyle`), 그림의 시간표(`CaptureLoop`). UI 없음
-  - `LivePhotoGuideView.swift` — 안내 화면, `LivePhotoGuideRow`(홈의 줄), `LivePhotoGuidePresentation`(시트와 큰 글자 상한)
+  - `LivePhotoGuideView.swift` — 안내 화면, `LivePhotoGuideFeature`(상태 없는 스택 칸)
   - `LivePhotoGuideCamera.swift` — 카메라 화면 그림 두 가지
 - `HomeFeature`는 `showsLivePhotoGuide` 상태와 `livePhotoGuideTapped` / `livePhotoGuidePresented(Bool)` 액션을 갖는다. 분석 이벤트는 리듀서가 남긴다.
 - 카메라의 `LIVE` 노란색은 `ChalNaColor.liveIndicator`(#FFD60A) 한 곳에 둔다. 그림 전용이고 UI 강조색으로 쓰지 않는다.
@@ -137,8 +137,8 @@
 ## 검증
 
 - `FilmStillFeatureTests/LivePhotoGuideTests` — iOS 버전별 카메라 화면 종류, 시간표의 경계(셔터 직전·직후, 끝, 쉬는 구간, 접힘), 동작 줄이기 순간에 `LIVE` 표시가 떠 있는지.
-- `ChalNaUITests/LivePhotoGuideUITests` — 빈 보관함에서 안내 줄 → 시트 → `확인`으로 닫히는지(도달성).
-- 같은 UI 테스트의 `testGuideRowStaysPutAfterClosingGuideInLongLibrary` — 필름이 화면보다 길게 쌓인 보관함에서 안내를 닫은 뒤에도 안내 줄이 그 자리에 있는지. 홈 목록이 `VStack` 안의 `LazyVStack`이던 때에는 필름 12편에서 안내 줄이 마지막 필름 자리에 놓였다가 닫을 때 밀려났다. 목록을 `ScrollView` 바로 아래의 `LazyVStack` 하나로 펴서 고쳤다(보관함이 짧은 기기에서는 건너뜀).
+- `ChalNaUITests/LivePhotoGuideUITests` — 홈의 전구 버튼 → 안내 화면 → 뒤로 가기(도달성), 가장 큰 글자, 영어·일본어 제목.
+- 처음에는 안내가 홈 목록 끝의 줄 + 시트였다. 2026-12-16에 내비게이션 바의 전구 버튼 + 푸시로 바꿨다(Figma 시안은 줄 + 시트 그대로다). 그때 고친 홈 목록 구조(`ScrollView` 바로 아래 `LazyVStack` 하나)는 유지한다.
 - 시뮬레이터에서 한국어·영어·일본어, 기본 글자와 가장 큰 글자, iOS 18과 최신 iOS를 눈으로 확인한다.
 - `scripts/design-lint.sh` 0건.
 

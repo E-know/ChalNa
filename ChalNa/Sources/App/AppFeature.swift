@@ -7,6 +7,7 @@ import MediaPickerFeature
 import TimelineFeature
 import ExportFeature
 import FilmDetailFeature
+import FilmStillFeature
 import PhotosService
 import SettingsFeature
 
@@ -49,6 +50,7 @@ public struct AppFeature {
         case export(ExportFeature)
         case filmDetail(FilmDetailFeature)
         case clipAdjust(ClipAdjustFeature)
+        case livePhotoGuide(LivePhotoGuideFeature)
     }
 
     @Dependency(\.analyticsTracker) var analyticsTracker
@@ -73,6 +75,9 @@ public struct AppFeature {
                     pushMediaPicker(state: &state)
                 case .settingsRequested:
                     state.settings = SettingsFeature.State()
+                case .livePhotoGuideRequested:
+                    guard state.path.isEmpty, state.settings == nil, !state.showsStudio else { return .none }
+                    state.path.append(.livePhotoGuide(LivePhotoGuideFeature.State()))
                 case let .filmDetailRequested(filmID):
                     state.path.append(.filmDetail(FilmDetailFeature.State(filmID: filmID)))
                     analyticsTracker.log(.filmDetailOpened(filmID: filmID))

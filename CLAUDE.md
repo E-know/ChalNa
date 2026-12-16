@@ -125,11 +125,11 @@ External(SPM): ComposableArchitecture(TCA) · FirebaseAnalytics
 
 ### 촬영 안내 (Live Photo 찍는 법)
 
-- 설계는 `docs/plans/2026-12-15-live-photo-guide.md`다. 홈의 `LivePhotoGuideRow`(빈 보관함에서는 안내 문구 아래, 필름이 있으면 목록 맨 아래)가 `HomeFeature.State.showsLivePhotoGuide`를 켜고, `LivePhotoGuidePresentation`이 시트로 `LivePhotoGuideView`를 띄운다. 세 타입 모두 `FilmStillFeature`에 있어 편집기에도 같은 안내를 붙일 수 있다.
+- 설계는 `docs/plans/2026-12-15-live-photo-guide.md`다. 홈 내비게이션 바 오른쪽의 전구 버튼(`home.livePhotoGuide`, 설정 왼쪽)이 `HomeFeature`의 `.livePhotoGuideRequested` delegate를 내고, `AppFeature`가 `Path.livePhotoGuide`를 스택에 올려 `LivePhotoGuideView`를 **푸시**한다(시트 아님, 닫기는 시스템 뒤로 가기). `LivePhotoGuideFeature`는 상태·동작이 없는 스택 칸이다. 뷰와 리듀서는 `FilmStillFeature`에 있어 편집기에도 같은 안내를 붙일 수 있다.
 - 카메라 그림은 Apple의 화면 그림을 쓰지 않고 SwiftUI로 직접 그린다(`LivePhotoGuideCamera.swift`). 그림은 글자 크기 설정에 따라 커지지 않고, 노란색은 그림 전용 토큰 `ChalNaColor.liveIndicator` 하나다.
 - iOS 26부터 카메라의 Live Photo 버튼 자리와 색이 달라서 `LivePhotoGuide.CameraStyle`이 그림과 2단계 도움말을 고른다. ‘잘 찍는 법’ 그림의 시간표는 순수 타입 `LivePhotoGuide.CaptureLoop`이고 `FilmStillFeatureTests/LivePhotoGuideTests`가 숫자로 검사한다. 동작 줄이기에서는 `LIVE` 표시가 떠 있는 `stillTime`의 멈춘 그림을 보인다.
-- 문구는 스펙의 출처 표에서 확인한 사실만 쓴다. `ChalNaUITests/LivePhotoGuideUITests`는 홈 → 시트 → 닫기의 도달성, 가장 큰 글자에서 `확인`이 화면 안에 있는지, 영어·일본어 제목, 필름이 화면보다 길게 쌓인 보관함에서 안내를 닫은 뒤에도 안내 줄이 그 자리에 있는지(보관함이 짧으면 건너뜀)를 확인한다.
-- **홈의 필름 목록은 `ScrollView` 바로 아래의 `LazyVStack` 하나다**(대표 필름 · 이전 필름 줄 · 안내 줄이 모두 그 직계 자식, 구역 간격은 줄의 위쪽 여백). `VStack` 안에 `LazyVStack`을 따로 두면 그 높이가 어림값으로 남아, 필름 12편에서 목록 끝의 안내 줄이 마지막 필름 자리에 놓였다가 화면이 다시 그려질 때 아래로 밀려났다(실측). 목록 아래에 줄을 더할 때는 같은 스택에 넣는다. 안내 줄은 가까이 스크롤해야 만들어지므로 UI 테스트는 `exists && isHittable`로 찾는다.
+- 문구는 스펙의 출처 표에서 확인한 사실만 쓴다. `ChalNaUITests/LivePhotoGuideUITests`는 홈의 전구 버튼 → 안내 화면 → 뒤로 가기의 도달성, 가장 큰 글자에서 뒤로 가기와 첫 그림이 화면 안에 있는지, 영어·일본어 제목을 확인한다.
+- **홈의 필름 목록은 `ScrollView` 바로 아래의 `LazyVStack` 하나다**(대표 필름 · 이전 필름 줄이 모두 그 직계 자식, 구역 간격은 줄의 위쪽 여백). `VStack` 안에 `LazyVStack`을 따로 두면 그 높이가 어림값으로 남아, 필름 12편에서 목록 아래에 둔 줄이 마지막 필름 자리에 놓였다가 화면이 다시 그려질 때 아래로 밀려났다(안내가 목록 끝의 줄이던 때 실측). 목록 아래에 줄을 더할 때는 같은 스택에 넣는다.
 
 ### 런타임 흐름 (반드시 숙지)
 1. `ChalNaApp`(`@main`) `init` 에서 **Firebase 설정 + TCA dependency override + 저장 언어 적용(`AppLanguageStore` 초기화) + 구 설정 키 정리(`RemovedSettingsCleanup.run()`)**:

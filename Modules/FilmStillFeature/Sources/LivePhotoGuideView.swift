@@ -1,10 +1,11 @@
+import ComposableArchitecture
 import DesignSystem
 import SwiftUI
 
 /// Live Photo를 켜고 찍는 법과 앞뒤 1.5초까지 잘 담는 요령.
+/// 내비게이션 스택에 올려 쓰는 화면이라 닫기는 시스템 뒤로 가기가 맡는다.
 /// 설계: `docs/plans/2026-12-15-live-photo-guide.md`
 public struct LivePhotoGuideView: View {
-    @Environment(\.dismiss) private var dismiss
     private let style: LivePhotoGuide.CameraStyle
 
     public init(style: LivePhotoGuide.CameraStyle = .current) {
@@ -12,42 +13,25 @@ public struct LivePhotoGuideView: View {
     }
 
     public var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
-                    Text("Live Photo는 셔터를 누르기 1.5초 전부터 누른 뒤 1.5초까지, 3초를 소리와 함께 담아요.")
-                        .font(ChalNaTypography.body)
-                        .foregroundStyle(ChalNaColor.textPrimary)
-                    howToShoot
-                    howToShootWell
-                    Divider()
-                    whenUnavailable
-                }
-                .frame(maxWidth: 520, alignment: .leading)
-                .padding(.horizontal, 24)
-                .padding(.top, 8)
-                .padding(.bottom, 24)
-                .frame(maxWidth: .infinity)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 28) {
+                Text("Live Photo는 셔터를 누르기 1.5초 전부터 누른 뒤 1.5초까지, 3초를 소리와 함께 담아요.")
+                    .font(ChalNaTypography.body)
+                    .foregroundStyle(ChalNaColor.textPrimary)
+                howToShoot
+                howToShootWell
+                Divider()
+                whenUnavailable
             }
-            .chalNaScreen()
-            .navigationTitle("Live Photo 찍는 법")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("닫기", systemImage: "xmark") { dismiss() }
-                        .accessibilityIdentifier("livePhotoGuide.close")
-                }
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                ChalNaBottomBar {
-                    Button("확인") { dismiss() }
-                        .buttonStyle(.chalNa(.primary, size: .lg, fillWidth: true))
-                        .frame(maxWidth: 520)
-                        .frame(maxWidth: .infinity)
-                        .accessibilityIdentifier("livePhotoGuide.done")
-                }
-            }
+            .frame(maxWidth: 520, alignment: .leading)
+            .padding(.horizontal, 24)
+            .padding(.top, 8)
+            .padding(.bottom, 24)
+            .frame(maxWidth: .infinity)
         }
+        .chalNaScreen()
+        .navigationTitle("Live Photo 찍는 법")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     // MARK: - 찍는 법
@@ -175,73 +159,27 @@ public struct LivePhotoGuideView: View {
     }
 }
 
-/// 홈에서 촬영 안내를 여는 줄. 제목과 설명을 한 번에 읽는 버튼이다.
-public struct LivePhotoGuideRow: View {
-    private let action: () -> Void
+/// 홈의 내비게이션 스택에 올리는 촬영 안내 화면. 상태와 동작이 없어 스택의 한 칸 역할만 한다.
+@Reducer
+public struct LivePhotoGuideFeature {
+    public init() {}
 
-    public init(action: @escaping () -> Void) {
-        self.action = action
+    @ObservableState
+    public struct State: Equatable {
+        public init() {}
     }
 
-    public var body: some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                ChalNaIcon(.livePhoto, size: 20)
-                    .foregroundStyle(ChalNaColor.textPrimary)
-                    .padding(8)
-                    .background(ChalNaColor.bg, in: Circle())
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Live Photo 찍는 법")
-                        .font(ChalNaTypography.headline)
-                        .foregroundStyle(ChalNaColor.textPrimary)
-                    Text("셔터 앞뒤 1.5초까지 담는 요령")
-                        .font(ChalNaTypography.caption)
-                        .foregroundStyle(ChalNaColor.textSecondary)
-                }
-                .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-                ChalNaIcon(.chevronRight, size: 13)
-                    .foregroundStyle(ChalNaColor.textSecondary)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-            .background(ChalNaColor.surface, in: RoundedRectangle(cornerRadius: ChalNaRadius.sm))
-            .contentShape(RoundedRectangle(cornerRadius: ChalNaRadius.sm))
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("home.livePhotoGuide")
-    }
-}
+    public enum Action {}
 
-/// 홈의 가로·세로 레이아웃이 바뀌어도 안내 시트는 같은 위치에서 유지한다.
-/// 글자 크기 상한은 프레젠테이션 경계를 넘지 못하므로 시트 내용에 다시 건다.
-public struct LivePhotoGuidePresentation: ViewModifier {
-    @Binding private var isPresented: Bool
-
-    public init(isPresented: Binding<Bool>) {
-        _isPresented = isPresented
-    }
-
-    public func body(content: Content) -> some View {
-        content
-            .sheet(isPresented: $isPresented) {
-                LivePhotoGuideView()
-                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-            }
+    public var body: some ReducerOf<Self> {
+        EmptyReducer()
     }
 }
 
 #Preview("iOS 26 이상") {
-    LivePhotoGuideView(style: .indicators)
+    NavigationStack { LivePhotoGuideView(style: .indicators) }
 }
 
 #Preview("iOS 18") {
-    LivePhotoGuideView(style: .topBar)
-}
-
-#Preview("홈의 줄") {
-    LivePhotoGuideRow {}
-        .padding(24)
-        .background(ChalNaColor.bg)
+    NavigationStack { LivePhotoGuideView(style: .topBar) }
 }

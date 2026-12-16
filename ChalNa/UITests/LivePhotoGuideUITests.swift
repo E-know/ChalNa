@@ -1,6 +1,6 @@
 import XCTest
 
-/// 홈의 촬영 안내 줄 → 안내 시트 → 닫기까지의 도달성.
+/// 홈 오른쪽 위의 촬영 팁 버튼 → 안내 화면(스택에 올림) → 뒤로 가기까지의 도달성.
 /// devMock 은 사진 권한 없이 홈에 도달하기 위한 것일 뿐 시각 검증 채널이 아니다.
 /// 그림의 시간표는 `FilmStillFeatureTests/LivePhotoGuideTests` 가 숫자로 검사한다.
 @MainActor
@@ -19,31 +19,26 @@ final class LivePhotoGuideUITests: XCTestCase {
         return app
     }
 
-    private func guideRow(in app: XCUIApplication) -> XCUIElement {
+    private func tipButton(in app: XCUIApplication) -> XCUIElement {
         app.buttons["home.livePhotoGuide"].firstMatch
     }
 
-    /// 홈이 그려질 때까지 기다린다. 필름이 많으면 안내 줄은 목록 맨 아래에 있어, 가까이 스크롤하기 전에는 없다.
-    private func waitForHome(_ app: XCUIApplication) {
-        let row = guideRow(in: app)
-        let latest = app.buttons["home.latestFilm"].firstMatch
-        let deadline = Date().addingTimeInterval(12)
-        while !(row.exists || latest.exists), Date() < deadline {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
-        }
-        XCTAssertTrue(row.exists || latest.exists, app.debugDescription)
+    private func illustration(in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)["livePhotoGuide.buttonIllustration"]
     }
 
-    private func isReachable(_ row: XCUIElement) -> Bool { row.exists && row.isHittable }
+    /// 안내 화면에서는 내비게이션 바의 첫 버튼이 시스템 뒤로 가기다.
+    private func backButton(in app: XCUIApplication) -> XCUIElement {
+        app.navigationBars.buttons.firstMatch
+    }
 
     private func openGuide(in app: XCUIApplication) {
-        waitForHome(app)
-        let row = guideRow(in: app)
-        for _ in 0..<10 where !isReachable(row) { app.swipeUp() }
-        XCTAssertTrue(isReachable(row), "홈의 촬영 안내 줄을 누를 수 있어야 한다")
-        attach("home-live-photo-guide-row", app)
-        row.tap()
-        XCTAssertTrue(app.buttons["livePhotoGuide.done"].waitForExistence(timeout: 5), app.debugDescription)
+        let tip = tipButton(in: app)
+        XCTAssertTrue(tip.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertTrue(tip.isHittable, "홈 오른쪽 위의 촬영 팁 버튼을 누를 수 있어야 한다")
+        attach("home-live-photo-tip-button", app)
+        tip.tap()
+        XCTAssertTrue(illustration(in: app).waitForExistence(timeout: 5), app.debugDescription)
     }
 
     private func attach(_ name: String, _ app: XCUIApplication) {
@@ -53,13 +48,12 @@ final class LivePhotoGuideUITests: XCTestCase {
         add(shot)
     }
 
-    func testGuideOpensFromHomeAndClosesWithDone() {
+    func testGuidePushesFromHomeTipButtonAndGoesBack() {
         let app = launch()
         openGuide(in: app)
 
-        let row = guideRow(in: app)
         XCTAssertTrue(app.staticTexts["찍는 법"].exists)
-        XCTAssertTrue(app.descendants(matching: .any)["livePhotoGuide.buttonIllustration"].exists)
+        XCTAssertFalse(tipButton(in: app).exists, "안내 화면은 시트가 아니라 홈 위에 올라온다")
         attach("live-photo-guide-top", app)
 
         let keyTip = app.descendants(matching: .any)["livePhotoGuide.keyTip"]
@@ -68,50 +62,25 @@ final class LivePhotoGuideUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["livePhotoGuide.captureIllustration"].exists)
         attach("live-photo-guide-tips", app)
 
-        let done = app.buttons["livePhotoGuide.done"]
-        XCTAssertTrue(done.isHittable)
-        done.tap()
-        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(isReachable(row), "닫으면 홈의 보던 자리로 돌아온다")
-    }
-
-    /// 필름이 화면보다 길게 쌓인 보관함에서, 목록 끝의 안내 줄은 안내를 닫은 뒤에도 그 자리에 있어야 한다.
-    /// 목록 높이가 어림값으로 남으면 안내 줄이 마지막 필름 자리에 놓였다가 닫을 때 화면 밖으로 밀려난다(필름 12편에서 실측).
-    /// 보관함이 짧은 기기에서는 건너뛴다.
-    func testGuideRowStaysPutAfterClosingGuideInLongLibrary() throws {
-        let app = launch()
-        waitForHome(app)
-        let row = guideRow(in: app)
-        try XCTSkipIf(isReachable(row), "안내 줄이 스크롤 없이 보이는 보관함에서는 확인할 것이 없습니다.")
-        openGuide(in: app)
-        let done = app.buttons["livePhotoGuide.done"]
-        done.tap()
-        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
-        attach("home-after-closing-guide", app)
-        XCTAssertTrue(isReachable(row), "안내를 닫아도 안내 줄은 보던 자리에 있어야 한다")
-    }
-
-    func testGuideClosesWithToolbarButton() {
-        let app = launch()
-        openGuide(in: app)
-        let close = app.buttons["livePhotoGuide.close"]
-        XCTAssertTrue(close.isHittable)
-        close.tap()
-        XCTAssertTrue(app.buttons["livePhotoGuide.done"].waitForNonExistence(timeout: 5))
+        let back = backButton(in: app)
+        XCTAssertTrue(back.isHittable)
+        back.tap()
+        XCTAssertTrue(tipButton(in: app).waitForExistence(timeout: 5), "뒤로 가면 홈으로 돌아온다")
         XCTAssertTrue(app.buttons["home.newFilm"].isHittable)
     }
 
-    /// 시트 내용의 글자 크기 상한은 프레젠테이션 경계에서 다시 걸어야 한다.
-    /// 가장 큰 글자에서도 아래 `확인`이 화면 안에 있고 누를 수 있어야 한다.
+    /// 스택에 올린 화면은 루트의 글자 크기 상한을 물려받는다.
+    /// 가장 큰 글자에서도 뒤로 가기와 첫 그림이 화면 안에 있어야 한다.
     func testGuideStaysUsableAtLargestTextSize() {
         let app = launch(largeType: true)
         openGuide(in: app)
-        let done = app.buttons["livePhotoGuide.done"]
-        XCTAssertTrue(done.isHittable)
-        XCTAssertTrue(app.windows.firstMatch.frame.contains(done.frame))
+        let back = backButton(in: app)
+        XCTAssertTrue(back.isHittable)
+        XCTAssertTrue(app.windows.firstMatch.frame.contains(back.frame))
+        XCTAssertTrue(illustration(in: app).isHittable)
         attach("live-photo-guide-largest-text", app)
-        done.tap()
-        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+        back.tap()
+        XCTAssertTrue(tipButton(in: app).waitForExistence(timeout: 5))
     }
 
     func testGuideIsLocalizedInEnglishAndJapanese() {

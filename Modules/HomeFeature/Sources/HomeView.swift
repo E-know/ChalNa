@@ -33,7 +33,6 @@ public struct HomeView: View {
                                     LazyVStack(alignment: .leading, spacing: Self.rowGap) {
                                         featuredInfo(latest)
                                         archive(sectionGap: 32)
-                                        livePhotoGuideRow.padding(.top, 32 - Self.rowGap)
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 }
@@ -47,7 +46,6 @@ public struct HomeView: View {
                                     .frame(height: max(0, min((proxy.size.width - 48) * 0.78, proxy.size.height * 0.40)))
                                 featuredInfo(latest).padding(.top, 16 - Self.rowGap)
                                 archive(sectionGap: 16)
-                                livePhotoGuideRow.padding(.top, 16 - Self.rowGap)
                             }
                             .padding(.bottom, 8)
                         }
@@ -72,6 +70,14 @@ public struct HomeView: View {
         .chalNaScreen()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            // 촬영 팁은 설정 왼쪽의 전구 버튼이다. 누르면 안내 화면을 스택에 올린다.
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Live Photo 찍는 법", systemImage: "lightbulb") {
+                    waitingForStudio = false
+                    store.send(.livePhotoGuideTapped)
+                }
+                    .accessibilityIdentifier("home.livePhotoGuide")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("설정", systemImage: "gearshape") {
                     waitingForStudio = false
@@ -81,10 +87,6 @@ public struct HomeView: View {
             }
         }
         .modifier(PhotoPrintPresentation(picking: $pickingPhotos))
-        .modifier(LivePhotoGuidePresentation(isPresented: Binding(
-            get: { store.showsLivePhotoGuide },
-            set: { store.send(.livePhotoGuidePresented($0)) }
-        )))
         .onAppear { store.send(.onAppear) }
         .task { await store.send(.task).finish() }
         .onDisappear {
@@ -133,7 +135,6 @@ public struct HomeView: View {
             VStack(spacing: 16) {
                 ChalNaEmptyState(icon: .film, title: "아직 완성한 필름이 없어요",
                                  message: "사진과 동영상으로 필름을 만들거나\n사진을 한 장에서 세 장까지 인화해 보세요.")
-                livePhotoGuideRow.frame(maxWidth: 420)
                 if !languageStore.isKoreanUI {
                     Text("'찰나'는 아주 짧은 순간이라는 뜻이에요.")
                         .font(ChalNaTypography.label)
@@ -142,14 +143,6 @@ public struct HomeView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 48)
-        }
-    }
-
-    /// Live Photo 찍는 법 안내를 연다. 빈 보관함에서는 안내 문구 아래, 필름이 있으면 목록 맨 아래에 둔다.
-    private var livePhotoGuideRow: some View {
-        LivePhotoGuideRow {
-            waitingForStudio = false
-            store.send(.livePhotoGuideTapped)
         }
     }
 

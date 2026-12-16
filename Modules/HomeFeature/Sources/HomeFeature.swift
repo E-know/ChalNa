@@ -12,7 +12,6 @@ public struct HomeFeature {
         public var films: [ArchivedFilm] = []
         public var isLoading = true
         public var readFailed = false
-        public var showsLivePhotoGuide = false
         public init() {}
     }
 
@@ -27,12 +26,12 @@ public struct HomeFeature {
         case settingsButtonTapped
         case filmTapped(filmID: UUID)
         case livePhotoGuideTapped
-        case livePhotoGuidePresented(Bool)
         case delegate(Delegate)
 
         public enum Delegate: Equatable {
             case newVlogRequested
             case settingsRequested
+            case livePhotoGuideRequested
             case filmDetailRequested(filmID: UUID)
         }
     }
@@ -78,12 +77,8 @@ public struct HomeFeature {
             case let .filmTapped(filmID):
                 return .send(.delegate(.filmDetailRequested(filmID: filmID)))
             case .livePhotoGuideTapped:
-                state.showsLivePhotoGuide = true
                 analyticsTracker.log(.livePhotoGuideOpened(source: state.films.isEmpty ? .homeEmpty : .home))
-                return .none
-            case let .livePhotoGuidePresented(isPresented):
-                state.showsLivePhotoGuide = isPresented
-                return .none
+                return .send(.delegate(.livePhotoGuideRequested))
             case .delegate:
                 return .none
             }
