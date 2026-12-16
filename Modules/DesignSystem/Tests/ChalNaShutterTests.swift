@@ -231,7 +231,7 @@ struct ChalNaShutterTests {
     }
 
     @Test func testTimeline_IsShort() {
-        #expect(ChalNaShutterTimeline.duration < 1.5)
+        #expect(ChalNaShutterTimeline.duration < 1.8)
     }
 
     // MARK: - 런치 스토리보드

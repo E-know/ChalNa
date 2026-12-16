@@ -114,12 +114,12 @@ public struct ChalNaShutterView: View, Animatable {
 }
 
 #Preview("처음") {
-    ChalNaShutterView(progress: 0.4, title: Text(verbatim: "찰나"), invertedTitle: Text(verbatim: "ChalNa"))
+    ChalNaShutterView(progress: 0.35, title: Text(verbatim: "찰나"), invertedTitle: Text(verbatim: "ChalNa"))
         .ignoresSafeArea()
 }
 
 #Preview("닫히는 중") {
-    ChalNaShutterView(progress: 0.62, title: Text(verbatim: "찰나"), invertedTitle: Text(verbatim: "ChalNa"))
+    ChalNaShutterView(progress: 0.55, title: Text(verbatim: "찰나"), invertedTitle: Text(verbatim: "ChalNa"))
         .ignoresSafeArea()
 }
 

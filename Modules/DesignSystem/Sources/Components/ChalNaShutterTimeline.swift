@@ -15,11 +15,11 @@ public enum ChalNaShutterTimeline {
     /// 이름을 읽을 틈.
     static let read: Double = 0.35
     /// 날개가 닫히는 시간. 점점 빨라진다.
-    static let close: Double = 0.28
+    static let close: Double = 0.40
     /// 다 닫힌 채 머무는 시간. 이 사이에 화면이 뒤집힌다.
     static let shut: Double = 0.08
     /// 날개가 다시 열리는 시간. 빠르게 떠나 부드럽게 멎는다.
-    static let open: Double = 0.38
+    static let open: Double = 0.52
 
     /// 날개가 닫히기 시작하는 때(초).
     public static let closeStart: Double = titleIn + read

@@ -63,7 +63,8 @@ struct ChalNaShutterRenderTests {
     }
 
     @Test func testBeforeTheShutter_PaperWithInkTitle() throws {
-        let image = try image(progress: 0.4, size: size)
+        // 날개가 움직이기 직전. 시간표가 바뀌어도 닫히기 전이 되도록 시각에서 값을 구한다.
+        let image = try image(progress: progress(at: ChalNaShutterTimeline.closeStart), size: size)
         #expect(isNear(try pixel(image, x: 4, y: 4), paper))
         // 가운데 줄 어딘가에 먹색 글자가 있다.
         let row = image.height / 2
@@ -116,9 +117,10 @@ struct ChalNaShutterRenderTests {
 
     /// 동작 줄이기: 날개가 없고, 가운데쯤에서 두 화면이 섞여 있다.
     @Test func testWithoutBlades_CrossFades() throws {
-        #expect(isNear(try pixel(try image(progress: 0.4, size: size, movesBlades: false), x: 4, y: 4), paper))
+        let start = progress(at: ChalNaShutterTimeline.closeStart)
+        #expect(isNear(try pixel(try image(progress: start, size: size, movesBlades: false), x: 4, y: 4), paper))
         #expect(isNear(try pixel(try image(progress: 1, size: size, movesBlades: false), x: 4, y: 4), ink))
-        let mid = try image(progress: 0.75, size: size, movesBlades: false)
+        let mid = try image(progress: (start + 1) / 2, size: size, movesBlades: false)
         let corner = try pixel(mid, x: 4, y: 4), other = try pixel(mid, x: mid.width - 5, y: mid.height - 5)
         #expect(corner.r > ink.r + 20 && corner.r < paper.r - 20, "\(corner)")
         // 날개가 있으면 자리마다 밝기가 다르다. 겹침에서는 바탕이 한 색이다.

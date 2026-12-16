@@ -77,7 +77,7 @@ final class SplashUITests: XCTestCase {
     ) -> String {
         let title = app.staticTexts["splash.title"]
         XCTAssertTrue(title.waitForExistence(timeout: 5), app.debugDescription, file: file, line: line)
-        // 셔터가 닫혔다 열리는 데 1.3초쯤 걸린다.
+        // 이름이 나타나 셔터가 닫혔다 열리기까지 1.6초가 걸린다.
         Thread.sleep(forTimeInterval: 2)
         let deadline = Date().addingTimeInterval(4)
         while title.exists, title.label != expected, Date() < deadline {
