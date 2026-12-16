@@ -5549,6 +5549,30 @@
         }
       }
     },
+    "부팅 화면의 앱 이름" : {
+      "comment" : "부팅 화면에서 날개가 다시 열린 뒤에 보이는 앱 이름. 언어마다 그 나라 App Store 의 이름을 쓴다.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChalNa"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ひととき"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "찰나"
+          }
+        }
+      }
+    },
     "사진 공유" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -131,10 +131,10 @@ struct ChalNaShutterTests {
         #expect((40...60).contains(turned), "\(turned)")
     }
 
-    @Test func testSixBlades_OpenAndClosedLikeFour() {
+    @Test func testFourBlades_OpenAndClosedLikeSix() {
         for size in sizes {
-            #expect(!grid(size).contains { ChalNaShutter(size: size, opening: 1, blades: 6).covers($0) })
-            #expect(grid(size).allSatisfy { ChalNaShutter(size: size, opening: 0, blades: 6).covers($0) })
+            #expect(!grid(size).contains { ChalNaShutter(size: size, opening: 1, blades: 4).covers($0) })
+            #expect(grid(size).allSatisfy { ChalNaShutter(size: size, opening: 0, blades: 4).covers($0) })
         }
     }
 

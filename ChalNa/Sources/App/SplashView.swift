@@ -5,7 +5,7 @@ import SwiftUI
 /// 부팅 화면 ‘셔터’.
 ///
 /// 런치 스토리보드가 글자 없는 종이색 화면을 그려 두고, 이 뷰가 같은 그림으로 시작한다. ‘찰나’가
-/// 나타나고, 날개 네 장이 가운데로 닫혔다 열리면 화면이 먹색으로 뒤집히며 이름이 쓰는 언어의
+/// 나타나고, 조리개 날개가 가운데로 닫혔다 열리면 화면이 먹색으로 뒤집히며 이름이 쓰는 언어의
 /// 앱 이름으로 바뀐다. 첫 프레임이 스토리보드와 같아야 넘어가는 순간이 보이지 않으므로
 /// `progress` 는 반드시 0 에서 출발한다.
 struct SplashView: View {
@@ -16,11 +16,12 @@ struct SplashView: View {
         ChalNaShutterView(
             progress: progress,
             // 닫히기 전은 어느 언어에서나 ‘찰나’, 다시 열린 뒤는 앱에서 고른 언어의 이름이다
-            // (문자열 카탈로그의 `찰나` 항목: 영어·일본어 ChalNa). 고른 적이 없으면 기기 언어를 따른다.
-            // 이 뷰는 RootView 바깥이라 `\.locale` 환경값을 받지 못한다. `Text("찰나")` 로 두면
+            // (문자열 카탈로그의 `부팅 화면의 앱 이름` 항목: 한국어 찰나, 영어 ChalNa, 일본어 ひととき —
+            // 그 나라 App Store 의 이름이다). 고른 적이 없으면 기기 언어를 따른다.
+            // 이 뷰는 RootView 바깥이라 `\.locale` 환경값을 받지 못한다. `Text` 에 키를 넘기면
             // 기기 언어를 따라가므로 고른 언어의 번들에서 직접 읽는다.
             title: Text(verbatim: "찰나"),
-            invertedTitle: Text(verbatim: String(localized: "찰나", bundle: AppLocalization.bundle)),
+            invertedTitle: Text(verbatim: String(localized: "부팅 화면의 앱 이름", bundle: AppLocalization.bundle)),
             movesBlades: !reduceMotion
         )
         .ignoresSafeArea()

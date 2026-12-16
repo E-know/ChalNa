@@ -147,7 +147,7 @@ struct ChalNaShutterRenderTests {
         ]
         for (index, time) in times.enumerated() {
             try write(String(format: "shutter-%02d", index), at: time)
-            try write(String(format: "six-%02d", index), at: time, blades: 6)
+            try write(String(format: "four-%02d", index), at: time, blades: 4)
         }
         for (index, time) in [closeStart, closing(0.6), shutStart, opening(0.3), duration].enumerated() {
             try write(String(format: "fade-%02d", index), at: time, movesBlades: false)

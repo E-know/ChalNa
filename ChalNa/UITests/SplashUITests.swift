@@ -29,10 +29,24 @@ final class SplashUITests: XCTestCase {
         XCTAssertEqual(settledTitle(in: app, expected: "찰나"), "찰나")
     }
 
+    /// 일본어의 이름은 일본 App Store 의 이름 ‘ひととき’다.
+    func testAppLanguageJapaneseOnKoreanDevice_NameIsTheJapaneseAppName() {
+        continueAfterFailure = false
+        let app = launch(system: "ko", app: "ja")
+        XCTAssertEqual(settledTitle(in: app, expected: "ひととき"), "ひととき")
+        reachHome(in: app)
+    }
+
     /// 앱 언어를 고른 적이 없으면(처음 실행) 기기 언어를 따른다.
     func testNoAppLanguageChosen_NameFollowsTheDeviceLanguage() {
         continueAfterFailure = false
         let app = launch(system: "ja", app: "system")
+        XCTAssertEqual(settledTitle(in: app, expected: "ひととき"), "ひととき")
+    }
+
+    func testNoAppLanguageChosenOnEnglishDevice_NameIsEnglish() {
+        continueAfterFailure = false
+        let app = launch(system: "en", app: "system")
         XCTAssertEqual(settledTitle(in: app, expected: "ChalNa"), "ChalNa")
     }
 

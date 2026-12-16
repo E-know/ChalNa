@@ -5,10 +5,11 @@ import SwiftUI
 /// 날개는 실제 조리개처럼 안쪽 모서리가 둥근 초승달 모양이다. 날개 `index` 는 가운데에서 `normal` 쪽으로
 /// 비켜난 자리에서 들어와, 반지름 `edgeRadius` 인 원(`edgeCircle`)의 **바깥**을 가린다. 구멍은 그 원들이
 /// 겹치는 자리라 모서리가 둥근 다각형이 된다. `opening` 1 이면 구멍이 화면보다 커서 날개가 보이지 않고,
-/// 0 이면 네 장이 가운데에서 맞물린다. 닫히는 동안 날개가 `sweep` 만큼 돌면서 들어와, 화면 모퉁이에서
+/// 0 이면 모든 날개가 가운데에서 맞물린다. 닫히는 동안 날개가 `sweep` 만큼 돌면서 들어와, 화면 모퉁이에서
 /// 사선으로 감겨 든다. 그림(`ChalNaShutterView`)과 테스트가 이 값을 같이 쓴다.
 public struct ChalNaShutter: Equatable, Sendable {
-    public static let bladeCount = 4
+    /// 날개 수. 여섯 장이면 구멍이 둥근 육각형이라 카메라 조리개로 바로 읽힌다.
+    public static let bladeCount = 6
     /// 다 열렸을 때 날개가 놓인 각(도).
     static let restAngle: CGFloat = 18
     /// 닫히는 동안 날개가 도는 각(도).
