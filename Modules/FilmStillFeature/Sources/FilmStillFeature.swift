@@ -57,13 +57,14 @@ public struct FilmStillFeature {
         let id: Int
         let kind: Kind
     }
-    /// 움직이는 인화. 칩은 화면에만 있고 ‘내 사진 스타일’에 저장하지 않는다.
+    /// 움직이는 인화. ‘내 사진 스타일’에 저장하지 않는다. 필름은 미리보기의 칩으로 켜고 끄며,
+    /// 라이브 포토카드는 칩 없이 늘 켜져 있다 — Live Photo 영상은 언제나 재생한다(2026-12-16 사용자 결정).
     struct Motion: Equatable, Sendable {
         var isOn = false
         /// 사진 ID별 Live Photo 쌍 영상. nil 이면 아직 불러오지 않았고, 값이 nil이면 받지 못한 사진이다.
         var clips: [UUID: URL?]?
         var isLoading = false
-        /// 모든 Live Photo를 불러오지 못해 칩을 다시 끈 상태.
+        /// Live Photo 영상을 하나도 받지 못한 상태. 결과는 정지 인화이고 `다시 시도`로 다시 받는다.
         var loadFailed = false
         var output: MotionPrintOutput?
         /// 사진 ID별로 반복할 쌍 영상 구간(`길이 조절`). 없으면 영상 전체다. ‘내 사진 스타일’에 저장하지 않는다.
@@ -247,7 +248,7 @@ public struct FilmStillFeature {
             photoIDs.filter { motion.clips?[$0] == nil }
         }
 
-        /// 칩 표시. 필름은 언제나, 라이브 포토카드는 Live Photo 영상이 있는 사진이 있을 때만 움직일 수 있다.
+        /// 필름은 언제나, 라이브 포토카드는 Live Photo 영상이 있는 사진이 있을 때만 움직일 수 있다.
         /// Live Photo가 아닌 칸은 정지 인화 그대로 멈춰 있다(확대·축소로 움직이는 척하지 않는다).
         public var canMove: Bool {
             guard isReady else { return false }
@@ -256,7 +257,10 @@ public struct FilmStillFeature {
         }
 
         /// 버튼 문구·상태 줄·저장 경로를 고르는 단일 기준.
-        public var isMotionOutput: Bool { motion.isOn && canMove }
+        public var isMotionOutput: Bool { motion.isOn && !motion.loadFailed && canMove }
+
+        /// 라이브 포토카드에서 아직 받지 않은 Live Photo 영상을 받아야 하는지.
+        var needsMotionClips: Bool { motion.isOn && canMove && !missingClipIDs.isEmpty }
 
         /// 움직이는 결과에서 멈춰 있는 사진 번호(1부터). Live Photo가 아니거나 쌍 영상을 받지 못한 사진이다.
         public var stillPhotoNumbers: [Int] {
@@ -307,7 +311,7 @@ public struct FilmStillFeature {
         }
 
         /// `clips` 는 사진 확인 화면에서 미리 읽은 쌍 영상이다. 일반 사진은 `nil` 항목이고,
-        /// 받지 못한 Live Photo는 항목이 없어 움직임을 켤 때 다시 읽는다.
+        /// 받지 못한 Live Photo는 항목이 없어 편집기를 열 때 다시 읽는다.
         init(photos: PrintPhotoSet, clips: [UUID: URL?]) {
             self.init(photos: photos)
             if !clips.isEmpty { motion.clips = clips }
@@ -315,6 +319,7 @@ public struct FilmStillFeature {
 
         init(photos: PrintPhotoSet) {
             self.init(input: .photos(photos))
+            motion.isOn = true
             thumbnails = photos.thumbnails
             let frames = photos.images.indices.map { FilmStripFrame(seconds: Double($0)) }
             strip = FilmStripSelection(frames: frames, paper: .light)
@@ -680,7 +685,7 @@ public struct FilmStillFeature {
                     state.trimEditor = LivePhotoTrim(id: id, url: url, range: state.motion.trims[id])
                     return .none
                 }
-                // 쌍 영상은 움직이는 인화를 켤 때와 같은 경로로 한 번만 받는다.
+                // 쌍 영상은 편집기를 열 때와 같은 경로로 한 번만 받는다.
                 state.trimPending = id
                 return state.motion.isLoading ? .none : loadMotion(&state)
 
@@ -695,13 +700,8 @@ public struct FilmStillFeature {
                 let trim = range.flatMap { $0.lowerBound.isFinite && $0.upperBound.isFinite && $0.upperBound > $0.lowerBound ? $0 : nil }
                 let changed = state.motion.trims[id] != trim
                 state.motion.trims[id] = trim
-                // 길이는 움직이는 인화에만 쓰인다. 고르면 영상으로 바로 보여 준다.
-                guard changed || !state.motion.isOn else { return .none }
-                if !state.motion.isOn {
-                    state.motion.isOn = true
-                    state.motion.loadFailed = false
-                    state.saveStatus = .idle
-                }
+                // 길이는 움직이는 인화에만 쓰인다. 바뀐 구간으로 영상을 다시 만든다.
+                guard changed else { return .none }
                 let stop = stopMotion(&state)
                 return .merge(stop, state.missingClipIDs.isEmpty ? renderMotion(&state) : loadMotion(&state))
 
@@ -767,6 +767,12 @@ public struct FilmStillFeature {
                 guard !state.isRendering, state.saveStatus != .saving else { return .none }
                 if state.loadFailed { return state.isReady ? render(&state) : load(&state) }
                 if state.isMotionOutput, state.motion.failed { return renderMotion(&state) }
+                if state.motion.loadFailed {
+                    // 받지 못한 Live Photo 영상을 다시 받는다. 받으면 영상으로 돌아간다.
+                    state.motion.loadFailed = false
+                    state.saveStatus = .idle
+                    return state.needsMotionClips ? loadMotion(&state) : renderMotion(&state)
+                }
                 guard state.saveStatus == .failed || state.saveStatus == .denied else { return .none }
                 return save(&state)
 
@@ -807,15 +813,13 @@ public struct FilmStillFeature {
                               .cancel(id: CancelID.photoLoad))
 
             case .motionToggled:
-                guard state.canEdit, state.canMove else { return .none }
+                // 칩은 필름에만 있다. 라이브 포토카드는 늘 움직인다.
+                guard state.photos == nil, state.canEdit, state.canMove else { return .none }
                 state.motion.isOn.toggle()
                 state.motion.loadFailed = false
                 // 저장 결과는 이전 종류(사진 또는 영상)의 것이다.
                 state.saveStatus = .idle
                 guard state.motion.isOn else { return stopMotion(&state) }
-                if state.photos != nil, !state.missingClipIDs.isEmpty {
-                    return loadMotion(&state)
-                }
                 return renderMotion(&state)
 
             case let .motionLoaded(clips):
@@ -824,11 +828,10 @@ public struct FilmStillFeature {
                 let live = clips.filter { id, _ in photos.index(of: id).map(photos.isLive) ?? false }
                 let received = state.motion.clips?.values.contains { $0 != nil } ?? false
                 if !received, !live.isEmpty, live.allSatisfy({ $0.value == nil }) {
-                    // Live Photo 영상을 하나도 받지 못했다(대개 오프라인). 움직일 칸이 없으니 칩을 끄고,
-                    // 다음에 칩이나 `길이 조절`을 누르면 다시 불러온다. 사진 확인 화면이 일반 사진의 빈 항목만
-                    // 넘긴 경우도 받은 영상이 없는 것으로 본다.
-                    if state.motion.isOn { state.motion.loadFailed = true }
-                    state.motion.isOn = false
+                    // Live Photo 영상을 하나도 받지 못했다(대개 오프라인). 움직일 칸이 없으니 정지 인화로 두고
+                    // 실패를 알린다. 받은 것으로 기록하지 않으므로 `다시 시도`·`길이 조절`·사진 바꾸기에서 다시 받는다.
+                    // 사진 확인 화면이 일반 사진의 빈 항목만 넘긴 경우도 받은 영상이 없는 것으로 본다.
+                    state.motion.loadFailed = true
                     if state.trimPending != nil {
                         state.trimPending = nil
                         state.trimFailed = true
@@ -836,6 +839,11 @@ public struct FilmStillFeature {
                     return .none
                 }
                 state.motion.clips = (state.motion.clips ?? [:]).merging(clips) { $1 }
+                if state.motion.loadFailed {
+                    // 실패한 뒤 `길이 조절`이 영상을 받아 왔다. 정지 인화의 저장 결과는 지운다.
+                    state.motion.loadFailed = false
+                    state.saveStatus = .idle
+                }
                 if let id = state.trimPending {
                     if let entry = state.motion.clips?[id] {
                         state.trimPending = nil
@@ -852,7 +860,9 @@ public struct FilmStillFeature {
                     }
                 }
                 // 불러오는 사이에 사진이 바뀌었으면 새 사진만 이어서 불러온다.
-                if state.motion.isOn || state.trimPending != nil, !state.missingClipIDs.isEmpty { return loadMotion(&state) }
+                if state.needsMotionClips || (state.trimPending != nil && !state.missingClipIDs.isEmpty) {
+                    return loadMotion(&state)
+                }
                 return renderMotion(&state)
 
             case let .motionProgress(id, value):
@@ -925,7 +935,10 @@ public struct FilmStillFeature {
         if let photos = state.photos {
             state.source = makePhotoSource(photos)
             let frame = render(&state)
-            return state.isGrading ? .merge(frame, refreshSwatches(&state)) : frame
+            let swatches = state.isGrading ? refreshSwatches(&state) : .none
+            // 정지 미리보기를 만드는 동안 Live Photo 영상을 받아 두고, 둘 다 끝나면 바로 영상을 만든다.
+            let motion = state.needsMotionClips ? loadMotion(&state) : .none
+            return .merge(frame, swatches, motion)
         }
         guard let url = state.url else { return .none }
         let source = makeSource(url)
@@ -989,7 +1002,7 @@ public struct FilmStillFeature {
         return .cancel(id: CancelID.motion)
     }
 
-    /// 사진 입력에서 칩을 켤 때 아직 불러오지 않은 Live Photo의 쌍 영상만 불러온다.
+    /// 라이브 포토카드에서 아직 불러오지 않은 Live Photo의 쌍 영상만 불러온다.
     /// 편집과 무관하게 끝까지 불러온다. 이미 받은 사진의 영상은 다시 받지 않는다.
     private func loadMotion(_ state: inout State) -> Effect<Action> {
         guard !state.motion.isLoading, let source = state.source, let photos = state.photos else { return .none }
@@ -1019,7 +1032,9 @@ public struct FilmStillFeature {
         refreshLayout(&state, reset: countChanged)
         let frame = render(&state)
         let swatches = state.isGrading ? refreshSwatches(&state) : .none
-        let motion = state.motion.isOn && !state.missingClipIDs.isEmpty ? loadMotion(&state) : .none
+        // 영상을 받지 못했던 뒤라도 새 묶음에서 다시 받아 본다.
+        if state.needsMotionClips { state.motion.loadFailed = false }
+        let motion = state.needsMotionClips ? loadMotion(&state) : .none
         return .merge(frame, swatches, motion)
     }
 

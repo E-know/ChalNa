@@ -340,8 +340,8 @@ final class PhotoPrintUITests: XCTestCase {
         }
     }
 
-    /// Live Photo 두 장과 일반 사진 한 장을 Live, 일반, Live 순서로 고른다. Live Photo 칸만 영상으로 움직인다.
-    /// 일반 사진 칸은 멈춰 있고 안내 문구에 번호가 나온다(멈춤은 `MotionPrintRendererTests` 가 픽셀로 확인한다).
+    /// Live Photo 두 장과 일반 사진 한 장을 Live, 일반, Live 순서로 고른다. 칩 없이 곧바로 Live Photo 칸만 영상으로
+    /// 움직인다. 일반 사진 칸은 멈춰 있고 안내 문구에 번호가 나온다(멈춤은 `MotionPrintRendererTests` 가 픽셀로 확인한다).
     /// 시뮬레이터 보관함에 Live Photo가 없으면 건너뛴다(대표 JPEG와 쌍 MOV를 `simctl addmedia`로 넣는다).
     func testLivePhotosMoveAndPlainPhotoStaysStillInTheStrip() throws {
         let options = PHFetchOptions()
@@ -359,18 +359,15 @@ final class PhotoPrintUITests: XCTestCase {
         pick(try XCTUnwrap(onScreenPlain, "Live Photo 근처에 일반 사진이 없습니다."), in: app)
         pick(live.element(boundBy: 1), in: app)
         confirmPicker(in: app)
-        // 켬·끔 특성이 있어 스위치로 보인다.
-        let chip = app.switches["filmStill.motion"].firstMatch
-        XCTAssertTrue(chip.waitForExistence(timeout: 10))
-        XCTAssertEqual(chip.value as? String, "끔")
-        XCTAssertTrue(app.buttons["photoPrint.cell.0"].firstMatch.exists)
-        tap(chip)
-        XCTAssertEqual(chip.value as? String, "켬")
+        // 라이브 포토카드에는 움직임 칩이 없다. 누르지 않아도 영상을 만들어 재생한다.
+        XCTAssertTrue(app.buttons["photoPrint.cell.0"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.descendants(matching: .any)["filmStill.motion"].exists)
         let share = app.buttons["filmStill.share"].firstMatch
         let progress = app.descendants(matching: .any)["filmStill.motionProgress"].firstMatch
         XCTAssertTrue(share.wait(for: \.label, toEqual: "영상 공유", timeout: 10), share.label)
         XCTAssertTrue(share.wait(for: \.isEnabled, toEqual: true, timeout: 60))
         XCTAssertFalse(progress.exists)
+        XCTAssertTrue(app.descendants(matching: .any)["filmStill.motionLength"].firstMatch.exists)
         let still = app.staticTexts["filmStill.stillPhotos"].firstMatch
         XCTAssertTrue(still.exists)
         XCTAssertTrue(still.label.contains("2번") && still.label.contains("멈춰"), still.label)
@@ -392,7 +389,7 @@ final class PhotoPrintUITests: XCTestCase {
 
     /// 사진 확인에서 Live Photo는 쌍 영상을 재생하고 일반 사진은 `사진`으로 보인다.
     /// `바꾸기`는 그 자리의 사진만 바꾸고, `한 장 더`로 네 번째 사진을 넣을 수 있다.
-    /// 확인 화면에서 미리 읽은 영상은 편집기에서 다시 읽지 않아 움직임 칩을 켜면 곧바로 만든다.
+    /// 확인 화면에서 미리 읽은 영상은 편집기에서 다시 읽지 않고, 칩 없이 곧바로 영상으로 만든다.
     func testConfirmPlaysLivePhotosAndReplacesOnePhoto() throws {
         let options = PHFetchOptions()
         options.predicate = NSPredicate(format: "(mediaSubtypes & %d) != 0", PHAssetMediaSubtype.photoLive.rawValue)
@@ -454,10 +451,8 @@ final class PhotoPrintUITests: XCTestCase {
         XCTAssertTrue(count.wait(for: \.label, toEqual: "3장 고름", timeout: 6), count.label)
         confirmPicker(in: app)
 
-        // 미리 읽은 쌍 영상으로 곧바로 만든다.
-        let chip = app.switches["filmStill.motion"].firstMatch
-        XCTAssertTrue(chip.waitForExistence(timeout: 10))
-        tap(chip)
+        // 미리 읽은 쌍 영상으로 곧바로 만든다. 켜는 칩이 없다.
+        XCTAssertFalse(app.descendants(matching: .any)["filmStill.motion"].exists)
         let share = app.buttons["filmStill.share"].firstMatch
         XCTAssertTrue(share.wait(for: \.label, toEqual: "영상 공유", timeout: 10), share.label)
         XCTAssertTrue(share.wait(for: \.isEnabled, toEqual: true, timeout: 60))
@@ -497,7 +492,7 @@ final class PhotoPrintUITests: XCTestCase {
         }
     }
 
-    /// Live Photo 칸의 `길이 조절`을 열어 끝점을 당기고 `완료`하면 움직이는 인화가 켜지고 버튼 값이 초로 바뀐다.
+    /// Live Photo 칸의 `길이 조절`을 열어 끝점을 당기고 `완료`하면 그 구간으로 영상을 다시 만들고 버튼 값이 초로 바뀐다.
     /// 일반 사진을 고르면 버튼이 없다. 한국어와 일본어에서 화면을 찍는다. 보관함 아래쪽의 Live Photo를 앱 안
     /// 선택기에서 골라야 해서 기본 글자로 연다(`pick` 참고). 큰 글자의 고르기·확인 화면은
     /// `testPickAndConfirmReadWellInEnglishAndJapaneseWithLargeType` 이 본다.
@@ -550,9 +545,7 @@ final class PhotoPrintUITests: XCTestCase {
 
             XCTAssertTrue(trim.waitForExistence(timeout: 6))
             XCTAssertNotEqual(trim.value as? String, whole)
-            let chip = app.switches["filmStill.motion"].firstMatch
-            XCTAssertTrue(chip.waitForExistence(timeout: 6))
-            XCTAssertNotEqual(chip.value as? String, language == "ko" ? "끔" : "オフ")
+            XCTAssertFalse(app.descendants(matching: .any)["filmStill.motion"].exists)
             let share = app.buttons["filmStill.share"].firstMatch
             XCTAssertTrue(share.wait(for: \.isEnabled, toEqual: true, timeout: 60))
             saveScreenshot("live-trim-applied-\(language)", in: app)

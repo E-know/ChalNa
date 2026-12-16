@@ -490,8 +490,7 @@ public struct FilmStillView: View {
             if store.isMotionOutput, store.motion.output == nil {
                 motionProgress
             } else if !store.isMotionOutput, store.motion.loadFailed {
-                Text("영상을 만들지 못했어요. 다시 시도해 주세요.")
-                    .foregroundStyle(ChalNaColor.danger)
+                motionRetry
             } else {
                 HStack(spacing: 4) {
                     Text(verbatim: "\(format.width) × \(format.height)")
@@ -522,15 +521,20 @@ public struct FilmStillView: View {
         }
     }
 
+    /// 영상을 만들거나 Live Photo 영상을 받지 못했을 때. 같은 `다시 시도`로 이어서 만든다.
+    private var motionRetry: some View {
+        VStack(spacing: 0) {
+            Text("영상을 만들지 못했어요. 다시 시도해 주세요.")
+                .foregroundStyle(ChalNaColor.danger)
+            Button("다시 시도") { store.send(.retryTapped) }
+                .buttonStyle(.chalNa(.ghost, size: .md))
+                .accessibilityIdentifier("filmStill.motionRetry")
+        }
+    }
+
     @ViewBuilder private var motionProgress: some View {
         if store.motion.failed {
-            VStack(spacing: 0) {
-                Text("영상을 만들지 못했어요. 다시 시도해 주세요.")
-                    .foregroundStyle(ChalNaColor.danger)
-                Button("다시 시도") { store.send(.retryTapped) }
-                    .buttonStyle(.chalNa(.ghost, size: .md))
-                    .accessibilityIdentifier("filmStill.motionRetry")
-            }
+            motionRetry
         } else if store.motion.isLoading {
             Text("움직임을 불러오는 중…")
         } else {

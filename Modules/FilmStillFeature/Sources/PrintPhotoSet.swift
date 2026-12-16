@@ -26,7 +26,7 @@ public struct PrintPhotoSet: Equatable, Sendable {
         var id = UUID()
         let image: CGImage
         let thumbnail: Data
-        /// Live Photo일 때만 있다. 움직이는 인화를 켤 때 쌍 영상을 꺼낸다.
+        /// Live Photo일 때만 있다. 사진 확인 화면이나 편집기가 쌍 영상을 꺼낸다.
         var livePhoto: PickedPrintPhoto?
     }
 
@@ -42,7 +42,7 @@ public struct PrintPhotoSet: Equatable, Sendable {
     var images: [CGImage] { photos.map(\.image) }
     var thumbnails: [Data] { photos.map(\.thumbnail) }
     var photoIDs: [UUID] { photos.map(\.id) }
-    /// 사진 번호별 Live Photo 선택 항목. 움직이는 인화를 켤 때만 쌍 영상을 꺼낸다.
+    /// 사진 번호별 Live Photo 선택 항목. 사진 확인 화면이나 편집기가 쌍 영상을 꺼낸다.
     var livePhotos: [PickedPrintPhoto?] { photos.map(\.livePhoto) }
     var aspects: [CGFloat] { images.map { CGFloat($0.width) / CGFloat($0.height) } }
 
@@ -123,7 +123,7 @@ public struct PrintPhotoSet: Equatable, Sendable {
         progress: @escaping @Sendable (_ loaded: Int, _ firstThumbnail: Data?) async -> Void
     ) async throws -> Self {
         // Live Photo는 `PHLivePhoto` 를 실제로 받아 본다. 일반 사진은 곧바로 실패하고 Live Photo도 1초 안쪽이라
-        // 사진을 읽는 동안 함께 확인한다. 쌍 영상은 움직임을 켤 때 꺼낸다.
+        // 사진을 읽는 동안 함께 확인한다. 쌍 영상은 따로 꺼낸다(`printMotionLoader`).
         async let live = livePhotoItems(items)
         let photos = try await load(count: items.count, photoAt: { index in
             let provider = items[index].provider

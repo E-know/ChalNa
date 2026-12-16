@@ -301,8 +301,8 @@ struct LivePhotocardFeatureTests {
                 return URL(fileURLWithPath: "/tmp/\(name).mov")
             }
         }
+        // 칩 없이 편집기를 열면 바로 받아서 만든다.
         await store.send(.task).finish()
-        await store.send(.motionToggled).finish()
         try await waitUntil { !requests.value.isEmpty }
         #expect(loads.value == ["photo-1"])
         #expect(requests.value.last?.clips == [URL(fileURLWithPath: "/tmp/photo-1.mov"), nil, nil])
@@ -319,7 +319,7 @@ struct LivePhotocardFeatureTests {
         #expect(loads.value.count == 2)
     }
 
-    /// 움직이는 인화를 켜지 않고도 `길이 조절`이 쌍 영상을 받아 열리고, `완료`하면 그 구간으로 영상을 만든다.
+    /// 편집기를 열 때 받은 쌍 영상으로 `길이 조절`이 바로 열리고, `완료`하면 그 구간으로 영상을 다시 만든다.
     @Test func trimLoadsThePairedVideoAndAppliesTheRangeToTheMovingPrint() async throws {
         let input = try PrintPhotoSet(photos: [Self.photo(1, live: true), Self.photo(2), Self.photo(3, live: true)])
         let recorder = Recorder(input)
@@ -345,29 +345,35 @@ struct LivePhotocardFeatureTests {
         }
         await store.send(.task).finish()
         let ids = input.photoIDs
+        try await waitUntil { requests.value.count == 1 }
+        #expect(loads.value == ["photo-1", "photo-3"] && requests.value.last?.trims == [nil, nil, nil])
 
         // 일반 사진은 열지 않는다.
         store.send(.selectFrame(1))
         #expect(!store.canTrimSelected)
         store.send(.trimTapped)
-        #expect(store.trimPending == nil && store.trimEditor == nil && loads.value.isEmpty)
+        #expect(store.trimPending == nil && store.trimEditor == nil)
 
-        // 처음 누르면 쌍 영상을 받은 뒤 연다. 칩은 아직 꺼져 있다.
+        // 이미 받은 쌍 영상으로 바로 연다.
         store.send(.selectFrame(2))
         #expect(store.canTrimSelected)
         await store.send(.trimTapped).finish()
-        #expect(loads.value == ["photo-1", "photo-3"] && store.trimPending == nil)
+        #expect(loads.value.count == 2 && store.trimPending == nil)
         #expect(store.trimEditor == .init(id: ids[2], url: URL(fileURLWithPath: "/tmp/photo-3.mov"), range: nil))
-        #expect(!store.motion.isOn && requests.value.isEmpty)
 
         // 다른 사진의 `완료`는 받지 않는다.
         store.send(.trimApplied(id: ids[0], 0.5...2))
         #expect(store.motion.trims.isEmpty && store.trimEditor != nil)
 
-        // `완료`하면 칩을 켜고 그 구간으로 만든다.
+        // 같은 구간(전체)으로 `완료`하면 다시 만들지 않는다.
+        await store.send(.trimApplied(id: ids[2], nil)).finish()
+        #expect(store.trimEditor == nil && requests.value.count == 1)
+
+        // `완료`하면 그 구간으로 다시 만든다.
+        store.send(.trimTapped)
         await store.send(.trimApplied(id: ids[2], 0.5...2)).finish()
         #expect(store.trimEditor == nil && store.motion.isOn && store.selectedTrim == 0.5...2)
-        try await waitUntil { requests.value.count == 1 }
+        try await waitUntil { requests.value.count == 2 }
         #expect(requests.value.last?.trims == [nil, nil, 0.5...2])
         #expect(requests.value.last?.clips == [URL(fileURLWithPath: "/tmp/photo-1.mov"), nil,
                                                URL(fileURLWithPath: "/tmp/photo-3.mov")])
@@ -407,14 +413,14 @@ struct LivePhotocardFeatureTests {
             $0.photoPrintSource = { [source] _ in source }
             $0.printMotionLoader = { _, _ in nil }
         }
+        // 편집기를 열 때 받지 못했으니 정지 인화로 두고 실패를 알린다.
         await store.send(.task).finish()
+        #expect(store.motion.isOn && store.motion.loadFailed && !store.isMotionOutput)
         await store.send(.trimTapped).finish()
         #expect(store.trimFailed && store.trimEditor == nil && store.trimPending == nil)
-        // 칩을 켠 적이 없으니 칩의 실패 표시는 띄우지 않는다.
-        #expect(!store.motion.isOn && !store.motion.loadFailed)
         // 다시 누르면 다시 받아 본다.
         await store.send(.trimTapped).finish()
-        #expect(store.trimFailed && store.trimEditor == nil)
+        #expect(store.trimFailed && store.trimEditor == nil && store.motion.loadFailed)
     }
 
     @Test func trimRangeKeepsTheLoopableMinimumAndStoresWholeAsNil() {

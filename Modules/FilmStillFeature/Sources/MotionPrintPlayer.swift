@@ -83,12 +83,13 @@ final class MotionPlayerView: UIView {
     }
 }
 
-/// 미리보기 좌상단의 움직임 칩. 화면에만 있고 출력에 그리지 않는다.
+/// 필름 미리보기 좌상단의 움직임 칩. 화면에만 있고 출력에 그리지 않는다.
+/// 라이브 포토카드에는 없다 — Live Photo 영상은 늘 재생한다.
 struct MotionChip: View {
     let store: StoreOf<FilmStillFeature>
 
     var body: some View {
-        if store.canMove {
+        if store.photos == nil, store.canMove {
             let isOn = store.motion.isOn
             Button {
                 store.send(.motionToggled)
