@@ -50,7 +50,7 @@ xcodebuild ... test \
 - iOS 빌드/시뮬레이터 실행은 위 `xcodebuild` 명령으로 직접 한다 (매번 fresh build → 설치/실행으로 시각 검증). 전용 `ios-build-run` **서브에이전트**는 없고, 사용자 계정에 같은 이름의 Claude **스킬**(`ios-build-run`)이 있다.
 - **유닛 테스트 타겟은 10개** (`Project.swift`의 `Module.unitTests(for:)` 10회 호출): `AppCoreTests` · `FilmDetailFeatureTests` · `FilmStillFeatureTests` · `ExportFeatureTests` · `CompositionServiceTests` · `PhotosServiceTests` · `TimelineFeatureTests` · `MediaPickerFeatureTests` · `SettingsFeatureTests` · `DesignSystemTests`. 이와 별도로 StoreKit 로컬 상점이 앱 호스트를 필요로 해서 `.target` 으로 직접 선언한 앱 호스트 유닛 테스트 `ChalNaStudioTests`(`ChalNa/StudioTests`, `ChalNa Studio` 스킴)가 있다. Preview 보조용 고정 데이터 `SampleData` 는 현재 TimelineFeature 테스트 2곳(`TimelinePlaybackTests`·`TimelineReorderTests`)만 쓴다 — 재사용할 수 있으면 쓰고, 나머지 타겟은 자체 픽스처를 만든다.
 - **Tuist 는 테스트 타겟을 위한 별도 스킴을 만들지 않는다.** `<Module>Tests` 타겟은 베이스 모듈(`<Module>`) 이 자동 생성하는 스킴에 Test 액션으로 붙는다. 즉 `-scheme DesignSystemTests` 는 존재하지 않고, `-scheme DesignSystem` · `-scheme SettingsFeature` · `-scheme TimelineFeature` 처럼 **베이스 모듈명**으로 실행해야 한다 (`-only-testing:` 의 대상은 타겟명 `<모듈>Tests` 그대로 맞다).
-- **UI 테스트**는 별도로 `ChalNaUITests` 타겟(`ChalNa` 앱 타겟에 의존, `-scheme ChalNa`로 실행, 소스 `ChalNa/UITests/`)에 일곱 파일이 있다 — `CropAdjustUITests` · `ExportRecoveryUITests` · `HomeLibraryCoverUITests`(export → 라이브러리 저장 → 홈 노출의 유일한 엔드투엔드 검증이자 표지 스크린샷 소스) · `LabelEditorUITests`(4케이스 — 2스텝 플로우 컨트롤·키보드 도달성 1 · `testLabelEditor_DynamicTypeAccessibility5_CapsAtAccessibility1`("크기" 캡션 렌더 높이를 실측하는 Dynamic Type 상한 가드) 1 · 키보드 하강만으로 스타일 스텝에 도달하는지 1 · 두 손가락 핀치/회전 무크래시 스모크 1) · `PhotoPrintUITests` · `SettingsSplitViewUITests` · `TimelineLayoutUITests`. 여기가 **XCTest 의 유일한 예외 대상**이다(아래 "기술 스택" 참고) — 다만 devMock 픽스처를 쓰는 이유는 사진 권한 없이 화면에 도달하기 위해서일 뿐이고, **시각 검증 채널이 아니다**. `CropAdjustUITests`는 도달성·무크래시 스모크 테스트로만 취급하지만, `HomeLibraryCoverUITests`의 엔드투엔드 단언·`LabelEditorUITests`의 Dynamic Type 케이스·`TimelineLayoutUITests`의 오프스크린 기하 가드(하단 툴바 4개·재생 버튼에 `screen.contains(button.frame)`)는 실제로 값을 재는 가드다 — 근거와 실제 기하·라벨 가드의 위치는 아래 "검증 방법" 절 참고.
+- **UI 테스트**는 별도로 `ChalNaUITests` 타겟(`ChalNa` 앱 타겟에 의존, `-scheme ChalNa`로 실행, 소스 `ChalNa/UITests/`)에 여덟 파일이 있다 — `SplashUITests`(부팅 화면의 이름이 앱 언어의 이름으로 바뀌고 홈에 닿는지) · `CropAdjustUITests` · `ExportRecoveryUITests` · `HomeLibraryCoverUITests`(export → 라이브러리 저장 → 홈 노출의 유일한 엔드투엔드 검증이자 표지 스크린샷 소스) · `LabelEditorUITests`(4케이스 — 2스텝 플로우 컨트롤·키보드 도달성 1 · `testLabelEditor_DynamicTypeAccessibility5_CapsAtAccessibility1`("크기" 캡션 렌더 높이를 실측하는 Dynamic Type 상한 가드) 1 · 키보드 하강만으로 스타일 스텝에 도달하는지 1 · 두 손가락 핀치/회전 무크래시 스모크 1) · `PhotoPrintUITests` · `SettingsSplitViewUITests` · `TimelineLayoutUITests`. 여기가 **XCTest 의 유일한 예외 대상**이다(아래 "기술 스택" 참고) — 다만 devMock 픽스처를 쓰는 이유는 사진 권한 없이 화면에 도달하기 위해서일 뿐이고, **시각 검증 채널이 아니다**. `CropAdjustUITests`는 도달성·무크래시 스모크 테스트로만 취급하지만, `HomeLibraryCoverUITests`의 엔드투엔드 단언·`LabelEditorUITests`의 Dynamic Type 케이스·`TimelineLayoutUITests`의 오프스크린 기하 가드(하단 툴바 4개·재생 버튼에 `screen.contains(button.frame)`)는 실제로 값을 재는 가드다 — 근거와 실제 기하·라벨 가드의 위치는 아래 "검증 방법" 절 참고.
 
 ## 기술 스택 (엄수)
 - **Swift 6.0+, iOS 18+** (`AVAssetExportSession` async API 등으로 deployment 18 고정).
@@ -116,6 +116,17 @@ External(SPM): ComposableArchitecture(TCA) · FirebaseAnalytics
 5. **편집 상태 전달**: 선택한 `[Clip]`·제목·회전(`rotations`)·박스 자막(`labels`)·크롭 변환(`transforms`)은 Route payload 나 TCA State 가 아니라 **`EditSession`에 실어** MediaPicker → Timeline → Export 로 흘려보낸다. View 는 `@Environment(EditSession.self)`, Reducer 는 `@Dependency(\.editSession)` 로 접근 (예: AppFeature 가 `selectionConfirmed` delegate 를 받으면 `editSession.replace(clips:title:)` 후 Timeline push).
 6. **AppMode / devMock**: `App/AppMode.swift`의 `AppMode.current` 가 DEBUG + `CHALNA_APP_MODE=devMock` 일 때 `.devMock`. `AppFeature`가 MediaPicker push 시 소스를 `.photoLibrary` ↔ `.devFixtures(BundledDevMediaSource())`로 분기.
 7. Push 화면은 `NavigationStack`의 기본 뒤로 가기를 사용한다. 탐색 액션은 제목과 시스템 심볼을 갖춘 `ToolbarItem`으로 제공해 iPhone Duo의 시스템 세로 바에도 배치될 수 있게 한다.
+
+### 부팅 화면 ‘셔터’
+
+- 런치 화면은 `ChalNa/Resources/LaunchScreen.storyboard`(Info.plist `UILaunchStoryboardName`)이고 **글자 없는 종이색**(`ChalNaColor.bg`)이다. `SplashView`(앱 셸)의 첫 프레임(`progress` 0)이 같은 그림이라 넘어가는 순간이 보이지 않는다. 색이 어긋나지 않게 `ChalNaShutterTests.testLaunchStoryboard_IsPlainPaper` 가 스토리보드 XML 을 읽어 대조한다.
+- 순서: ‘찰나’가 나타남(0.25초) → 읽을 틈(0.35초) → 조리개 날개 여섯 장이 돌면서 가운데로 닫힘(0.40초) → 닫힌 채 0.08초, **이 사이에 화면이 먹색으로 뒤집히고 이름이 앱 언어의 이름으로 바뀜** → 날개가 다시 열림(0.52초) → 볼 틈 0.45초 → 홈으로 0.35초 겹침.
+- **이름**: 닫히기 전은 어느 언어에서나 ‘찰나’(`Text(verbatim:)`)이고, 다시 열린 뒤는 **앱에서 고른 언어**의 이름이다(문자열 카탈로그의 `부팅 화면의 앱 이름` 항목 — 한국어 `찰나`, 영어 `ChalNa`, 일본어 `ひととき`. 그 나라 App Store 의 이름을 쓰며, 앱 안의 다른 일본어 문구는 그대로 `ChalNa` 다). 고른 적이 없으면 기기 언어를 따른다. `SplashView` 는 `ContentView` 안에서 `RootView` 의 형제라 `\.locale` 환경값을 받지 못한다 — `Text` 에 키를 넘기면 기기 언어를 따라가서, 기기가 한국어이고 앱 언어만 영어일 때 ‘찰나’로 남았다(실측). 그래서 `String(localized:bundle: AppLocalization.bundle)` 로 고른 언어의 번들에서 직접 읽는다.
+- **날개는 실제 조리개 모양이다.** 배치는 순수 타입 `ChalNaShutter` — 날개마다 안쪽 모서리가 둥근 초승달이고(반지름 `edgeRadius` 인 원 `edgeCircle` 의 바깥이 날개, 구멍은 그 원들이 겹치는 자리), 여섯 장이 닫히는 동안 52° 돌면서 화면 모퉁이에서 사선으로 감겨 든다. 날개마다 다음 번호 날개 밑으로 들어간다. 시간표는 `ChalNaShutterTimeline`, 그림은 `ChalNaShutterView`(`Animatable`, `Canvas`), 색은 `ChalNaShutterPalette` 다. 날개는 끝에서 뿌리로 어두워지고, 위에 놓인 날개의 그림자를 받고, 모서리에 가는 빛이 걸린다. 날개 모양(`bladePath`)은 사각형에서 원을 뺀 것이라 **짝홀 채우기**로 그린다. 움직임 값 `progress` 는 `.linear` 로 올리고 굴곡은 시간표가 만든다. 세 타입은 `Components/` 에 파일 하나씩이다.
+- **값은 두 번에 나눠 올린다**(`SplashView`): 0 → `ChalNaShutterTimeline.flipProgress`(다 닫힌 한가운데, 화면이 뒤집히는 값), 그 움직임의 `completion` 에서 → 1. 한 번에 올리면 화면이 뒤집히는 것을 가려 주는 틈이 80ms 뿐이라, 프레임이 그보다 길게 밀리면 다 닫힌 그림을 건너뛰고 열린 구멍 안에서 바탕이 바뀐다. 나눠 올리면 첫 움직임의 끝값(다 닫힌 그림)이 반드시 한 번 그려진다.
+- `ChalNaShutterTests` 가 날개가 화면을 다 덮는지, 닫히는 동안 가려진 자리가 다시 드러나지 않는지, 모서리가 둥근지, 돌면서 닫히는지, 화면이 다 닫힌 사이에만 뒤집히는지를 숫자로 잠근다. `ChalNaShutterRenderTests.testShut_BladesHideTheFlip` 은 뒤집히기 직전과 직후의 그림이 픽셀까지 같은지 본다.
+- ‘동작 줄이기’에서는 날개 없이 두 화면을 서서히 겹친다(`movesBlades: false`). 이름은 앞 절반에 사라지고 뒤 절반에 나타나 두 이름이 겹쳐 보이지 않는다.
+- **그림은 화면 밖에서 렌더해 본다.** `TEST_RUNNER_SHUTTER_INSPECT_DIR=<폴더>` 를 주고 `DesignSystem` 스킴의 테스트를 돌리면 `ChalNaShutterRenderTests` 가 움직이는 순서대로 PNG 를 남긴다. DEBUG 빌드에서 `CHALNA_SPLASH_HOLD=<초>` 는 부팅 화면을 붙잡아 둔다(`ChalNaUITests/SplashUITests` 가 뒤집힌 뒤의 이름과 홈 도달을 확인한다 — 기기 언어와 앱 언어가 다른 경우, 앱 언어를 고른 적이 없는 경우 포함). 날개 수를 바꿔 보려면 `ChalNaShutterView(blades:)` 로 렌더한다(기본은 `ChalNaShutter.bladeCount` 6 이고, 검사 프레임 `four-*.png` 가 네 장짜리다).
 
 ### 모델 / 영속화 경계
 - **`Clip`** (`Models/Clip.swift`) — 편집 세션의 in-memory **value type(struct)**, SwiftData 아님. 필드: `id·kind·capturedAt·duration·preset·thumbnailData·videoURL·locationNote·displaySize`. `videoURL == nil` 이면 해당 클립 번호를 알리고 합성을 중단한다. `displaySize`는 `preferredTransform` 적용 후 표시 사이즈(출력 캔버스/정렬용).
@@ -186,10 +197,11 @@ External(SPM): ComposableArchitecture(TCA) · FirebaseAnalytics
 DesignSystem/Sources/
 ├─ BundleAccessor.swift  (`Bundle.module` 접근자 — 디렉터리 없이 루트에 있고 소비자 0건)
 ├─ Tokens/      ChalNaColor · ChalNaTypography · ChalNaRadius · ChalNaShadow · ChalNaMotion · ChalNaLayout
+│               ChalNaShutterPalette (부팅 화면 날개 색)
 ├─ Components/  ChalNaButton · ChalNaBottomBar · ChalNaCanvas · ChalNaCard · ChalNaListRow(+Divider)
 │               ChalNaNavBar · ChalNaNavAction · ChalNaTag · MediaThumb · ChalNaTextField
 │               ChalNaTextArea · ChalNaSlider · ChalNaEmptyState · ChalNaNotice
-│               ChalNaProgressBar · ChalNaToast · ChalNaBlockingOverlay  (17개)
+│               ChalNaProgressBar · ChalNaToast · ChalNaBlockingOverlay · ChalNaShutter  (18개)
 ├─ Modifiers/   View+ChalNaScreen · +ChalNaScrollHairline
 │               +ChalNaHitTarget · +ScrollProgress
 ├─ Icons/       ChalNaIcon (SF Symbols 24종 — 구 Lucide 커스텀 패스는 Task 5 에서 제거)
