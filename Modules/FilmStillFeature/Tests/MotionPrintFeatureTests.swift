@@ -208,15 +208,18 @@ struct MotionPrintFeatureTests {
         await store.finish()
     }
 
-    /// 라이브 포토카드는 칩 없이 늘 움직인다. 편집기를 열면 Live Photo 영상만 한 번 받고, 정지 미리보기 뒤에 영상을 만든다.
-    @Test func livePhotosPlayWithoutAChipAndPlainPhotosStayStill() async throws {
+    /// 라이브 포토카드는 칩 없이 늘 움직인다. 편집기를 열면 Live Photo 영상만 한 번 받고, 미리보기는 그 영상을
+    /// 칸마다 반복 재생한다. 완성 영상은 미리 만들지 않고 저장을 누른 순간 만든다(2026-12-17 사용자 결정).
+    @Test func livePhotosLoopInTheCellsAndTheVideoIsMadeOnlyWhenSaving() async throws {
         let input = try photos(live: [true, false, true])
         let loads = LockIsolated<[String]>([])
         let requests = LockIsolated<[MotionRequest]>([])
-        let source = photoSource(input) { request, _ in
+        var source = photoSource(input) { request, _ in
             requests.withValue { $0.append(request) }
             return Self.output(pages: 1)
         }
+        // 1.5초와 3초 Live Photo — 저장될 영상은 최소공배수 3초를 5초 이상(6초)으로 이은 길이다.
+        source.clipFrames = { $0.lastPathComponent == "live-0.mov" ? 45 : 90 }
         let saved = LockIsolated<[URL]>([])
         let store = TestStore(initialState: FilmStillFeature.State(photos: input)) { FilmStillFeature() } withDependencies: {
             $0.continuousClock = ImmediateClock()
@@ -235,37 +238,42 @@ struct MotionPrintFeatureTests {
         store.exhaustivity = .off
         #expect(store.state.motion.isOn)
         await store.send(.task)
-        await store.receive(\.motionRendered)
-        #expect(store.state.isStrip && store.state.isMotionOutput && store.state.motionPage != nil)
+        await store.finish()
+        await store.skipReceivedActions()
+        #expect(store.state.isStrip && store.state.isMotionOutput && store.state.jpeg != nil)
+        #expect(requests.value.isEmpty && store.state.motion.output == nil && store.state.motionPage == nil)
+        #expect(!store.state.motion.isRendering)
         #expect(loads.value == ["live-0", "live-2"])
         #expect(store.state.stillPhotoNumbers == [2])
-        #expect(requests.value.last?.clips == [URL(fileURLWithPath: "/tmp/live-0.mov"), nil,
-                                               URL(fileURLWithPath: "/tmp/live-2.mov")])
+        #expect(store.state.plannedMotionSeconds == 6)
 
         // 끌 방법이 없다 — 필름의 칩 동작은 받지 않는다.
         await store.send(.motionToggled)
-        #expect(store.state.motion.isOn && store.state.isMotionOutput && store.state.motion.output != nil)
+        #expect(store.state.motion.isOn && store.state.isMotionOutput)
 
-        // 순서를 바꿔도 받은 영상을 다시 받지 않고, 멈춘 사진 안내가 사진을 따라간다.
+        // 순서를 바꿔도 받은 영상을 다시 받지 않고, 멈춘 사진 안내가 사진을 따라간다. 영상은 여전히 만들지 않는다.
         await store.send(.photoMoved(from: 1, to: 0))
         await store.receive(\.frameRendered)
-        await store.receive(\.motionRendered)
         #expect(store.state.canMove && store.state.isMotionOutput && store.state.stillPhotoNumbers == [1])
-        #expect(requests.value.last?.clips == [nil, URL(fileURLWithPath: "/tmp/live-0.mov"),
-                                               URL(fileURLWithPath: "/tmp/live-2.mov")])
-        #expect(loads.value.count == 2)
+        #expect(requests.value.isEmpty && loads.value.count == 2 && store.state.plannedMotionSeconds == 6)
 
-        // 영상으로 저장하면 완성 알림을 띄운다(편집기는 `홈으로`에서 흐름을 닫는다).
+        // 저장을 누르면 그때 영상을 만들고, 다 만들면 이어서 저장한다. 저장하면 완성 알림을 띄운다.
         #expect(!store.state.isPhotocardDone)
         await store.send(.saveTapped)
+        #expect(store.state.isExporting && store.state.motion.pending == .save && !store.state.canEdit)
+        await store.receive(\.motionRendered)
+        #expect(requests.value.count == 1)
+        #expect(requests.value.last?.clips == [nil, URL(fileURLWithPath: "/tmp/live-0.mov"),
+                                               URL(fileURLWithPath: "/tmp/live-2.mov")])
         await store.receive(\.saveFinished)
-        #expect(store.state.saveStatus == .saved && store.state.isPhotocardDone)
+        #expect(!store.state.isExporting && store.state.saveStatus == .saved && store.state.isPhotocardDone)
         #expect(saved.value == [URL(fileURLWithPath: "/tmp/ChalNa.mp4")])
         await store.finish()
     }
 
-    /// 사진 확인 화면에서 영상을 모두 받아 왔으면 다시 받지 않고, 정지 미리보기 바로 뒤에 영상을 만든다.
-    @Test func pickedLivePhotosStartMovingRightAfterTheStill() async throws {
+    /// 사진 확인 화면에서 영상을 모두 받아 왔으면 다시 받지 않는다. 공유를 누르면 영상을 만든 뒤 공유 화면을 띄우고,
+    /// 보내면 저장과 같이 완성 알림을 띄운다. 공유 화면을 닫기만 하면 편집기에 남고, 만든 영상을 다시 쓴다.
+    @Test func sharingMakesTheVideoOnceAndSendingShowsTheDoneAlert() async throws {
         let input = try photos(live: [true, false, true])
         let requests = LockIsolated<[MotionRequest]>([])
         let source = photoSource(input) { request, _ in
@@ -288,17 +296,72 @@ struct MotionPrintFeatureTests {
         store.exhaustivity = .off
         await store.send(.task)
         await store.receive(\.frameRendered)
-        #expect(store.state.motion.isRendering)
-        await store.receive(\.motionRendered)
+        #expect(!store.state.motion.isRendering && requests.value.isEmpty)
         #expect(store.state.isMotionOutput && store.state.stillPhotoNumbers == [2])
+
+        await store.send(.shareTapped)
+        #expect(store.state.motion.pending == .share)
+        await store.receive(\.motionRendered)
         #expect(requests.value.last?.clips == [URL(fileURLWithPath: "/tmp/a.mov"), nil, URL(fileURLWithPath: "/tmp/c.mov")])
+        #expect(store.state.sharing?.videos == [URL(fileURLWithPath: "/tmp/ChalNa.mp4")])
+        #expect(store.state.sharing?.photo == nil && !store.state.isExporting && !store.state.canEdit)
+
+        // 보내지 않고 닫으면 편집기에 남는다.
+        await store.send(.shareFinished(completed: false))
+        #expect(store.state.sharing == nil && !store.state.isPhotocardDone && store.state.canEdit)
+
+        // 편집하지 않았으면 만든 영상을 그대로 다시 공유한다.
+        await store.send(.shareTapped)
+        #expect(store.state.sharing?.videos == [URL(fileURLWithPath: "/tmp/ChalNa.mp4")] && requests.value.count == 1)
+        await store.send(.shareFinished(completed: true))
+        #expect(store.state.sharing == nil && store.state.shared && store.state.isPhotocardDone)
+        #expect(store.state.saveStatus == .idle)
+        await store.finish()
+    }
+
+    /// 영상을 만들지 못하면 저장하지 않고 알린다. 저장을 다시 누르면 다시 만든다.
+    @Test func failedCardVideoIsMadeAgainWhenSavingAgain() async throws {
+        let input = try photos(live: [true, true, true])
+        let attempts = LockIsolated(0)
+        let source = photoSource(input) { _, _ in
+            attempts.withValue { $0 += 1 }
+            if attempts.value == 1 { throw CocoaError(.fileWriteUnknown) }
+            return Self.output(pages: 1)
+        }
+        let clips = Dictionary(uniqueKeysWithValues: input.photoIDs.map { ($0, URL?.some(URL(fileURLWithPath: "/tmp/\($0).mov"))) })
+        let store = TestStore(initialState: FilmStillFeature.State(photos: input, clips: clips)) {
+            FilmStillFeature()
+        } withDependencies: {
+            $0.continuousClock = ImmediateClock()
+            $0.photoPrintSource = { _ in source }
+            $0.videoWriter = { _ in .ok(localIdentifier: "card") }
+        }
+        store.exhaustivity = .off
+        await store.send(.task)
+        await store.receive(\.frameRendered)
+        await store.send(.saveTapped)
+        await store.receive(\.motionRendered)
+        #expect(store.state.motion.failed && !store.state.isExporting && store.state.saveStatus == .idle)
+        #expect(!store.state.isPhotocardDone && store.state.canEdit)
+
+        // `다시 시도` 대신 저장을 다시 누른다.
+        await store.send(.retryTapped)
+        #expect(attempts.value == 1)
+        await store.send(.saveTapped)
+        #expect(!store.state.motion.failed && store.state.motion.pending == .save)
+        await store.receive(\.motionRendered)
+        await store.receive(\.saveFinished)
+        #expect(attempts.value == 2 && store.state.isPhotocardDone)
         await store.finish()
     }
 
     @Test func whenNoLivePhotoLoadsThePrintStaysStillAndCanRetry() async throws {
         let input = try photos(live: [true, false, false])
         let attempts = LockIsolated(0)
-        let source = photoSource(input) { _, _ in Self.output(pages: 1) }
+        let source = photoSource(input) { _, _ in
+            Issue.record("편집하는 동안에는 영상을 만들지 않는다")
+            return Self.output(pages: 1)
+        }
         let store = TestStore(initialState: FilmStillFeature.State(photos: input)) { FilmStillFeature() } withDependencies: {
             $0.continuousClock = ImmediateClock()
             $0.photoPrintSource = { _ in source }
@@ -317,13 +380,14 @@ struct MotionPrintFeatureTests {
 
         await store.send(.retryTapped)
         #expect(!store.state.motion.loadFailed && store.state.motion.isLoading)
-        await store.receive(\.motionRendered)
+        await store.receive(\.motionLoaded)
         #expect(store.state.isMotionOutput && store.state.stillPhotoNumbers == [2, 3])
         #expect(attempts.value == 2)
         await store.finish()
     }
 
     /// Live Photo가 없으면 움직일 칸이 없어 영상을 받거나 만들지 않고 사진 인화로만 만든다.
+    /// 공유는 미리 본 JPEG를 보내고, 보내면 완성 알림을 띄운다.
     @Test func plainPhotosAloneCannotMove() async throws {
         let input = try photos(live: [false, false, false])
         let source = photoSource(input) { _, _ in
@@ -343,9 +407,15 @@ struct MotionPrintFeatureTests {
         await store.receive(\.frameRendered)
         #expect(store.state.isStrip && !store.state.canMove && !store.state.isMotionOutput)
         #expect(!store.state.motion.isLoading && !store.state.motion.loadFailed && store.state.stillPhotoNumbers.isEmpty)
+        #expect(store.state.plannedMotionSeconds == nil)
 
         await store.send(.motionToggled)
         #expect(!store.state.isMotionOutput && store.state.stillPhotoNumbers.isEmpty)
+
+        await store.send(.shareTapped)
+        #expect(store.state.sharing?.photo == Data([42]) && store.state.sharing?.videos == [])
+        await store.send(.shareFinished(completed: true))
+        #expect(store.state.isPhotocardDone)
         await store.finish()
     }
 
@@ -378,8 +448,11 @@ struct MotionPrintFeatureTests {
         #expect(store.state.canMove && requests.value.isEmpty && attempts.value == 1)
 
         await store.send(.retryTapped)
+        await store.receive(\.motionLoaded)
+        #expect(store.state.isMotionOutput && store.state.stillPhotoNumbers == [2, 3] && requests.value.isEmpty)
+
+        await store.send(.saveTapped)
         await store.receive(\.motionRendered)
-        #expect(store.state.isMotionOutput && store.state.stillPhotoNumbers == [2, 3])
         #expect(requests.value.last?.clips == [URL(fileURLWithPath: "/tmp/live-0.mov"), nil, nil])
         await store.finish()
     }

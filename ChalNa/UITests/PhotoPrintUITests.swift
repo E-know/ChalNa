@@ -207,12 +207,17 @@ final class PhotoPrintUITests: XCTestCase {
         XCTAssertTrue(app.buttons["home.printPhotos"].firstMatch.waitForExistence(timeout: 8))
     }
 
-    /// 저장하면 만든 카드와 `완성되었습니다`가 담긴 완성 알림이 뜬다. `홈으로`를 누르면 홈으로 돌아간다.
+    /// 저장하거나 공유하면 만든 카드와 `완성되었습니다`가 담긴 완성 알림이 뜬다. `홈으로`를 누르면 홈으로 돌아간다.
+    /// 영상 카드는 저장·공유를 누른 뒤에 영상을 만들므로 그만큼 기다린다.
     private func assertDoneAlert(in app: XCUIApplication, screenshot: String, goHome: Bool = true,
+                                 message: String? = nil,
                                  file: StaticString = #filePath, line: UInt = #line) {
         let done = app.descendants(matching: .any)["photocard.done"].firstMatch
-        XCTAssertTrue(done.waitForExistence(timeout: 30), file: file, line: line)
+        XCTAssertTrue(done.waitForExistence(timeout: 120), file: file, line: line)
         XCTAssertTrue(app.staticTexts["완성되었습니다"].firstMatch.exists, file: file, line: line)
+        if let message {
+            XCTAssertTrue(app.staticTexts[message].firstMatch.exists, message, file: file, line: line)
+        }
         XCTAssertTrue(app.descendants(matching: .any)
                         .matching(NSPredicate(format: "label == %@", "완성한 라이브 포토카드")).firstMatch.exists,
                       file: file, line: line)
@@ -363,29 +368,38 @@ final class PhotoPrintUITests: XCTestCase {
         pick(try XCTUnwrap(onScreenPlain, "Live Photo 근처에 일반 사진이 없습니다."), in: app)
         pick(live.element(boundBy: 1), in: app)
         confirmPicker(in: app)
-        // 라이브 포토카드에는 움직임 칩이 없다. 누르지 않아도 영상을 만들어 재생한다.
+        // 라이브 포토카드에는 움직임 칩이 없다. 완성 영상을 미리 만들지 않고, 칸마다 Live Photo 영상을 반복 재생한다.
         XCTAssertTrue(app.buttons["photoPrint.cell.0"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertFalse(app.descendants(matching: .any)["filmStill.motion"].exists)
         let share = app.buttons["filmStill.share"].firstMatch
         let progress = app.descendants(matching: .any)["filmStill.motionProgress"].firstMatch
         XCTAssertTrue(share.wait(for: \.label, toEqual: "영상 공유", timeout: 10), share.label)
-        XCTAssertTrue(share.wait(for: \.isEnabled, toEqual: true, timeout: 60))
-        XCTAssertFalse(progress.exists)
+        XCTAssertTrue(share.wait(for: \.isEnabled, toEqual: true, timeout: 30))
         // Studio 시뮬레이터의 Live Photo 두 장은 3.0초다. 칸마다 3초로 돌고(2.5초로 줄이지 않는다),
-        // 최소공배수 3초를 5초 이상이 되도록 두 번 넣어 6초다.
+        // 최소공배수 3초를 5초 이상이 되도록 두 번 넣어 6초다. 영상을 만들기 전에 저장될 길이를 보인다.
         let length = app.descendants(matching: .any)["filmStill.motionLength"].firstMatch
-        XCTAssertTrue(length.exists)
+        XCTAssertTrue(length.waitForExistence(timeout: 10))
         XCTAssertTrue(length.label.contains("6초"), length.label)
         let still = app.staticTexts["filmStill.stillPhotos"].firstMatch
         XCTAssertTrue(still.exists)
         XCTAssertTrue(still.label.contains("2번") && still.label.contains("멈춰"), still.label)
+        // Live Photo 칸(1·3번)은 화면이 바뀌고 일반 사진 칸(2번)은 그대로다.
+        let cells = (0..<3).map { app.buttons["photoPrint.cell.\($0)"].firstMatch.frame }
+        let changes = cellChanges(cells, in: app)
+        XCTAssertGreaterThan(changes[0], 1.5, "\(changes)")
+        XCTAssertGreaterThan(changes[2], 1.5, "\(changes)")
+        XCTAssertLessThan(changes[1], 0.5, "\(changes)")
+        XCTAssertFalse(progress.exists, "편집하는 동안에는 완성 영상을 만들지 않는다")
         saveScreenshot("motion-strip", in: app)
 
         let save = app.buttons["filmStill.save"].firstMatch
         XCTAssertTrue(save.wait(for: \.label, toEqual: "영상 저장", timeout: 10), save.label)
-        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 90))
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 30))
         let before = savedVideos()
         tap(save)
+        // 저장을 누른 뒤에 영상을 만든다.
+        XCTAssertTrue(progress.waitForExistence(timeout: 10))
+        saveScreenshot("motion-exporting", in: app)
         // 완성 알림은 저장한 영상을 반복 재생한다. 편집기를 닫지 않고 둔다(아래 참고).
         assertDoneAlert(in: app, screenshot: "photocard-done-motion", goHome: false)
         // 사진 앱의 변경은 저장 완료 표시보다 늦게 테스트 프로세스에 반영될 수 있다.
@@ -394,6 +408,97 @@ final class PhotoPrintUITests: XCTestCase {
         let added = savedVideos().filter { before[$0.key] == nil }
         XCTAssertEqual(added.values.sorted(), ["ChalNa.mp4"])
         // `홈으로`를 누르지 않는다. 편집기가 닫히지 않아 앱이 종료돼도 임시 영상이 남고, 호스트에서 검사 도구를 돌릴 수 있다.
+    }
+
+    /// 공유를 누르면 그때 영상을 만들고 공유 화면을 띄운다. 보내지 않고 닫으면 편집기에 남고,
+    /// 다시 누르면 만든 영상을 바로 공유한다. 공유 화면에서 `비디오 저장`으로 보내면 완성 알림이 뜬다.
+    func testShareMakesTheVideoAndSendingShowsTheDoneAlert() throws {
+        let options = PHFetchOptions()
+        options.predicate = NSPredicate(format: "(mediaSubtypes & %d) != 0", PHAssetMediaSubtype.photoLive.rawValue)
+        try XCTSkipUnless(PHAsset.fetchAssets(with: .image, options: options).count >= 2,
+                          "Live Photo 두 장을 넣은 시뮬레이터에서만 실행합니다.")
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        let photos = try openPicker(in: app)
+        let live = photos.matching(NSPredicate(format: "label CONTAINS[c] %@", "Live"))
+        let plain = photos.matching(NSPredicate(format: "NOT (label CONTAINS[c] %@)", "Live"))
+        pick(live.element(boundBy: 0), in: app)
+        let onScreenPlain = plain.allElementsBoundByIndex.first { isOnScreen($0, in: app) }
+        pick(try XCTUnwrap(onScreenPlain, "Live Photo 근처에 일반 사진이 없습니다."), in: app)
+        pick(live.element(boundBy: 1), in: app)
+        confirmPicker(in: app)
+
+        let share = app.buttons["filmStill.share"].firstMatch
+        let progress = app.descendants(matching: .any)["filmStill.motionProgress"].firstMatch
+        XCTAssertTrue(share.wait(for: \.label, toEqual: "영상 공유", timeout: 10), share.label)
+        tap(share, timeout: 30)
+        XCTAssertTrue(progress.waitForExistence(timeout: 10))
+        // 공유 화면의 동작은 셀이다(`actionGroupCell`).
+        let saveVideo = app.cells.matching(NSPredicate(format: "label IN %@", ["비디오 저장", "Save Video"])).firstMatch
+        if !saveVideo.waitForExistence(timeout: 120) {
+            add(XCTAttachment(string: app.debugDescription))
+            XCTFail("공유 화면이 뜨지 않았다")
+        }
+        XCTAssertFalse(app.descendants(matching: .any)["photocard.done"].exists)
+        saveScreenshot("photocard-share-sheet", in: app)
+
+        // 보내지 않고 닫는다. 알림 없이 편집기에 남는다.
+        // iOS 26 은 공유 버튼에서 펼쳐지는 팝오버라 닫기 버튼이 없고 바깥을 눌러 닫는다.
+        let close = app.buttons["header.closeButton"].firstMatch
+        if close.exists, close.isHittable {
+            close.tap()
+        } else {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+        }
+        XCTAssertTrue(saveVideo.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(share.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        XCTAssertFalse(app.descendants(matching: .any)["photocard.done"].exists)
+
+        // 다시 누르면 만든 영상을 바로 공유한다. `비디오 저장`으로 보내면 완성 알림이 뜬다.
+        let before = savedVideos()
+        tap(share)
+        XCTAssertTrue(saveVideo.waitForExistence(timeout: 15))
+        XCTAssertFalse(progress.exists)
+        saveVideo.tap()
+        assertDoneAlert(in: app, screenshot: "photocard-done-shared", message: "영상을 공유했어요")
+        let arrived = NSPredicate { [self] _, _ in savedVideos().count >= before.count + 1 }
+        wait(for: [XCTNSPredicateExpectation(predicate: arrived, object: nil)], timeout: 20)
+        XCTAssertEqual(savedVideos().filter { before[$0.key] == nil }.values.sorted(), ["ChalNa.mp4"])
+    }
+
+    /// 칸마다 화면이 얼마나 바뀌는지(0~255 평균 차이). 0.6초 간격으로 세 번 찍어 가장 큰 차이를 본다.
+    /// 칸 테두리(고른 칸의 강조선)를 피해 안쪽만 본다.
+    private func cellChanges(_ cells: [CGRect], in app: XCUIApplication) -> [Double] {
+        let window = app.windows.firstMatch.frame
+        var shots: [CGImage] = []
+        for index in 0..<3 {
+            if index > 0 { Thread.sleep(forTimeInterval: 0.6) }
+            if let image = app.screenshot().image.cgImage { shots.append(image) }
+        }
+        guard let first = shots.first else { return cells.map { _ in 0 } }
+        let scale = CGFloat(first.width) / window.width
+        return cells.map { cell in
+            let inner = cell.insetBy(dx: 8, dy: 8)
+            let rect = CGRect(x: (inner.minX - window.minX) * scale, y: (inner.minY - window.minY) * scale,
+                              width: inner.width * scale, height: inner.height * scale)
+            let samples = shots.map { Self.thumbnail($0, rect: rect) }
+            return samples.dropFirst().map { sample in
+                zip(samples[0], sample).reduce(0.0) { $0 + abs(Double($1.0) - Double($1.1)) } / Double(max(1, sample.count))
+            }.max() ?? 0
+        }
+    }
+
+    private static func thumbnail(_ image: CGImage, rect: CGRect) -> [UInt8] {
+        let side = 24
+        var rgba = [UInt8](repeating: 0, count: side * side * 4)
+        guard let crop = image.cropping(to: rect.integral),
+              let context = CGContext(data: &rgba, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return [] }
+        context.interpolationQuality = .medium
+        context.draw(crop, in: CGRect(x: 0, y: 0, width: side, height: side))
+        return rgba.enumerated().filter { $0.offset % 4 != 3 }.map(\.element)
     }
 
     /// 사진 확인에서 Live Photo는 쌍 영상을 재생하고 일반 사진은 `사진`으로 보인다.

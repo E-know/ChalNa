@@ -59,7 +59,15 @@ public struct FilmStillFeature {
     }
     /// 움직이는 인화. ‘내 사진 스타일’에 저장하지 않는다. 필름은 미리보기의 칩으로 켜고 끄며,
     /// 라이브 포토카드는 칩 없이 늘 켜져 있다 — Live Photo 영상은 언제나 재생한다(2026-12-16 사용자 결정).
+    /// 라이브 포토카드는 편집하는 동안 완성 영상을 미리 만들지 않는다. 미리보기는 칸마다 Live Photo 영상을
+    /// 그대로 반복 재생하고(`PrintLiveCells`), 영상은 저장·공유를 누른 순간 만든다(2026-12-17 사용자 결정).
     struct Motion: Equatable, Sendable {
+        /// 영상을 다 만든 뒤 이어서 할 일. 라이브 포토카드의 저장·공유가 누른 순간 영상을 만들 때만 있다.
+        enum Pending: Equatable, Sendable {
+            case save
+            case share
+        }
+
         var isOn = false
         /// 사진 ID별 Live Photo 쌍 영상. nil 이면 아직 불러오지 않았고, 값이 nil이면 받지 못한 사진이다.
         var clips: [UUID: URL?]?
@@ -69,10 +77,19 @@ public struct FilmStillFeature {
         var output: MotionPrintOutput?
         /// 사진 ID별로 반복할 쌍 영상 구간(`길이 조절`). 없으면 영상 전체다. ‘내 사진 스타일’에 저장하지 않는다.
         var trims: [UUID: ClosedRange<Double>] = [:]
+        /// 사진 ID별 쌍 영상의 프레임 수(30fps). 영상을 만들기 전에 저장될 영상의 길이를 계산한다.
+        var frames: [UUID: Int] = [:]
+        var pending: Pending?
         var isRendering = false
         var progress: Double = 0
         var failed = false
         var id = 0
+    }
+    /// 공유 화면에 넘길 결과. 라이브 포토카드만 쓴다 — 공유를 마치면 완성 알림을 띄운다.
+    struct Sharing: Equatable, Identifiable, Sendable {
+        let id: Int
+        let videos: [URL]
+        let photo: Data?
     }
 
     fileprivate enum Input: Equatable, Sendable {
@@ -228,6 +245,11 @@ public struct FilmStillFeature {
         public var loadFailed = false
         public var saveStatus: SaveStatus = .idle
         var motion = Motion()
+        /// 열려 있는 공유 화면. 라이브 포토카드만 쓴다.
+        var sharing: Sharing?
+        var shareID = 0
+        /// 라이브 포토카드를 공유 화면에서 보냈다. 저장과 같이 완성 알림을 띄운다.
+        var shared = false
 
         /// 현재 결과에 들어가는 사진 번호. 필름 입력은 빈 배열이다.
         var outputPhotoIndices: [Int] {
@@ -258,9 +280,34 @@ public struct FilmStillFeature {
 
         /// 버튼 문구·상태 줄·저장 경로를 고르는 단일 기준.
         public var isMotionOutput: Bool { motion.isOn && !motion.loadFailed && canMove }
-        /// 라이브 포토카드를 사진 앱에 저장했다. 편집기는 완성 알림을 띄우고 `홈으로` 에서 흐름을 닫는다.
+        /// 라이브 포토카드를 사진 앱에 저장했거나 공유했다. 편집기는 완성 알림을 띄우고 `홈으로` 에서 흐름을 닫는다.
         /// 필름의 정지 사진·영상은 저장해도 편집기에 남는다.
-        var isPhotocardDone: Bool { photos != nil && saveStatus == .saved }
+        var isPhotocardDone: Bool { photos != nil && (saveStatus == .saved || shared) }
+
+        /// 저장·공유를 누른 뒤 영상을 만드는 중이다(라이브 포토카드).
+        var isExporting: Bool { motion.pending != nil }
+
+        /// 저장될 라이브 포토카드 영상의 길이(초). 영상을 만들기 전에 렌더러와 같은 규칙으로 계산한다 —
+        /// 칸마다 쌍 영상(또는 `길이 조절` 구간)을 0.5초로 맞춘 주기, 그 최소공배수를 5초 이상으로 이어 붙인 길이.
+        /// 쌍 영상의 길이를 아직 모르면 nil이다.
+        var plannedMotionSeconds: Double? {
+            guard photos != nil, isMotionOutput, !motion.isLoading else { return nil }
+            var periods: [Int?] = []
+            for index in outputPhotoIndices {
+                guard photoIDs.indices.contains(index) else { return nil }
+                let id = photoIDs[index]
+                guard let entry = motion.clips?[id] else { return nil }
+                guard entry != nil else {
+                    periods.append(nil)
+                    continue
+                }
+                guard let count = motion.frames[id] else { return nil }
+                let range = MotionClip.frames(trim: motion.trims[id], frameCount: count)
+                periods.append(MotionLoop.livePeriod(frames: range.count))
+            }
+            guard periods.contains(where: { $0 != nil }) else { return nil }
+            return Double(MotionLoop.timing(longest: periods).fileLength) / Double(MotionLoop.fps)
+        }
 
         /// 라이브 포토카드에서 아직 받지 않은 Live Photo 영상을 받아야 하는지.
         var needsMotionClips: Bool { motion.isOn && canMove && !missingClipIDs.isEmpty }
@@ -271,9 +318,9 @@ public struct FilmStillFeature {
             return outputPhotoIndices.filter { !photoHasLiveMotion($0) }.map { $0 + 1 }
         }
 
-        /// 지금 미리보기에 보이는 장의 영상.
+        /// 지금 미리보기에 보이는 장의 영상. 필름만 만든 영상을 미리보기에서 재생한다.
         var motionPage: MotionPrintOutput.Page? {
-            guard isMotionOutput, let pages = motion.output?.pages else { return nil }
+            guard photos == nil, isMotionOutput, let pages = motion.output?.pages else { return nil }
             let index = mode == .series ? selectedIndex : 0
             return pages.indices.contains(index) ? pages[index] : nil
         }
@@ -302,7 +349,7 @@ public struct FilmStillFeature {
             return MotionRequest(layout: layout, format: format, grade: grade, cover: cover, clips: clips, trims: trims)
         }
 
-        var canEdit: Bool { isReady && saveStatus != .saving }
+        var canEdit: Bool { isReady && saveStatus != .saving && motion.pending == nil && sharing == nil }
 
         // 같은 시각을 여러 번 선택하거나 저장을 재시도해도 이전 응답과 구분한다.
         var requestID = 0
@@ -392,6 +439,11 @@ public struct FilmStillFeature {
         case gradeMatchAllTapped
         case motionProgress(Int, Double)
         case motionRendered(Int, MotionPrintOutput?)
+        case motionFramesLoaded([UUID: Int])
+        /// 라이브 포토카드의 공유. 영상이 없으면 먼저 만든다.
+        case shareTapped
+        /// 공유 화면이 닫혔다. `completed` 면 보낸 것이다.
+        case shareFinished(completed: Bool)
     }
 
     @Dependency(\.stillSource) private var makeSource
@@ -404,7 +456,7 @@ public struct FilmStillFeature {
     @Dependency(\.printPhotoLoader) private var photoLoader
     @Dependency(\.savedPrintStyle) private var styles
     @Dependency(\.continuousClock) private var clock
-    private enum CancelID: Hashable { case load, frame(Int), swatches(Int), motion, motionLoad, photoLoad }
+    private enum CancelID: Hashable { case load, frame(Int), swatches(Int), motion, motionLoad, motionFrames, photoLoad }
 
     public var body: some ReducerOf<Self> {
         Reduce { state, action in
@@ -658,6 +710,7 @@ public struct FilmStillFeature {
                     if state.gradeScope == oldID { state.gradeScope = photo.id }
                     state.motion.clips?[oldID] = nil
                     state.motion.trims[oldID] = nil
+                    state.motion.frames[oldID] = nil
                 case .add:
                     guard !loaded.isEmpty, photos.append(loaded) else {
                         state.photoEditFailed = true
@@ -678,6 +731,7 @@ public struct FilmStillFeature {
                 if state.gradeScope == id { state.gradeScope = nil }
                 state.motion.clips?[id] = nil
                 state.motion.trims[id] = nil
+                state.motion.frames[id] = nil
                 state.selectedIndex = min(index, photos.images.count - 1)
                 return photosChanged(&state, countChanged: true)
 
@@ -769,7 +823,8 @@ public struct FilmStillFeature {
             case .retryTapped:
                 guard !state.isRendering, state.saveStatus != .saving else { return .none }
                 if state.loadFailed { return state.isReady ? render(&state) : load(&state) }
-                if state.isMotionOutput, state.motion.failed { return renderMotion(&state) }
+                // 라이브 포토카드는 저장·공유를 다시 누르면 다시 만든다.
+                if state.isMotionOutput, state.motion.failed { return state.photos == nil ? renderMotion(&state) : .none }
                 if state.motion.loadFailed {
                     // 받지 못한 Live Photo 영상을 다시 받는다. 받으면 영상으로 돌아간다.
                     state.motion.loadFailed = false
@@ -813,7 +868,7 @@ public struct FilmStillFeature {
                 return .merge(.cancel(id: CancelID.load), .cancel(id: CancelID.frame(previousID)),
                               .cancel(id: CancelID.swatches(previousSwatchID)),
                               .cancel(id: CancelID.motion), .cancel(id: CancelID.motionLoad),
-                              .cancel(id: CancelID.photoLoad))
+                              .cancel(id: CancelID.motionFrames), .cancel(id: CancelID.photoLoad))
 
             case .motionToggled:
                 // 칩은 필름에만 있다. 라이브 포토카드는 늘 움직인다.
@@ -862,11 +917,12 @@ public struct FilmStillFeature {
                         state.trimPending = nil
                     }
                 }
+                let frames = loadFrames(state)
                 // 불러오는 사이에 사진이 바뀌었으면 새 사진만 이어서 불러온다.
                 if state.needsMotionClips || (state.trimPending != nil && !state.missingClipIDs.isEmpty) {
-                    return loadMotion(&state)
+                    return .merge(frames, loadMotion(&state))
                 }
-                return renderMotion(&state)
+                return .merge(frames, renderMotion(&state))
 
             case let .motionProgress(id, value):
                 guard state.motion.id == id, state.motion.isRendering else { return .none }
@@ -876,12 +932,31 @@ public struct FilmStillFeature {
             case let .motionRendered(id, output):
                 guard state.motion.id == id, state.motion.isRendering else { return .none }
                 state.motion.isRendering = false
+                let pending = state.motion.pending
+                state.motion.pending = nil
                 guard let output, output.pages.count == state.outputCount else {
                     state.motion.failed = true
                     return .none
                 }
                 state.motion.output = output
                 state.motion.progress = 1
+                switch pending {
+                case .save: return saveMotion(&state)
+                case .share: return share(&state)
+                case nil: return .none
+                }
+
+            case let .motionFramesLoaded(frames):
+                state.motion.frames.merge(frames) { $1 }
+                return .none
+
+            case .shareTapped:
+                return share(&state)
+
+            case let .shareFinished(completed):
+                guard state.sharing != nil else { return .none }
+                state.sharing = nil
+                if completed { state.shared = true }
                 return .none
             }
         }
@@ -939,9 +1014,10 @@ public struct FilmStillFeature {
             state.source = makePhotoSource(photos)
             let frame = render(&state)
             let swatches = state.isGrading ? refreshSwatches(&state) : .none
-            // 정지 미리보기를 만드는 동안 Live Photo 영상을 받아 두고, 둘 다 끝나면 바로 영상을 만든다.
+            // 정지 미리보기를 만드는 동안 Live Photo 영상을 받아 둔다. 미리보기는 그 영상을 칸마다 반복 재생하고,
+            // 완성 영상은 저장·공유를 누를 때 만든다.
             let motion = state.needsMotionClips ? loadMotion(&state) : .none
-            return .merge(frame, swatches, motion)
+            return .merge(frame, swatches, motion, loadFrames(state))
         }
         guard let url = state.url else { return .none }
         let source = makeSource(url)
@@ -998,11 +1074,60 @@ public struct FilmStillFeature {
 
     private func stopMotion(_ state: inout State) -> Effect<Action> {
         state.motion.id &+= 1
+        state.motion.pending = nil
         state.motion.output = nil
         state.motion.isRendering = false
         state.motion.progress = 0
         state.motion.failed = false
         return .cancel(id: CancelID.motion)
+    }
+
+    /// 라이브 포토카드의 저장·공유가 누른 순간 영상을 만든다. 다 만들면 `pending` 을 이어서 한다.
+    private func exportMotion(_ state: inout State, then pending: Motion.Pending) -> Effect<Action> {
+        guard state.photos != nil, state.motion.pending == nil, !state.motion.isLoading,
+              state.renderedJPEGs.count == state.outputCount else { return .none }
+        state.motion.pending = pending
+        let effect = renderMotion(&state)
+        // 만들 수 없는 상태(사진을 다시 읽는 중 등)면 기다리지 않는다.
+        if !state.motion.isRendering { state.motion.pending = nil }
+        return effect
+    }
+
+    /// 라이브 포토카드를 공유 화면으로 보낸다. Live Photo가 있으면 영상(없으면 먼저 만든다), 없으면 사진이다.
+    private func share(_ state: inout State) -> Effect<Action> {
+        guard state.photos != nil, state.photoEdit == nil, state.sharing == nil, state.motion.pending == nil,
+              !state.isRendering, !state.loadFailed, state.saveStatus != .saving,
+              state.renderedJPEGs.count == state.outputCount else { return .none }
+        if state.isMotionOutput {
+            guard let output = state.motion.output, output.pages.count == state.outputCount,
+                  !state.motion.isRendering else { return exportMotion(&state, then: .share) }
+            state.shareID &+= 1
+            state.sharing = Sharing(id: state.shareID, videos: output.pages.map(\.url), photo: nil)
+            return .none
+        }
+        guard let jpeg = state.jpeg else { return .none }
+        state.shareID &+= 1
+        state.sharing = Sharing(id: state.shareID, videos: [], photo: jpeg)
+        return .none
+    }
+
+    /// 받아 둔 쌍 영상의 프레임 수를 읽는다. 저장될 영상의 길이를 미리 보여 주는 데만 쓴다.
+    private func loadFrames(_ state: State) -> Effect<Action> {
+        guard let source = state.source, state.photos != nil else { return .none }
+        let items = (state.motion.clips ?? [:]).compactMap { id, url -> (UUID, URL)? in
+            guard let url, state.motion.frames[id] == nil else { return nil }
+            return (id, url)
+        }
+        guard !items.isEmpty else { return .none }
+        return .run { send in
+            var frames: [UUID: Int] = [:]
+            for (id, url) in items {
+                try Task.checkCancellation()
+                if let count = await source.clipFrames(url) { frames[id] = count }
+            }
+            await send(.motionFramesLoaded(frames))
+        }
+        .cancellable(id: CancelID.motionFrames)
     }
 
     /// 라이브 포토카드에서 아직 불러오지 않은 Live Photo의 쌍 영상만 불러온다.
@@ -1054,7 +1179,9 @@ public struct FilmStillFeature {
     }
 
     /// 정지 미리보기가 준비된 뒤에만 같은 편집 값으로 영상을 만든다.
+    /// 필름은 편집할 때마다 다시 만들고, 라이브 포토카드는 저장·공유를 누른 뒤(`motion.pending`)에만 만든다.
     private func renderMotion(_ state: inout State) -> Effect<Action> {
+        guard state.photos == nil || state.motion.pending != nil else { return .none }
         guard state.isMotionOutput, let source = state.source, !state.isRendering, !state.loadFailed,
               state.renderedJPEGs.count == state.outputCount, !state.motion.isLoading,
               state.photos == nil || state.missingClipIDs.isEmpty,
@@ -1082,8 +1209,8 @@ public struct FilmStillFeature {
     }
 
     private func save(_ state: inout State) -> Effect<Action> {
-        // 사진을 읽는 동안에는 바뀔 결과를 저장하지 않는다.
-        guard state.photoEdit == nil else { return .none }
+        // 사진을 읽는 동안, 영상을 만드는 동안, 공유 화면이 떠 있는 동안에는 저장하지 않는다.
+        guard state.photoEdit == nil, state.motion.pending == nil, state.sharing == nil else { return .none }
         if state.isMotionOutput { return saveMotion(&state) }
         guard let data = state.jpeg, !state.isRendering, !state.loadFailed,
               state.saveStatus != .saving, state.saveStatus != .saved else { return .none }
@@ -1101,9 +1228,11 @@ public struct FilmStillFeature {
     }
 
     private func saveMotion(_ state: inout State) -> Effect<Action> {
-        guard let output = state.motion.output, output.pages.count == state.outputCount,
-              !state.isRendering, !state.loadFailed, !state.motion.isRendering,
+        guard !state.isRendering, !state.loadFailed, !state.motion.isRendering,
               state.saveStatus != .saving, state.saveStatus != .saved else { return .none }
+        guard let output = state.motion.output, output.pages.count == state.outputCount else {
+            return exportMotion(&state, then: .save)
+        }
         state.saveStatus = .saving
         state.requestID &+= 1
         let urls = output.pages.map(\.url)
@@ -1135,6 +1264,8 @@ struct FilmStillSource: Equatable, Sendable {
     var motionFolder: URL? = nil
     /// 사진 묶음이 바뀌면 렌더러의 묶음을 바꾼다. 옛 묶음은 받지 않는다.
     var update: @Sendable (PrintPhotoSet) async -> Void = { _ in }
+    /// Live Photo 쌍 영상의 프레임 수(30fps). 읽지 못하면 nil이다.
+    var clipFrames: @Sendable (URL) async -> Int? = { _ in nil }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.url == rhs.url && lhs.photoID == rhs.photoID
@@ -1153,7 +1284,8 @@ private extension FilmStillSource {
             thumbnails: { try await renderer.thumbnails(count: $0) },
             motion: { try await renderer.motionPrint($0, progress: $1) },
             motionFolder: renderer.motionDirectory.appendingPathComponent("live", isDirectory: true),
-            update: { await renderer.update(photos: $0) }
+            update: { await renderer.update(photos: $0) },
+            clipFrames: { try? await FilmStillRenderer.livePhotoClip($0).frameCount }
         )
     }
 }

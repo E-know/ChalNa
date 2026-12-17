@@ -301,22 +301,28 @@ struct LivePhotocardFeatureTests {
                 return URL(fileURLWithPath: "/tmp/\(name).mov")
             }
         }
-        // 칩 없이 편집기를 열면 바로 받아서 만든다.
+        // 칩 없이 편집기를 열면 바로 받는다. 칸마다 그 영상을 재생하고 완성 영상은 미리 만들지 않는다.
         await store.send(.task).finish()
-        try await waitUntil { !requests.value.isEmpty }
+        try await waitFor { store.motion.clips?.count == 3 && !store.motion.isLoading && !store.isRendering }
         #expect(loads.value == ["photo-1"])
-        #expect(requests.value.last?.clips == [URL(fileURLWithPath: "/tmp/photo-1.mov"), nil, nil])
+        #expect(store.motionRequest?.clips == [URL(fileURLWithPath: "/tmp/photo-1.mov"), nil, nil])
 
         store.send(.selectFrame(1))
         store.send(.replaceTapped)
         await store.send(.photosPicked([PickedPrintPhoto(NSItemProvider())])).finish()
-        try await waitUntil { requests.value.last?.clips.count == 3 && requests.value.last?.clips[1] != nil }
+        try await waitFor { store.motionRequest?.clips[1] != nil && !store.motion.isLoading }
         #expect(loads.value == ["photo-1", "photo-5"])
-        #expect(requests.value.last?.clips == [URL(fileURLWithPath: "/tmp/photo-1.mov"),
+        #expect(store.motionRequest?.clips == [URL(fileURLWithPath: "/tmp/photo-1.mov"),
                                                URL(fileURLWithPath: "/tmp/photo-5.mov"), nil])
         await store.send(.photoMoved(from: 1, to: 0)).finish()
-        try await waitUntil { requests.value.last?.clips.first == URL(fileURLWithPath: "/tmp/photo-5.mov") }
-        #expect(loads.value.count == 2)
+        try await waitFor { store.motionRequest?.clips.first == URL(fileURLWithPath: "/tmp/photo-5.mov") && !store.isRendering }
+        #expect(loads.value.count == 2 && requests.value.isEmpty)
+
+        // 저장을 누른 순간 받은 영상으로 만든다.
+        store.send(.saveTapped)
+        try await waitUntil { requests.value.count == 1 }
+        #expect(requests.value.last?.clips == [URL(fileURLWithPath: "/tmp/photo-5.mov"),
+                                               URL(fileURLWithPath: "/tmp/photo-1.mov"), nil])
     }
 
     /// 편집기를 열 때 받은 쌍 영상으로 `길이 조절`이 바로 열리고, `완료`하면 그 구간으로 영상을 다시 만든다.
@@ -345,8 +351,8 @@ struct LivePhotocardFeatureTests {
         }
         await store.send(.task).finish()
         let ids = input.photoIDs
-        try await waitUntil { requests.value.count == 1 }
-        #expect(loads.value == ["photo-1", "photo-3"] && requests.value.last?.trims == [nil, nil, nil])
+        try await waitFor { store.motion.clips?.count == 3 && !store.motion.isLoading && !store.isRendering }
+        #expect(loads.value == ["photo-1", "photo-3"] && store.motionRequest?.trims == [nil, nil, nil])
 
         // 일반 사진은 열지 않는다.
         store.send(.selectFrame(1))
@@ -365,18 +371,18 @@ struct LivePhotocardFeatureTests {
         store.send(.trimApplied(id: ids[0], 0.5...2))
         #expect(store.motion.trims.isEmpty && store.trimEditor != nil)
 
-        // 같은 구간(전체)으로 `완료`하면 다시 만들지 않는다.
+        // 같은 구간(전체)으로 `완료`하면 바뀌는 것이 없다.
         await store.send(.trimApplied(id: ids[2], nil)).finish()
-        #expect(store.trimEditor == nil && requests.value.count == 1)
+        #expect(store.trimEditor == nil && store.motion.trims.isEmpty)
 
-        // `완료`하면 그 구간으로 다시 만든다.
+        // `완료`하면 그 구간을 칸 영상과 저장할 영상에 쓴다. 영상은 미리 만들지 않는다.
         store.send(.trimTapped)
         await store.send(.trimApplied(id: ids[2], 0.5...2)).finish()
         #expect(store.trimEditor == nil && store.motion.isOn && store.selectedTrim == 0.5...2)
-        try await waitUntil { requests.value.count == 2 }
-        #expect(requests.value.last?.trims == [nil, nil, 0.5...2])
-        #expect(requests.value.last?.clips == [URL(fileURLWithPath: "/tmp/photo-1.mov"), nil,
+        #expect(store.motionRequest?.trims == [nil, nil, 0.5...2])
+        #expect(store.motionRequest?.clips == [URL(fileURLWithPath: "/tmp/photo-1.mov"), nil,
                                                URL(fileURLWithPath: "/tmp/photo-3.mov")])
+        #expect(requests.value.isEmpty)
 
         // 다시 열면 바로 그 구간으로 열리고, 영상은 다시 받지 않는다.
         store.send(.trimTapped)
@@ -386,13 +392,19 @@ struct LivePhotocardFeatureTests {
 
         // 순서를 바꿔도 구간은 사진을 따라간다.
         await store.send(.photoMoved(from: 2, to: 0)).finish()
-        try await waitUntil { requests.value.last?.trims == [0.5...2, nil, nil] }
+        #expect(store.motionRequest?.trims == [0.5...2, nil, nil])
+
+        // 저장을 누르면 그 구간으로 만든다.
+        try await waitFor { !store.isRendering }
+        store.send(.saveTapped)
+        try await waitUntil { requests.value.count == 1 }
+        #expect(requests.value.last?.trims == [0.5...2, nil, nil])
+        try await waitFor { store.saveStatus == .denied }
 
         // 전체로 돌리면 구간을 지운다.
         store.send(.trimTapped)
         await store.send(.trimApplied(id: ids[2], nil)).finish()
-        #expect(store.motion.trims.isEmpty)
-        try await waitUntil { requests.value.last?.trims == [nil, nil, nil] }
+        #expect(store.motion.trims.isEmpty && store.motionRequest?.trims == [nil, nil, nil])
 
         // 교체하면 그 사진의 구간도 사라진다.
         store.send(.trimTapped)
@@ -454,6 +466,13 @@ struct LivePhotocardFeatureTests {
         // 영상 밖이면 전체다.
         #expect(MotionClip.frames(trim: 4...5, frameCount: 90) == 0..<90)
         #expect(MotionClip.frames(trim: 0...(.infinity), frameCount: 90) == 0..<90)
+    }
+
+    private func waitFor(_ condition: () -> Bool) async throws {
+        for _ in 0..<200 where !condition() {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(condition())
     }
 
     private func waitUntil(_ condition: @escaping @Sendable () -> Bool) async throws {

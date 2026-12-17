@@ -84,7 +84,7 @@ public struct FilmStillView: View {
                             showsStyles = true
                         }
                         .tint(ChalNaColor.textPrimary)
-                        .disabled(isSaving)
+                        .disabled(isBusy)
                         .accessibilityIdentifier("filmStill.style")
                     }
                 }
@@ -103,7 +103,7 @@ public struct FilmStillView: View {
                 PhotocardDoneAlert(image: previewImage,
                                    videoURL: store.isMotionOutput ? store.motion.output?.pages.first?.url : nil,
                                    aspect: CGFloat(store.format.width) / CGFloat(store.format.height),
-                                   message: savedMessage) {
+                                   message: doneMessage) {
                     store.send(.cancelTapped)
                     dismiss()
                 }
@@ -134,6 +134,14 @@ public struct FilmStillView: View {
     }
 
     private var isSaving: Bool { store.saveStatus == .saving }
+    /// 저장 중이거나, 저장·공유를 누른 뒤 영상을 만드는 중이다. 편집을 잠근다. 닫기는 영상을 만드는 동안에도 된다.
+    private var isBusy: Bool { isSaving || store.isExporting }
+
+    /// 라이브 포토카드의 칸 영상은 편집기가 보일 때만 재생한다.
+    private var livePlays: Bool {
+        adjustment == nil && !showsStyles && store.trimEditor == nil && store.picker == nil
+            && store.sharing == nil && !store.isPhotocardDone
+    }
 
     private func openAdjustment() {
         adjustment = store.photoAdjustment
@@ -175,7 +183,7 @@ public struct FilmStillView: View {
         FilmAspectSelector(selection: store.format == .story ? .story : .feed, idPrefix: "filmStill") {
             store.send(.formatSelected($0 == .story ? .story : .feed))
         }
-        .disabled(isSaving)
+        .disabled(isBusy)
     }
 
     private func preview(height: CGFloat) -> some View {
@@ -197,12 +205,17 @@ public struct FilmStillView: View {
                     if let image = previewImage {
                         Image(uiImage: image).resizable().scaledToFit().accessibilityHidden(true)
                     }
-                    if let page = store.motionPage { MotionPrintPlayer(page: page) }
+                    if store.photos != nil {
+                        // 완성 영상을 미리 만들지 않고 칸마다 Live Photo 영상을 반복 재생한다.
+                        PrintLiveCells(store: store, active: livePlays)
+                    } else if let page = store.motionPage {
+                        MotionPrintPlayer(page: page)
+                    }
                     if store.photos != nil {
                         // 칸을 고르고 `위치 조정`을 여는 것은 사진 탭에서만 한다.
                         if store.editor == .scene {
                             PrintLayoutOverlay(store: store, open: openAdjustment)
-                                .disabled(isSaving)
+                                .disabled(isBusy)
                         }
                     } else if !store.isGrading && !store.isDesigningCover {
                         FilmStripOverlay(store: store)
@@ -247,7 +260,7 @@ public struct FilmStillView: View {
     private var controls: some View {
         VStack(spacing: 12) {
             StillTools(store: store)
-                .disabled(isSaving)
+                .disabled(isBusy)
             if !store.stillPhotoNumbers.isEmpty {
                 let numbers = store.stillPhotoNumbers.map(String.init).joined(separator: "·")
                 Text("\(numbers)번은 Live Photo 영상이 없어 멈춰 있어요")
@@ -261,11 +274,11 @@ public struct FilmStillView: View {
                 if showsStatus { status.font(ChalNaTypography.label) }
             } else if store.isDesigningCover {
                 PrintCoverControls(store: store)
-                    .disabled(isSaving)
+                    .disabled(isBusy)
                 if showsStatus { status.font(ChalNaTypography.label) }
             } else if store.isGrading {
                 FilmPrintControls(store: store)
-                    .disabled(isSaving)
+                    .disabled(isBusy)
                 if showsStatus {
                     status.font(ChalNaTypography.label)
                 } else if store.photos == nil, store.isSeries || store.isStrip {
@@ -353,7 +366,7 @@ public struct FilmStillView: View {
             .fixedSize(horizontal: !fillWidth, vertical: false)
             .accessibilityHint(Text("칸 안에서 사진을 옮기고 키워요"))
             .accessibilityIdentifier("photoPrint.adjust")
-            .disabled(isSaving || store.photoAdjustment == nil)
+            .disabled(isBusy || store.photoAdjustment == nil)
         if store.photos?.isLive(store.selectedIndex) == true {
             Button {
                 store.send(.trimTapped)
@@ -370,7 +383,7 @@ public struct FilmStillView: View {
             .accessibilityValue(store.selectedTrim.flatMap(LivePhotoTrimRange.loopSeconds)
                                 .map { Text("\(FilmStillView.loopSeconds($0))초") } ?? Text("전체"))
             .accessibilityIdentifier("photoPrint.trim")
-            .disabled(isSaving || !store.canTrimSelected || store.trimPending != nil)
+            .disabled(isBusy || !store.canTrimSelected || store.trimPending != nil)
         }
     }
 
@@ -419,7 +432,7 @@ public struct FilmStillView: View {
 
     /// 편집 도구에서는 저장 결과가 있거나 움직임 상태를 알려야 할 때만 상태 줄을 보인다.
     private var showsStatus: Bool {
-        store.saveStatus != .idle || store.isMotionOutput || store.motion.loadFailed
+        store.saveStatus != .idle || store.isMotionOutput || store.motion.loadFailed || store.isExporting
     }
 
     // 여러 장은 필름의 세 장 따로뿐이다.
@@ -446,7 +459,60 @@ public struct FilmStillView: View {
         return store.isSeries ? "사진 앱에 세 장을 저장했어요" : "사진 앱에 저장했어요"
     }
 
+    /// 완성 알림의 안내. 공유로 마쳤으면 공유했다고 쓴다.
+    private var doneMessage: LocalizedStringKey {
+        if store.saveStatus == .saved { return savedMessage }
+        return store.isMotionOutput ? "영상을 공유했어요" : "사진을 공유했어요"
+    }
+
+    /// 라이브 포토카드의 공유·저장. 영상은 누른 순간 만들고, 다 만들면 이어서 공유 화면을 띄우거나 저장한다.
+    @ViewBuilder private var photocardButtons: some View {
+        let ready = store.jpeg != nil && !store.isRendering && store.photoEdit == nil && !store.motion.isLoading
+        Button {
+            store.send(.shareTapped)
+        } label: {
+            if store.motion.pending == .share {
+                ProgressView().tint(ChalNaColor.onAccent).accessibilityLabel("영상 만드는 중…")
+            } else {
+                Text(shareTitle)
+            }
+        }
+        .buttonStyle(.chalNa(.primary, size: .lg, fillWidth: true))
+        .accessibilityIdentifier("filmStill.share")
+        .disabled(!ready || isBusy || store.sharing != nil)
+        // 보냈으면(`completed`) 완성 알림이 뜬다.
+        .background {
+            PhotocardShareSheet(sharing: store.sharing) { store.send(.shareFinished(completed: $0)) }
+                .accessibilityHidden(true)
+        }
+
+        Button {
+            store.send(.saveTapped)
+        } label: {
+            if store.saveStatus == .saving || store.motion.pending == .save {
+                ProgressView().accessibilityLabel(store.isExporting ? "영상 만드는 중…" : "저장 중…")
+            } else {
+                switch store.saveStatus {
+                case .saved: Label("저장 완료", systemImage: "checkmark")
+                case .failed: Text("다시 저장")
+                default: Text(saveTitle)
+                }
+            }
+        }
+        .buttonStyle(.chalNa(.secondary, size: .lg, fillWidth: true))
+        .accessibilityIdentifier("filmStill.save")
+        .disabled(!ready || isBusy || store.sharing != nil || store.saveStatus == .saved)
+    }
+
     @ViewBuilder private var actionButtons: some View {
+        if store.photos != nil {
+            photocardButtons
+        } else {
+            filmButtons
+        }
+    }
+
+    @ViewBuilder private var filmButtons: some View {
         Group {
             if store.isMotionOutput {
                 if let output = motionOutput, output.pages.count > 1 {
@@ -501,7 +567,9 @@ public struct FilmStillView: View {
         switch store.saveStatus {
         case .idle, .saving:
             let format = store.format
-            if store.isMotionOutput, store.motion.output == nil {
+            if store.photos != nil {
+                photocardStatus
+            } else if store.isMotionOutput, store.motion.output == nil {
                 motionProgress
             } else if !store.isMotionOutput, store.motion.loadFailed {
                 motionRetry
@@ -532,6 +600,38 @@ public struct FilmStillView: View {
             Text(store.isMotionOutput ? LocalizedStringKey("영상을 저장하지 못했어요. 다시 시도해 주세요.")
                                       : "사진을 저장하지 못했어요. 다시 시도해 주세요.")
                 .foregroundStyle(ChalNaColor.danger)
+        }
+    }
+
+    /// 라이브 포토카드의 상태 줄. 편집하는 동안에는 저장될 크기와 영상 길이를, 저장·공유를 누른 뒤에는 만드는 진행을 보인다.
+    @ViewBuilder private var photocardStatus: some View {
+        if store.isExporting {
+            HStack(spacing: 6) {
+                Text("영상 만드는 중…")
+                if store.motion.isRendering {
+                    Text(store.motion.progress, format: .percent.precision(.fractionLength(0)))
+                        .monospacedDigit()
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("filmStill.motionProgress")
+        } else if store.isMotionOutput, store.motion.failed {
+            Text("영상을 만들지 못했어요. 다시 시도해 주세요.")
+                .foregroundStyle(ChalNaColor.danger)
+                .accessibilityIdentifier("filmStill.motionFailed")
+        } else if store.isMotionOutput, store.motion.isLoading {
+            Text("움직임을 불러오는 중…")
+        } else if !store.isMotionOutput, store.motion.loadFailed {
+            motionRetry
+        } else {
+            HStack(spacing: 4) {
+                Text(verbatim: "\(store.format.width) × \(store.format.height)")
+                    .monospacedDigit()
+                if let seconds = store.plannedMotionSeconds {
+                    Text("· \(Self.loopSeconds(seconds))초 영상")
+                        .accessibilityIdentifier("filmStill.motionLength")
+                }
+            }
         }
     }
 

@@ -1605,6 +1605,23 @@
         }
       }
     },
+    "사진을 공유했어요" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photo shared"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写真を共有しました"
+          }
+        }
+      }
+    },
     "영상 2개 공유" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1720,6 +1737,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "動画を保存"
+          }
+        }
+      }
+    },
+    "영상을 공유했어요" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video shared"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "動画を共有しました"
           }
         }
       }
