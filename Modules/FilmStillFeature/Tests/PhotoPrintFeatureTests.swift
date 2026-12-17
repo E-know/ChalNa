@@ -128,10 +128,12 @@ struct PhotoPrintFeatureTests {
         await store.send(.positionChanged(index: last, position: 0.8)).finish()
         #expect(store.strip?.frames[last].position == 0.5)
         await store.send(.cellFramingChanged(PrintCellFraming(zoom: 2, x: 0.2, y: 0.8))).finish()
+        // 라이브 포토카드는 늘 표지가 있어(기본 먹지) 칸 사이 인화지 색을 따로 고르지 않는다.
         await store.send(.paperChanged(.ink)).finish()
         let selection = try #require(store.renderStrip)
         #expect(selection.frames.map(\.seconds) == (0..<count).map { Double($0) })
-        #expect(selection.frames[last].cell == PrintCellFraming(zoom: 2, x: 0.2, y: 0.8) && selection.paper == .ink)
+        #expect(selection.frames[last].cell == PrintCellFraming(zoom: 2, x: 0.2, y: 0.8) && selection.paper == .light)
+        #expect(store.cover.paper == .ink)
         #expect(selection.layout?.shape.count == count && selection.layout?.style == .fill)
         await store.send(.gradingChanged(true)).finish()
         #expect(store.swatches.first == input.thumbnails[last])

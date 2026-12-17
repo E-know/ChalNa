@@ -260,10 +260,10 @@ final class PhotoPrintUITests: XCTestCase {
             try selectPhotos(3, in: app, language: language, largeType: true)
             tap(app.buttons["filmStill.cover"].firstMatch)
             let palette = app.buttons["filmStill.cover.palette"].firstMatch
-            let none = app.buttons["filmStill.cover.none"].firstMatch
+            let ink = app.buttons["filmStill.cover.ink"].firstMatch
             XCTAssertTrue(palette.waitForExistence(timeout: 8))
             XCTAssertEqual(palette.label, label)
-            XCTAssertGreaterThan(palette.frame.minY, none.frame.midY)
+            XCTAssertGreaterThan(palette.frame.minY, ink.frame.midY)
             XCTAssertGreaterThanOrEqual(palette.frame.height, 44)
             if !palette.isHittable { app.scrollViews.firstMatch.swipeUp() }
             tap(palette)
@@ -499,6 +499,91 @@ final class PhotoPrintUITests: XCTestCase {
         context.interpolationQuality = .medium
         context.draw(crop, in: CGRect(x: 0, y: 0, width: side, height: side))
         return rgba.enumerated().filter { $0.offset % 4 != 3 }.map(\.element)
+    }
+
+    /// 라이브 포토카드의 표지는 먹지로 시작하고 `없음`이 없다. `색 고르기`는 iOS 색 선택기를 띄우고,
+    /// 고른 색이 카드 종이에 바로 칠해진다. 선택기를 닫아도 그 색이 남고 저장할 수 있다.
+    func testCoverStartsWithInkAndPickedColorPaintsThePaper() throws {
+        let app = XCUIApplication()
+        try selectPhotos(3, in: app)
+        tap(app.buttons["filmStill.cover"].firstMatch)
+        let ink = app.buttons["filmStill.cover.ink"].firstMatch
+        XCTAssertTrue(ink.waitForExistence(timeout: 8))
+        XCTAssertTrue(ink.isSelected)
+        XCTAssertFalse(app.buttons["filmStill.cover.none"].exists)
+        XCTAssertFalse(app.buttons["filmStill.paper.white"].exists)
+        let preview = app.otherElements["filmStill.strip"].firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.buttons["filmStill.save"].firstMatch.wait(for: \.isEnabled, toEqual: true, timeout: 12))
+        let dark = paperColor(of: preview, in: app)
+        XCTAssertLessThan(dark.max() ?? 255, 60, "먹지: \(dark)")
+
+        let custom = app.buttons["filmStill.cover.custom"].firstMatch
+        XCTAssertEqual(custom.label, "색 고르기")
+        tap(custom)
+        XCTAssertTrue(custom.wait(for: \.isSelected, toEqual: true, timeout: 6))
+        // 슬라이더 화면의 16진수 칸에 색을 넣는다(#1A2659, 남색).
+        let sliders = app.buttons.matching(NSPredicate(format: "label IN %@", ["슬라이더", "Sliders"])).firstMatch
+        if !sliders.waitForExistence(timeout: 10) {
+            add(XCTAttachment(string: app.debugDescription))
+            XCTFail("색 선택기가 뜨지 않았다")
+        }
+        saveScreenshot("cover-color-picker", in: app)
+        sliders.tap()
+        // 처음에는 앱의 강조색(#913A2C)이 골라져 있다. 16진수 칸은 이름 없이 값만 있다.
+        let hex = app.textFields.matching(NSPredicate(format: "value == '913A2C'")).firstMatch
+        if !hex.waitForExistence(timeout: 5) {
+            add(XCTAttachment(string: app.debugDescription))
+            XCTFail("16진수 칸이 없다")
+        }
+        hex.tap()
+        hex.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "1A2659\n")
+        var painted = paperColor(of: preview, in: app)
+        for _ in 0..<30 where !(abs(painted[0] - 26) <= 14 && abs(painted[1] - 38) <= 14 && abs(painted[2] - 89) <= 14) {
+            Thread.sleep(forTimeInterval: 0.5)
+            painted = paperColor(of: preview, in: app)
+        }
+        XCTAssertTrue(abs(painted[0] - 26) <= 14 && abs(painted[1] - 38) <= 14 && abs(painted[2] - 89) <= 14,
+                      "남색: \(painted)")
+        saveScreenshot("cover-color-navy", in: app)
+
+        // 선택기를 닫아도 고른 색이 남는다.
+        let close = app.buttons.matching(NSPredicate(format: "label IN %@ AND identifier != %@",
+                                                     ["닫기", "Close"], "filmStill.close")).firstMatch
+        if close.exists, close.isHittable {
+            close.tap()
+        } else {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        }
+        XCTAssertTrue(sliders.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(custom.isSelected)
+        let kept = paperColor(of: preview, in: app)
+        XCTAssertTrue(abs(kept[0] - 26) <= 14 && abs(kept[2] - 89) <= 14, "\(kept)")
+        let save = app.buttons["filmStill.save"].firstMatch
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 12))
+        let title = app.textFields["filmStill.coverTitle"].firstMatch
+        tap(title)
+        title.typeText("Jeju\n")
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 12))
+        saveScreenshot("cover-custom-title", in: app)
+    }
+
+    /// 카드 왼쪽 여백 위쪽(종이)의 sRGB 색. 색 선택기가 아래 절반을 덮어도 보이는 자리다.
+    private func paperColor(of preview: XCUIElement, in app: XCUIApplication) -> [Int] {
+        let frame = preview.frame
+        let window = app.windows.firstMatch.frame
+        guard let shot = XCUIScreen.main.screenshot().image.cgImage else { return [255, 255, 255] }
+        let scale = CGFloat(shot.width) / window.width
+        let point = CGRect(x: frame.minX + frame.width * 0.022 - 1, y: frame.minY + frame.height * 0.1 - 1,
+                           width: 2, height: 2)
+        let rect = CGRect(x: (point.minX - window.minX) * scale, y: (point.minY - window.minY) * scale,
+                          width: point.width * scale, height: point.height * scale)
+        let sample = Self.thumbnail(shot, rect: rect)
+        guard sample.count >= 3 else { return [255, 255, 255] }
+        return (0..<3).map { channel in
+            let values = stride(from: channel, to: sample.count, by: 3).map { Int(sample[$0]) }
+            return values.reduce(0, +) / max(1, values.count)
+        }
     }
 
     /// 사진 확인에서 Live Photo는 쌍 영상을 재생하고 일반 사진은 `사진`으로 보인다.
@@ -796,7 +881,8 @@ final class PhotoPrintUITests: XCTestCase {
         app.buttons["filmStill.color"].firstMatch.tap()
         app.buttons["filmStill.print.tide"].firstMatch.tap()
         app.buttons["filmStill.cover"].firstMatch.tap()
-        let ink = app.buttons["filmStill.cover.ink"].firstMatch
+        // 라이브 포토카드는 먹지로 시작한다. 백지로 바꾼 것이 회전 뒤에도 남는지 본다.
+        let ink = app.buttons["filmStill.cover.white"].firstMatch
         ink.tap()
         defer { XCUIDevice.shared.orientation = .portrait }
         let window = app.windows.firstMatch

@@ -223,6 +223,9 @@ public struct FilmStillView: View {
                     }
                 }
                 .aspectRatio(CGFloat(store.format.width) / CGFloat(store.format.height), contentMode: .fit)
+                // 칸 버튼은 그대로 두고 카드 전체의 자리만 UI 테스트에 알린다.
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("filmStill.strip")
                 .overlay(alignment: .topLeading) { MotionChip(store: store) }
             } else if let image = previewImage {
                 Image(uiImage: image)

@@ -3,12 +3,26 @@ import CoreText
 import UIKit
 
 public enum PrintPaper: String, CaseIterable, Sendable {
-    case none, white, ink, palette
+    /// 표지 탭의 순서다. 저장은 이름(rawValue)으로 하므로 순서를 바꿔도 된다.
+    /// `custom` 은 사용자가 iOS 색 선택기로 고른 색(`PrintCover.color`)이다.
+    case none, ink, white, palette, custom
+
+    /// 라이브 포토카드의 표지. 표지 없이는 흰 종이와 같아서 `없음`이 없고 먹지가 기본이다(2026-12-17 사용자 결정).
+    static let photocard = allCases.filter { $0 != .none }
+    /// 필름의 표지. `없음`은 장면을 가장자리까지 채운다.
+    static let film = allCases
+
+    /// 표지 없는 인화지와 같은 색의 표지. 흰 인화지(`"white"`)는 백지, 검정 인화지는 먹지다.
+    init(matching strip: FilmStripPaper) {
+        self = strip == .ink ? .ink : Self(rawValue: strip.rawValue) ?? .ink
+    }
 }
 
 public struct PrintCover: Equatable, Sendable {
     public var paper: PrintPaper = .none
     public var title = ""
+    /// `custom` 표지의 종이색. 다른 표지에서는 쓰지 않지만 다시 고를 때 이어서 쓴다.
+    public var color = PrintPaperColor.initial
 
     /// 편집 중 마지막 공백은 다음 단어를 쓰는 데 필요하다. 조합 문자와 이모지는 한 글자로 센다.
     static func normalizedTitle(_ input: String) -> String {
@@ -48,13 +62,17 @@ extension PrintCover {
         let geometry = PrintCoverGeometry(format: format, paper: paper)
         let footer = PrintCoverGeometry.footer
         let sheet: CGColor
-        if paper == .palette {
+        switch paper {
+        case .palette:
             guard let palette else { throw CocoaError(.coderInvalidValue) }
             sheet = palette.paper
-        } else {
+        case .custom:
+            sheet = color.cgColor
+        default:
             sheet = UIColor((paper == .ink ? FilmStripPaper.ink : .light).color).cgColor
         }
-        let ink = UIColor((paper == .ink ? FilmStripPaper.light : .ink).color).cgColor
+        // 글자와 구분선은 종이와 대비가 큰 쪽이다. 먹지는 밝은 글자, 백지·팔레트는 어두운 글자가 된다.
+        let ink = UIColor(Self.ink(on: sheet).color).cgColor
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(data: nil, width: format.width, height: Int(footer),
                                       bitsPerComponent: 8, bytesPerRow: 0, space: space,
@@ -100,6 +118,70 @@ extension PrintCover {
         guard let band = context.makeImage() else { throw CocoaError(.fileWriteUnknown) }
         let base = CIImage(color: CIColor(cgColor: sheet)).cropped(to: geometry.canvas)
         return CIImage(cgImage: band).composited(over: base)
+    }
+
+    /// 종이 위 글자색. 밝은 글자와 어두운 글자 중 WCAG 대비가 큰 쪽이다.
+    static func ink(on sheet: CGColor) -> FilmStripPaper {
+        let paper = PrintPaperColor(sheet).luminance
+        let light = PrintPaperColor(UIColor(FilmStripPaper.light.color).cgColor).luminance
+        let dark = PrintPaperColor(UIColor(FilmStripPaper.ink.color).cgColor).luminance
+        func contrast(_ a: Double, _ b: Double) -> Double { (max(a, b) + 0.05) / (min(a, b) + 0.05) }
+        return contrast(paper, light) > contrast(paper, dark) ? .light : .ink
+    }
+}
+
+/// 사용자가 고른 표지 종이색. sRGB 0...1 이고 불투명하다.
+public struct PrintPaperColor: Equatable, Sendable {
+    public var red: Double
+    public var green: Double
+    public var blue: Double
+
+    public init(red: Double, green: Double, blue: Double) {
+        func clamp(_ value: Double) -> Double { value.isFinite ? min(max(value, 0), 1) : 0 }
+        self.red = clamp(red)
+        self.green = clamp(green)
+        self.blue = clamp(blue)
+    }
+
+    /// 넓은 색역(Display P3 등)의 색은 sRGB 로 바꾼 뒤 범위 밖을 자른다. 출력 JPEG·영상이 sRGB 이기 때문이다.
+    init(_ color: CGColor) {
+        let srgb = CGColorSpace(name: CGColorSpace.sRGB).flatMap {
+            color.converted(to: $0, intent: .defaultIntent, options: nil)
+        }
+        let parts = (srgb ?? color).components ?? []
+        if parts.count >= 3 {
+            self.init(red: Double(parts[0]), green: Double(parts[1]), blue: Double(parts[2]))
+        } else {
+            let gray = Double(parts.first ?? 0)
+            self.init(red: gray, green: gray, blue: gray)
+        }
+    }
+
+    /// 처음 색 선택기를 열 때의 색. 앱의 강조색(#913A2C)이다.
+    static let initial = Self(red: 0x91 / 255, green: 0x3A / 255, blue: 0x2C / 255)
+
+    var cgColor: CGColor {
+        CGColor(srgbRed: CGFloat(red), green: CGFloat(green), blue: CGFloat(blue), alpha: 1)
+    }
+
+    /// WCAG 상대 휘도.
+    var luminance: Double {
+        func linear(_ value: Double) -> Double {
+            value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+    }
+
+    /// 저장용 `RRGGBB`. 8비트로 반올림한다.
+    var hex: String {
+        String(format: "%02X%02X%02X", Int((red * 255).rounded()), Int((green * 255).rounded()),
+               Int((blue * 255).rounded()))
+    }
+
+    init?(hexString hex: String) {
+        guard hex.count == 6, hex.allSatisfy(\.isHexDigit), let value = Int(hex, radix: 16) else { return nil }
+        self.init(red: Double((value >> 16) & 0xFF) / 255, green: Double((value >> 8) & 0xFF) / 255,
+                  blue: Double(value & 0xFF) / 255)
     }
 }
 

@@ -43,6 +43,7 @@ struct PrintLayoutControls: View {
                     .overlay {
                         PrintLayoutThumbnail(shape: shape, style: store.layout.style, format: store.format,
                                              paper: store.cover.paper, stripPaper: store.strip?.paper ?? .light,
+                                             paperColor: store.cover.color,
                                              aspects: store.photos?.aspects ?? [], thumbnails: store.thumbnails)
                             .frame(width: 56, height: 64)
                     }
@@ -130,8 +131,18 @@ struct PrintLayoutThumbnail: View {
     let format: FilmStillFormat
     let paper: PrintPaper
     let stripPaper: FilmStripPaper
+    var paperColor = PrintPaperColor.initial
     let aspects: [CGFloat]
     let thumbnails: [Data]
+
+    private var sheet: Color {
+        switch paper {
+        case .none: stripPaper.color
+        case .ink: FilmStripPaper.ink.color
+        case .custom: Color(cgColor: paperColor.cgColor)
+        default: FilmStripPaper.light.color
+        }
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -141,8 +152,7 @@ struct PrintLayoutThumbnail: View {
             let area = PrintLayoutGeometry.area(format: format, paper: paper)
             let rects = PrintLayoutGeometry.rects(shape, aspects: aspects, area: area, style: style)
             ZStack(alignment: .topLeading) {
-                Rectangle().fill(paper == .ink ? FilmStripPaper.ink.color
-                                 : paper == .none ? stripPaper.color : FilmStripPaper.light.color)
+                Rectangle().fill(sheet)
                 ForEach(rects.indices, id: \.self) { index in
                     let rect = rects[index]
                     Rectangle().fill(ChalNaColor.border)

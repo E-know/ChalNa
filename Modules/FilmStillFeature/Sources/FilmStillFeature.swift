@@ -225,8 +225,11 @@ public struct FilmStillFeature {
         public var cover: PrintCover
         var currentStyle: SavedPrintStyle {
             SavedPrintStyle(format: format, grade: grade, coverPaper: cover.paper,
+                            coverColor: cover.paper == .custom ? cover.color : nil,
                             stripPaper: strip?.paper ?? .light)
         }
+        /// 표지 탭에 보이는 종이. 라이브 포토카드에는 `없음`이 없다.
+        var paperChoices: [PrintPaper] { photos == nil ? PrintPaper.film : PrintPaper.photocard }
         var savedStyle: SavedPrintStyle?
         var styleWriteFailed = false
         var editor: Editor = .scene
@@ -374,6 +377,8 @@ public struct FilmStillFeature {
             let frames = photos.images.indices.map { FilmStripFrame(seconds: Double($0)) }
             strip = FilmStripSelection(frames: frames, paper: .light)
             mode = .strip
+            // 표지 없이는 흰 종이와 같아서 라이브 포토카드는 먹지 표지로 시작한다.
+            cover.paper = .ink
             let area = PrintLayoutGeometry.area(format: format, paper: cover.paper)
             if let shape = PrintLayoutGeometry.recommended(aspects: photos.aspects, area: area) {
                 layout = PrintLayout(shape: shape)
@@ -399,6 +404,8 @@ public struct FilmStillFeature {
         case coverEditorChanged(Bool)
         case coverPaperSelected(PrintPaper)
         case coverTitleChanged(String)
+        /// iOS 색 선택기에서 고른 색. 끄는 동안 여러 번 온다.
+        case coverColorChanged(PrintPaperColor)
         case printSelected(FilmPrint)
         case intensityChanged(Int)
         case selectFrame(Int)
@@ -484,7 +491,10 @@ public struct FilmStillFeature {
                 state.gradeScope = nil
                 state.format = style.format
                 if previous.grade != style.grade { state.grade = style.grade }
-                state.cover.paper = style.coverPaper
+                // 라이브 포토카드에는 `없음`이 없다. 표지 없는 스타일은 그 인화지 색의 표지로 쓴다.
+                state.cover.paper = state.paperChoices.contains(style.coverPaper) ? style.coverPaper
+                    : PrintPaper(matching: style.stripPaper)
+                if let color = style.coverColor { state.cover.color = color }
                 if style.stripPaper != previous.stripPaper {
                     if state.strip == nil { state.strip = FilmStripSelection(duration: state.duration) }
                     state.strip?.paper = style.stripPaper
@@ -493,7 +503,8 @@ public struct FilmStillFeature {
                 let oldGrade = previous.grade.intensity == 0 ? FilmGrade() : previous.grade
                 let newGrade = style.grade.intensity == 0 ? FilmGrade() : style.grade
                 let paperChanged = state.isStrip && style.coverPaper == .none && style.stripPaper != previous.stripPaper
-                guard previous.format != style.format || previous.coverPaper != style.coverPaper ||
+                guard previous.format != style.format || previous.coverPaper != state.cover.paper ||
+                      previous.coverColor != state.currentStyle.coverColor ||
                       oldGrade != newGrade || paperChanged || hadOverrides else { return .none }
                 refreshLayout(&state)
                 return render(&state)
@@ -535,7 +546,8 @@ public struct FilmStillFeature {
                 return changeEditor(enabled ? .cover : .scene, state: &state)
 
             case let .coverPaperSelected(paper):
-                guard state.canEdit, state.isDesigningCover, state.cover.paper != paper else { return .none }
+                guard state.canEdit, state.isDesigningCover, state.cover.paper != paper,
+                      state.paperChoices.contains(paper) else { return .none }
                 // 표지를 꺼도 입력한 문구와 세 컷의 기존 인화지는 유지한다.
                 state.cover.paper = paper
                 refreshLayout(&state)
@@ -546,6 +558,16 @@ public struct FilmStillFeature {
                 let title = PrintCover.normalizedTitle(input)
                 guard state.cover.title != title else { return .none }
                 state.cover.title = title
+                return render(&state, delay: .milliseconds(100))
+
+            case let .coverColorChanged(color):
+                guard state.canEdit, state.isDesigningCover,
+                      state.cover.paper != .custom || state.cover.color != color else { return .none }
+                let resized = state.cover.paper == .none
+                state.cover.paper = .custom
+                state.cover.color = color
+                if resized { refreshLayout(&state) }
+                // 선택기에서 끄는 동안 연달아 온다. 마지막 색만 그린다.
                 return render(&state, delay: .milliseconds(100))
 
             case let .swatchesLoaded(id, images):
