@@ -308,6 +308,8 @@ public struct MediaPickerView: View {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: ChalNaRadius.xxs))
+            // 채워 그린 세로 사진은 잘린 바깥까지 터치를 받아, 위쪽 `추가` 버튼을 누르면 미리보기가 열렸다(실측).
+            .contentShape(RoundedRectangle(cornerRadius: ChalNaRadius.xxs))
     }
 
     private func capturedTime(_ asset: PhotoLibraryAsset) -> some View {

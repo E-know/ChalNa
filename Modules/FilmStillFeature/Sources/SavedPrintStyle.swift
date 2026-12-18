@@ -7,13 +7,18 @@ struct SavedPrintStyle: Equatable, Sendable {
     let format: FilmStillFormat
     let grade: FilmGrade
     let coverPaper: PrintPaper
+    /// 직접 고른 표지(`custom`)의 색. 다른 표지는 nil 이다.
+    let coverColor: PrintPaperColor?
     let stripPaper: FilmStripPaper
 
-    init(format: FilmStillFormat, grade: FilmGrade, coverPaper: PrintPaper, stripPaper: FilmStripPaper) {
+    init(format: FilmStillFormat, grade: FilmGrade, coverPaper: PrintPaper, coverColor: PrintPaperColor? = nil,
+         stripPaper: FilmStripPaper) {
         self.format = format
         // 원본은 강도가 달라도 같은 스타일이다. 범위 밖의 값은 쓰기 단계에서 거절한다.
         self.grade = grade.style == .original && (0...100).contains(grade.intensity) ? FilmGrade() : grade
         self.coverPaper = coverPaper
+        // 저장은 8비트라 미리 같은 값으로 맞춘다. 그래야 저장한 스타일과 지금 스타일이 같다고 본다.
+        self.coverColor = coverPaper == .custom ? PrintPaperColor(hexString: (coverColor ?? .initial).hex) : nil
         self.stripPaper = stripPaper
     }
 }
@@ -60,6 +65,8 @@ enum SavedPrintStyleStore {
         let intensity: Int
         let coverPaper: String
         let stripPaper: String
+        /// 직접 고른 표지의 `RRGGBB`. 이전 기록에는 없다.
+        let coverColor: String?
     }
 
     static func read(from defaults: UserDefaults = .standard) -> SavedPrintStyle? {
@@ -70,8 +77,10 @@ enum SavedPrintStyleStore {
               let style = FilmPrint(rawValue: record.style),
               let coverPaper = PrintPaper(rawValue: record.coverPaper),
               let stripPaper = FilmStripPaper(rawValue: record.stripPaper) else { return nil }
+        let coverColor = record.coverColor.flatMap(PrintPaperColor.init(hexString:))
+        guard coverPaper != .custom || coverColor != nil else { return nil }
         return SavedPrintStyle(format: format, grade: FilmGrade(style: style, intensity: record.intensity),
-                               coverPaper: coverPaper, stripPaper: stripPaper)
+                               coverPaper: coverPaper, coverColor: coverColor, stripPaper: stripPaper)
     }
 
     static func write(_ style: SavedPrintStyle?, to defaults: UserDefaults = .standard) -> Bool {
@@ -82,7 +91,7 @@ enum SavedPrintStyleStore {
         guard (0...100).contains(style.grade.intensity) else { return false }
         let record = Record(version: version, format: style.format.rawValue, style: style.grade.style.rawValue,
                             intensity: style.grade.intensity, coverPaper: style.coverPaper.rawValue,
-                            stripPaper: style.stripPaper.rawValue)
+                            stripPaper: style.stripPaper.rawValue, coverColor: style.coverColor?.hex)
         guard let data = try? JSONEncoder().encode(record) else { return false }
         defaults.set(data, forKey: storageKey)
         return defaults.data(forKey: storageKey) == data

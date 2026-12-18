@@ -79,8 +79,9 @@ struct PrintPaletteTests {
 
     @Test(arguments: FilmStillFormat.allCases)
     func singlePrintSamplesTheGradedPhotoAndKeepsTheOtherPapers(_ format: FilmStillFormat) async throws {
+        // 필름의 한 컷과 같은 경로다. 사진 묶음은 3장부터라 같은 사진 셋을 넣고 첫 장을 그린다.
         let input = try fixture([green, red, blue], width: 1080, height: 1920)
-        let renderer = try renderer([input])
+        let renderer = try renderer([input, input, input])
         let cover = PrintCover(paper: .palette, title: "제주의 오후 Summer 日本の夏")
         let photo = try await renderer.jpeg(at: 0, format: format, grade: .init(), cover: cover)
         let retry = try await renderer.jpeg(at: 0, format: format, grade: .init(style: .silver, intensity: 0), cover: cover)
@@ -109,29 +110,36 @@ struct PrintPaletteTests {
     }
 
     @Test(arguments: FilmStillFormat.allCases)
-    func stripUsesTheVisibleHorizontalAndVerticalCropsFromTopToBottom(_ format: FilmStillFormat) async throws {
+    func cardUsesTheVisibleCropOfEachCellFromFirstToLast(_ format: FilmStillFormat) async throws {
         let wide = try fixture([red, blue], width: 768, height: 96)
         let tall = try fixture([green, yellow], width: 96, height: 768, vertical: true)
-        let images = [wide, tall, try fixture([magenta])]
+        let images = [wide, tall, try fixture([magenta]), try fixture([black])]
         let cover = PrintCover(paper: .palette)
-        for count in 2...3 {
+        for count in 3...4 {
             let renderer = try renderer(Array(images.prefix(count)))
-            let geometry = FilmStripGeometry(format: format, paper: .palette, count: count)
+            let shape: PrintLayoutShape = count == 3 ? .threeRows : .fourRows
+            let aspects = images.prefix(count).map { CGFloat($0.width) / CGFloat($0.height) }
+            let rects = PrintLayoutGeometry.rects(shape, aspects: aspects,
+                                                  area: PrintLayoutGeometry.area(format: format, paper: .palette), style: .fill)
+            // 칸을 키워 양 끝(0·1)으로 옮기면 보이는 쪽 색만 팔레트에 들어간다.
+            // 채우기는 모든 칸을 같은 축으로만 자르므로, 가로·세로 사진 둘 다 자르도록 2.5배로 키운다.
             for position: Double in [0, 1] {
-                let selection = strip(Array(0..<count), position: position)
+                var selection = strip(Array(0..<count), layout: PrintLayout(shape: shape))
+                for index in selection.frames.indices {
+                    selection.frames[index].cell = PrintCellFraming(zoom: 2.5, x: position, y: position)
+                }
                 let image = try decode(await renderer.stripJPEG(selection, format: format, cover: cover))
-                let colors = position == 0 ? [red, green, magenta] : [blue, yellow, magenta]
+                let colors = position == 0 ? [red, green, magenta, black] : [blue, yellow, magenta, black]
                 try checkBand(image, expected: Array(colors.prefix(count)))
                 for index in 0..<count {
-                    let cell = geometry.rect(for: index)
-                    close(try pixel(image, 540, Int(cell.midY)), colors[index])
+                    close(try pixel(image, Int(rects[index].midX), Int(rects[index].midY)), colors[index])
                 }
                 let paper = try pixel(image, 12, 120)
                 #expect(min(paper.r, paper.g, paper.b) > 200)
-                close(try pixel(image, 540, Int(geometry.rect(for: 0).maxY) + 7), paper)
+                close(try pixel(image, Int(rects[0].midX), Int(rects[0].maxY) + 7), paper)
             }
-            let silver = try decode(await renderer.stripJPEG(strip(Array(0..<count)), format: format,
-                                                              grade: .init(style: .silver), cover: cover))
+            let silver = try decode(await renderer.stripJPEG(strip(Array(0..<count), layout: PrintLayout(shape: shape)),
+                                                              format: format, grade: .init(style: .silver), cover: cover))
             let neutral = try pixel(silver, 216, silver.height - 148)
             #expect(abs(neutral.r - neutral.g) < 8 && abs(neutral.b - neutral.g) < 8)
         }
@@ -158,16 +166,16 @@ struct PrintPaletteTests {
     }
 
     @Test func cancelledPaletteDoesNotAffectLaterRequests() async throws {
-        let renderer = try renderer([fixture([red]), fixture([blue])])
+        let renderer = try renderer([fixture([red]), fixture([blue]), fixture([magenta])])
         let cover = PrintCover(paper: .palette)
-        let choice = strip([1, 0])
+        let choice = strip([1, 0, 2], layout: PrintLayout(shape: .threeRows))
         let cancelled = Task {
             withUnsafeCurrentTask { $0?.cancel() }
             return try await renderer.stripJPEG(choice, format: .feed, cover: cover)
         }
         await #expect(throws: CancellationError.self) { try await cancelled.value }
         let retry = try decode(await renderer.stripJPEG(choice, format: .feed, cover: cover))
-        try checkBand(retry, expected: [blue, red])
+        try checkBand(retry, expected: [blue, red, magenta])
         let paper = try pixel(retry, 10, 90)
         #expect(paper.r > paper.g + 10 && paper.b > paper.g + 10)
         let empty = try mask(retry, columns: 0..<1080)
@@ -179,8 +187,11 @@ struct PrintPaletteTests {
         return FilmStillRenderer(photos: photos)
     }
 
-    private func strip(_ indices: [Int], position: Double = 0) -> FilmStripSelection {
-        FilmStripSelection(frames: indices.map { .init(seconds: Double($0), position: position) }, paper: .ink)
+    private func strip(_ indices: [Int], position: Double = 0, layout: PrintLayout? = nil) -> FilmStripSelection {
+        var selection = FilmStripSelection(frames: indices.map { .init(seconds: Double($0), position: position) },
+                                           paper: .ink)
+        selection.layout = layout
+        return selection
     }
 
     private func fixture(_ colors: [RGB], width: Int = 360, height: Int = 180,

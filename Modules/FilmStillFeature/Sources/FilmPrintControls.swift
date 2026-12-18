@@ -17,21 +17,21 @@ public extension FilmPrint {
 struct StillTools: View {
     let store: StoreOf<FilmStillFeature>
 
+    /// 라이브 포토카드에만 배치 탭이 있다.
+    private var showsLayout: Bool { store.photos != nil }
+
+    private var tabCount: Int { 3 + (showsLayout ? 1 : 0) }
+
     var body: some View {
         HStack(spacing: 0) {
-            if store.isPanorama {
-                tab("구도", selected: !store.isGrading, id: "composition", action: .gradingChanged(false))
-            } else if store.photoCount != 1 {
-                tab(store.photoCount == 0 ? "장면" : "사진", selected: !store.isGrading && !store.isDesigningCover && !store.isFraming,
-                    id: "scene", action: .gradingChanged(false))
-            }
-            if store.canFramePhoto {
-                tab("구도", selected: store.isFraming, id: "framing", action: .framingTapped)
+            tab(store.photos == nil ? "장면" : "사진",
+                selected: !store.isGrading && !store.isDesigningCover && !store.isLayoutEditing,
+                id: "scene", action: .gradingChanged(false))
+            if showsLayout {
+                tab("배치", selected: store.isLayoutEditing, id: "layout", action: .layoutEditorChanged(true))
             }
             tab("색감", selected: store.isGrading, id: "color", action: .gradingChanged(true))
-            if !store.isPanorama {
-                tab("표지", selected: store.isDesigningCover, id: "cover", action: .coverEditorChanged(true))
-            }
+            tab("표지", selected: store.isDesigningCover, id: "cover", action: .coverEditorChanged(true))
         }
         .background(alignment: .bottom) { Rectangle().fill(ChalNaColor.border).frame(height: 1) }
     }
@@ -43,7 +43,7 @@ struct StillTools: View {
         } label: {
             HStack(spacing: 4) {
                 Text(title)
-                if id == "color" && store.grade.style != .original && !(store.canFramePhoto && store.photoCount > 1) {
+                if id == "color" && store.grade.style != .original && tabCount < 4 {
                     Text(verbatim: "·")
                     Text(store.grade.style.title)
                 }
@@ -68,9 +68,78 @@ struct FilmPrintControls: View {
     let store: StoreOf<FilmStillFeature>
 
     var body: some View {
-        FilmColorPicker(grade: store.grade, swatches: store.swatches, idPrefix: "filmStill",
-                        select: { store.send(.printSelected($0)) },
-                        intensityChanged: { store.send(.intensityChanged($0)) })
+        VStack(spacing: 8) {
+            if store.photos != nil { GradeScopeControls(store: store) }
+            FilmColorPicker(grade: store.activeGrade, swatches: store.swatches, idPrefix: "filmStill",
+                            select: { store.send(.printSelected($0)) },
+                            intensityChanged: { store.send(.intensityChanged($0)) })
+        }
+    }
+}
+
+/// 색감 범위. `모든 사진` 이나 사진 하나를 고르고, 사진 하나에 준 색감은 그 사진에만 남는다.
+struct GradeScopeControls: View {
+    let store: StoreOf<FilmStillFeature>
+
+    var body: some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 2) {
+                scope(nil)
+                ForEach(0..<store.photoCount, id: \.self) { scope($0) }
+            }
+            .padding(3)
+            .background(ChalNaColor.surface, in: RoundedRectangle(cornerRadius: ChalNaRadius.sm))
+            HStack(spacing: 8) {
+                note
+                    .font(ChalNaTypography.label)
+                    .foregroundStyle(ChalNaColor.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let id = store.gradeScope, store.gradeOverrides[id] != nil {
+                    Button("모든 사진과 같게") { store.send(.gradeMatchAllTapped) }
+                        .buttonStyle(.chalNa(.ghost, size: .sm))
+                        .accessibilityIdentifier("photoPrint.gradeMatchAll")
+                }
+            }
+            .frame(minHeight: 36)
+        }
+    }
+
+    @ViewBuilder private var note: some View {
+        let numbers = store.overriddenPhotoNumbers
+        if numbers.isEmpty {
+            Text(store.photoCount == 4 ? LocalizedStringKey("네 컷에 같은 색감을 적용해요") : "세 컷에 같은 색감을 적용해요")
+        } else {
+            Text("\(numbers.map(String.init).joined(separator: "·"))번 사진은 따로 정한 색감이에요")
+        }
+    }
+
+    private func scope(_ index: Int?) -> some View {
+        let selected = store.gradeScopeIndex == index
+        let custom = index.map { store.overriddenPhotoNumbers.contains($0 + 1) } ?? false
+        return Button { store.send(.gradeScopeSelected(index)) } label: {
+            HStack(spacing: 4) {
+                if let index {
+                    Text(verbatim: String(index + 1))
+                } else {
+                    Text("모든 사진").lineLimit(1).minimumScaleFactor(0.7)
+                }
+                if custom {
+                    Circle().fill(ChalNaColor.accent).frame(width: 6, height: 6).accessibilityHidden(true)
+                }
+            }
+            .font(ChalNaTypography.label)
+            .fontWeight(selected ? .bold : .medium)
+            .foregroundStyle(selected ? ChalNaColor.textPrimary : ChalNaColor.textSecondary)
+            // 네 장이면 번호 칸을 좁혀 `모든 사진`이 가장 작은 아이폰 폭에서도 한 줄에 남게 한다.
+            .frame(maxWidth: index == nil ? .infinity : (store.photoCount == 4 ? 56 : 72), minHeight: 38)
+            .background(selected ? ChalNaColor.surfaceRaised : .clear, in: RoundedRectangle(cornerRadius: ChalNaRadius.xs))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(index.map { Text(StillScrubber.title(for: $0)) } ?? Text("모든 사진"))
+        .accessibilityValue(custom ? Text("따로 정한 색감") : Text(verbatim: ""))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier(index.map { "photoPrint.gradeScope.\($0)" } ?? "photoPrint.gradeScope.all")
     }
 }
 

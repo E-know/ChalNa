@@ -16,9 +16,11 @@ struct FilmSeriesPreview: View {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFit()
+                        .overlay { if let page = store.motionPage { MotionPrintPlayer(page: page) } }
                         .clipShape(RoundedRectangle(cornerRadius: ChalNaRadius.xs))
                         .accessibilityLabel(Text(StillScrubber.title(for: store.selectedIndex)))
                         .accessibilityIdentifier("filmStill.seriesPreview")
+                        .overlay(alignment: .topLeading) { MotionChip(store: store) }
                 } else {
                     Color.clear.aspectRatio(CGFloat(store.format.width) / CGFloat(store.format.height), contentMode: .fit)
                 }

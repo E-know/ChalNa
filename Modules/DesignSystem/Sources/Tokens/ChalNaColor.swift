@@ -24,6 +24,8 @@ public enum ChalNaColor {
     public static let scrim = Color.black.opacity(0.55)
     public static let onMedia = Color.white
     public static let onMediaDark = Color.black
+    /// 카메라 화면의 `LIVE` 표시 색. 촬영 안내 그림에서만 쓰고 UI 강조색으로 쓰지 않는다.
+    public static let liveIndicator = Color(hex: 0xFFD60A)
 }
 
 extension Color {

@@ -104,7 +104,7 @@ struct LyricsView: View {
             }
             .multilineTextAlignment(.leading)
             Spacer()
-            Text(verbatim: timelineClock(track.duration))
+            Text(verbatim: chalNaClock(track.duration))
                 .font(ChalNaTypography.caption)
                 .monospacedDigit()
                 .foregroundStyle(ChalNaColor.textSecondary)
@@ -138,7 +138,7 @@ struct LyricsView: View {
         if let draft = store.draft {
             let end = min(track.duration, draft.startSeconds + filmDuration)
             LabeledContent("가사 구간") {
-                Text(verbatim: "\(timelineClock(draft.startSeconds)) – \(timelineClock(end))")
+                Text(verbatim: "\(chalNaClock(draft.startSeconds)) – \(chalNaClock(end))")
                     .monospacedDigit()
             }
             .font(ChalNaTypography.label)

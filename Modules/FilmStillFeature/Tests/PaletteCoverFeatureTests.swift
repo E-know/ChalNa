@@ -75,8 +75,8 @@ struct PaletteCoverFeatureTests {
         #expect(first.jpeg == Data("sea.mov/0.0/feed/tide/42/white/바다".utf8))
     }
 
-    @Test(arguments: [2, 3])
-    func titlelessPaletteUsesLatestCropAndGradeForSharedAndSavedPages(count: Int) async throws {
+    @Test(arguments: [3, 4])
+    func titlelessPaletteUsesLatestCropAndGradeForSharedAndSavedCards(count: Int) async throws {
         let photos = try makePhotos(count)
         let batches = LockIsolated<[[Data]]>([])
         let singles = LockIsolated<[Data]>([])
@@ -97,7 +97,8 @@ struct PaletteCoverFeatureTests {
         await store.send(.coverPaperSelected(.palette)).finish()
         await store.send(.coverEditorChanged(false)).finish()
         let last = count - 1
-        await store.send(.positionChanged(index: last, position: 0.75)).finish()
+        store.send(.selectFrame(last))
+        await store.send(.cellFramingChanged(PrintCellFraming(y: 0.75))).finish()
         await store.send(.formatSelected(.feed)).finish()
         await store.send(.gradingChanged(true)).finish()
         await store.send(.printSelected(.silver)).finish()
@@ -106,58 +107,22 @@ struct PaletteCoverFeatureTests {
         await store.send(.saveTapped).finish()
         #expect(singles.value == store.renderedJPEGs && store.saveStatus == .saved)
 
-        await store.send(.seriesModeChanged(true)).finish()
-        #expect(store.saveStatus == .idle && store.selectedIndex == last)
+        // 표지를 빠르게 바꾸면 늦게 온 이전 결과를 받지 않는다.
         await store.send(.coverEditorChanged(true)).finish()
         let replacing = store.send(.coverPaperSelected(.white))
         let staleID = store.requestID
         let latest = store.send(.coverPaperSelected(.palette))
-        store.send(.seriesRendered(staleID, Array(repeating: Data([90]), count: count)))
+        store.send(.frameRendered(staleID, Data([90])))
         store.send(.saveTapped)
-        #expect(store.seriesJPEGs.isEmpty && store.jpeg == nil && batches.value.isEmpty)
+        #expect(store.jpeg == nil && store.saveStatus == .idle)
         await replacing.finish()
         await latest.finish()
-        let expected = (0..<count).map { Data("page/\($0)/feed/silver/63/palette/".utf8) }
-        #expect(store.seriesJPEGs == expected && store.jpeg == expected[last])
-        let shared = SharedStill.numbered(store.seriesJPEGs)
-        store.send(.selectFrame(0))
-        await store.send(.saveTapped).finish()
-        #expect(store.jpeg == expected.first)
-        #expect(batches.value == [shared.map(\.data)])
-        #expect(store.saveStatus == .saved)
-
-        await store.send(.stripModeChanged(false)).finish()
-        await store.send(.photoSelected(last)).finish()
-        #expect(store.jpeg == Data("photo/\(Double(last))/feed/silver/63/palette/".utf8))
         let preview = try #require(store.jpeg)
+        #expect(preview == Data("strip/\(count)/0.75/feed/silver/63/palette/".utf8))
         await store.send(.saveTapped).finish()
-        #expect(singles.value.last == SharedStill(data: preview).data)
-        #expect(store.cover.title.isEmpty && store.strip?.frames.last?.position == 0.75)
-    }
-
-    @Test func panoramaWritesOnlyBorderlessPagesAndRebuildsPaletteWithTheNewGradeOnReturn() async throws {
-        let photos = try makePhotos(1)
-        let writes = LockIsolated<[[Data]]>([])
-        let store = Store(initialState: FilmStillFeature.State(photos: photos)) { FilmStillFeature() } withDependencies: {
-            $0.photoPrintSource = { Self.source(photoID: $0.id) }
-            $0.seriesWriter = { images in
-                writes.withValue { $0.append(images) }
-                return .saved
-            }
-        }
-        await store.send(.task).finish()
-        await store.send(.coverEditorChanged(true)).finish()
-        await store.send(.coverPaperSelected(.palette)).finish()
-        #expect(store.jpeg == Data("photo/0.0/story/original/100/palette/".utf8))
-        await store.send(.panoramaChanged(true)).finish()
-        await store.send(.gradingChanged(true)).finish()
-        await store.send(.printSelected(.sunset)).finish()
-        await store.send(.saveTapped).finish()
-        #expect(writes.value == [[Data("panorama/0/sunset".utf8), Data("panorama/1/sunset".utf8)]])
-        await store.send(.panoramaChanged(false)).finish()
-        #expect(store.isDesigningCover && store.cover.paper == .palette)
-        #expect(store.jpeg == Data("photo/0.0/story/sunset/100/palette/".utf8))
-        #expect(store.saveStatus == .idle && store.seriesJPEGs.isEmpty)
+        #expect(singles.value.last == SharedStill(data: preview).data && batches.value.isEmpty)
+        #expect(store.saveStatus == .saved && store.selectedIndex == last)
+        #expect(store.cover.title.isEmpty && store.renderStrip?.frames.last?.cell.y == 0.75)
     }
 
     private func makePhotos(_ count: Int) throws -> PrintPhotoSet {
@@ -181,13 +146,10 @@ struct PaletteCoverFeatureTests {
             },
             stripJPEG: { strip, format, grade, cover in
                 let last = try #require(strip.frames.last)
-                return token("strip/\(strip.frames.count)/\(last.position)", format, grade, cover)
+                return token("strip/\(strip.frames.count)/\(last.cell.y)", format, grade, cover)
             },
             seriesJPEGs: { strip, format, grade, cover in
                 strip.frames.map { token("page/\(Int($0.seconds))", format, grade, cover) }
-            },
-            panoramaJPEGs: { count, _, grade in
-                (0..<count).map { Data("panorama/\($0)/\(grade.style.rawValue)".utf8) }
             },
             swatches: { _ in FilmPrint.allCases.map { _ in Data([1]) } },
             thumbnails: { count in Array(repeating: Data([2]), count: count) }

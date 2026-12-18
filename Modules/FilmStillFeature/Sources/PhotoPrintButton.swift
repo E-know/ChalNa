@@ -1,3 +1,4 @@
+import ComposableArchitecture
 import DesignSystem
 import PhotosUI
 import SwiftUI
@@ -15,7 +16,7 @@ public struct PhotoPrintButton: View {
             HStack(spacing: 8) {
                 Image(systemName: "photo")
                     .accessibilityHidden(true)
-                Text("사진 인화")
+                Text("라이브 포토카드")
                     .lineLimit(1)
                     .minimumScaleFactor(0.74)
             }
@@ -26,15 +27,9 @@ public struct PhotoPrintButton: View {
 }
 
 /// 홈의 가로·세로 레이아웃이 바뀌어도 선택기와 편집 세션은 같은 위치에서 유지한다.
+/// 전체 화면 안에서 iOS 사진 선택기 → 사진 확인 → 편집으로 넘어가고, 저장하면 완성 알림을 거쳐 홈으로 돌아온다.
 public struct PhotoPrintPresentation: ViewModifier {
     @Binding private var picking: Bool
-    @State private var selected: [PhotosPickerItem] = []
-    @State private var batch: Batch?
-
-    private struct Batch: Identifiable {
-        let id = UUID()
-        let items: [PhotosPickerItem]
-    }
 
     public init(picking: Binding<Bool>) {
         _picking = picking
@@ -42,103 +37,79 @@ public struct PhotoPrintPresentation: ViewModifier {
 
     public func body(content: Content) -> some View {
         content
-            .photosPicker(isPresented: $picking, selection: $selected, maxSelectionCount: 3,
-                          selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .current)
-            .onChange(of: selected) { _, _ in openSelectionIfReady() }
-            .onChange(of: picking) { _, _ in openSelectionIfReady() }
-            .fullScreenCover(item: $batch) { batch in
-                PhotoPrintSession(items: batch.items)
+            .fullScreenCover(isPresented: $picking) {
+                PhotoPrintFlow()
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             }
-    }
-
-    private func openSelectionIfReady() {
-        guard !picking, batch == nil, !selected.isEmpty else { return }
-        batch = Batch(items: selected)
-        selected = []
     }
 }
 
-private struct PhotoPrintSession: View {
+/// iOS 사진 선택기 → 사진 확인 → 편집. 처음 선택기에서 취소하면 홈으로 돌아간다.
+/// 확인 화면에서 읽어 둔 사진과 쌍 영상을 편집기에 그대로 넘긴다. 쌍 영상 폴더는 이 화면을 닫을 때 지운다.
+private struct PhotoPrintFlow: View {
+    @State private var store = Store(initialState: PrintPhotoPicking.State()) { PrintPhotoPicking() }
     @Environment(\.dismiss) private var dismiss
-    @State private var prepared: PrintPhotoSet?
-    @State private var loaded = 0
-    @State private var firstThumbnail: UIImage?
-    @State private var failed = false
-    @State private var attempt = 0
-    let items: [PhotosPickerItem]
 
     var body: some View {
-        Group {
-            if let prepared {
-                FilmStillView(photos: prepared)
+        // `Group` 에 붙인 수정자는 안의 뷰마다 붙어, 확인 화면이 편집기로 바뀔 때도 `onDisappear` 가 불릴 수 있다.
+        // 그러면 편집기가 쓸 쌍 영상 폴더가 지워지므로 전체 화면이 닫힐 때만 불리도록 한 겹으로 감싼다.
+        ZStack {
+            if let made = store.made {
+                FilmStillView(photos: made.photos, clips: made.clips)
+            } else if store.hasPicked {
+                PrintPhotoConfirmView(store: store)
+                    .transition(.opacity)
             } else {
-                NavigationStack {
-                    GeometryReader { proxy in
-                        ScrollView {
-                            VStack(spacing: 16) {
-                                if failed {
-                                    Text("사진을 불러오지 못했어요")
-                                        .font(ChalNaTypography.title)
-                                    Text("연결을 확인한 뒤 다시 시도하거나 다른 사진을 골라 주세요.")
-                                        .font(ChalNaTypography.body)
-                                        .foregroundStyle(ChalNaColor.textSecondary)
-                                    Button("다시 시도") { attempt += 1 }
-                                        .buttonStyle(.chalNa(.primary, size: .lg))
-                                        .accessibilityIdentifier("photoPrint.retry")
-                                } else {
-                                    if let firstThumbnail {
-                                        Image(uiImage: firstThumbnail).resizable().scaledToFill()
-                                            .frame(width: 148, height: 172)
-                                            .clipShape(RoundedRectangle(cornerRadius: ChalNaRadius.sm))
-                                            .accessibilityHidden(true)
-                                    } else {
-                                        ProgressView().accessibilityHidden(true)
-                                    }
-                                    Text("사진을 준비하고 있어요")
-                                        .font(ChalNaTypography.title)
-                                    Text(verbatim: "\(loaded) / \(items.count)")
-                                        .font(ChalNaTypography.label)
-                                        .monospacedDigit()
-                                        .foregroundStyle(ChalNaColor.textSecondary)
-                                }
-                                Button("취소") { dismiss() }
-                                    .buttonStyle(.chalNa(.secondary, size: .lg))
-                                    .accessibilityIdentifier("photoPrint.cancel")
-                            }
-                            .multilineTextAlignment(.center)
-                            .foregroundStyle(ChalNaColor.textPrimary)
-                            .padding(24)
-                            .frame(maxWidth: .infinity, minHeight: proxy.size.height)
-                        }
+                // 처음 화면은 iOS 사진 선택기 그대로다. 고른 순서대로 카드에 놓인다.
+                PrintPhotoPicker(library: true) { results in
+                    if results.isEmpty {
+                        dismiss()
+                    } else {
+                        store.send(.pickerFinished(results), animation: ChalNaMotion.standard)
                     }
-                    .chalNaScreen()
-                    .navigationTitle("사진 인화")
-                    .navigationBarTitleDisplayMode(.inline)
                 }
-                .task(id: attempt) { await prepare() }
+                .ignoresSafeArea()
             }
         }
+        .onDisappear { store.send(.disappeared) }
+    }
+}
+
+/// iOS 사진 선택기. 고른 사진만 전달받고 사진 앱 읽기 권한을 묻지 않는다.
+/// 처음 고르기·다시 고르기는 4장까지, 바꾸기는 1장, 사진 추가는 남은 장수만큼 고른다.
+/// `library` 이면 보관함을 지정해 사진 앱 식별자도 받는다(이미 고른 사진인지 가리고, `preselected` 를 미리 고른다).
+struct PrintPhotoPicker: UIViewControllerRepresentable {
+    var limit = PrintPhotoSet.counts.upperBound
+    var library = false
+    /// 다시 고르기에서 미리 골라 둘 사진 앱 식별자. `library` 일 때만 쓴다.
+    var preselected: [String] = []
+    let onPicked: ([PickedPrintPhoto]) -> Void
+
+    func makeUIViewController(context: Context) -> PHPickerViewController {
+        var config = library ? PHPickerConfiguration(photoLibrary: .shared()) : PHPickerConfiguration()
+        config.filter = .images
+        config.selection = .ordered
+        config.selectionLimit = limit
+        config.preferredAssetRepresentationMode = .current
+        if library { config.preselectedAssetIdentifiers = preselected }
+        let picker = PHPickerViewController(configuration: config)
+        picker.delegate = context.coordinator
+        return picker
     }
 
-    private func prepare() async {
-        loaded = 0
-        firstThumbnail = nil
-        failed = false
-        do {
-            let photos = try await PrintPhotoSet.load(items) { count, data in
-                await MainActor.run {
-                    guard !Task.isCancelled else { return }
-                    loaded = count
-                    if count == 1, let data { firstThumbnail = UIImage(data: data) }
-                }
-            }
-            guard !Task.isCancelled else { return }
-            firstThumbnail = nil
-            prepared = photos
-        } catch {
-            guard !Task.isCancelled else { return }
-            firstThumbnail = nil
-            failed = true
+    func updateUIViewController(_ controller: PHPickerViewController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator(onPicked: onPicked) }
+
+    final class Coordinator: NSObject, PHPickerViewControllerDelegate {
+        let onPicked: ([PickedPrintPhoto]) -> Void
+
+        init(onPicked: @escaping ([PickedPrintPhoto]) -> Void) {
+            self.onPicked = onPicked
+        }
+
+        func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+            onPicked(results.map { PickedPrintPhoto($0.itemProvider, assetID: $0.assetIdentifier) })
         }
     }
 }

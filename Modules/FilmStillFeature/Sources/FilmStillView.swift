@@ -11,6 +11,8 @@ public struct FilmStillView: View {
     // 탐색 중에는 마지막 사진을 남기되 새 장면을 렌더링할 때까지 공유와 저장은 잠근다.
     @State private var previewImage: UIImage?
     @State private var showsStyles = false
+    /// 열려 있는 `위치 조정` 화면. 연 순간의 사진·칸·구도를 담는다.
+    @State private var adjustment: FilmStillFeature.PhotoAdjustment?
     @State private var store: StoreOf<FilmStillFeature>
 
     public init(url: URL, title: String = "") {
@@ -19,8 +21,8 @@ public struct FilmStillView: View {
         })
     }
 
-    init(photos: PrintPhotoSet) {
-        _store = State(initialValue: Store(initialState: FilmStillFeature.State(photos: photos)) {
+    init(photos: PrintPhotoSet, clips: [UUID: URL?] = [:]) {
+        _store = State(initialValue: Store(initialState: FilmStillFeature.State(photos: photos, clips: clips)) {
             FilmStillFeature()
         })
     }
@@ -63,20 +65,26 @@ public struct FilmStillView: View {
             }
             .foregroundStyle(ChalNaColor.textPrimary)
             .chalNaScreen()
-            .navigationTitle(store.photoCount > 0 ? LocalizedStringKey("사진 인화") : "사진 만들기")
+            // 사진 선택기와 다른 층에 둔다. 한 뷰에 전체 화면 표시를 둘 겹치지 않는다.
+            .fullScreenCover(item: $adjustment) { item in
+                PrintPhotoAdjustView(adjustment: item) { store.send(.photoAdjusted(id: item.id, $0)) }
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            }
+            .navigationTitle(store.photoCount > 0 ? LocalizedStringKey("라이브 포토카드") : "사진 만들기")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if store.isReady {
+                // 라이브 포토카드는 언제나 합본이라 모드를 고르지 않는다.
+                if store.isReady && store.photos == nil {
                     ToolbarItem(placement: .principal) { modeSelector }
                 }
-                if store.isReady && !store.isPanorama {
+                if store.isReady {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("내 사진 스타일", systemImage: store.savedStyle == nil ? "bookmark" : "bookmark.fill") {
                             store.send(.refreshStyle)
                             showsStyles = true
                         }
                         .tint(ChalNaColor.textPrimary)
-                        .disabled(isSaving)
+                        .disabled(isBusy)
                         .accessibilityIdentifier("filmStill.style")
                     }
                 }
@@ -90,8 +98,31 @@ public struct FilmStillView: View {
                 }
             }
         }
+        .overlay {
+            if store.isPhotocardDone {
+                PhotocardDoneAlert(image: previewImage,
+                                   videoURL: store.isMotionOutput ? store.motion.output?.pages.first?.url : nil,
+                                   aspect: CGFloat(store.format.width) / CGFloat(store.format.height),
+                                   message: doneMessage) {
+                    store.send(.cancelTapped)
+                    dismiss()
+                }
+                .transition(.opacity)
+            }
+        }
+        .animation(ChalNaMotion.standard, value: store.isPhotocardDone)
+        .sensoryFeedback(.success, trigger: store.isPhotocardDone) { _, done in done }
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .sheet(isPresented: $showsStyles) { PrintStyleSheet(store: store) }
+        .fullScreenCover(isPresented: Binding(get: { store.picker != nil },
+                                              set: { if !$0 { store.send(.pickerDismissed) } })) {
+            // 교체는 한 장, 추가는 남은 장수만큼. 보관함을 지정하지 않아 읽기 권한을 묻지 않는다.
+            PrintPhotoPicker(limit: store.picker?.limit ?? 1) { results in
+                store.send(results.isEmpty ? .pickerDismissed : .photosPicked(results))
+            }
+            .ignoresSafeArea()
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        }
         .interactiveDismissDisabled(isSaving)
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: store.mode) { _, _ in previewImage = store.jpeg.flatMap { UIImage(data: $0) } }
@@ -103,20 +134,27 @@ public struct FilmStillView: View {
     }
 
     private var isSaving: Bool { store.saveStatus == .saving }
+    /// 저장 중이거나, 저장·공유를 누른 뒤 영상을 만드는 중이다. 편집을 잠근다. 닫기는 영상을 만드는 동안에도 된다.
+    private var isBusy: Bool { isSaving || store.isExporting }
+
+    /// 라이브 포토카드의 칸 영상은 편집기가 보일 때만 재생한다.
+    private var livePlays: Bool {
+        adjustment == nil && !showsStyles && store.trimEditor == nil && store.picker == nil
+            && store.sharing == nil && !store.isPhotocardDone
+    }
+
+    private func openAdjustment() {
+        adjustment = store.photoAdjustment
+    }
 
     private var modeSelector: some View {
         HStack(spacing: 2) {
-            if store.photoCount == 1 {
-                modeButton(.single, title: "한 컷", id: "single", action: .panoramaChanged(false))
-                modeButton(.panorama, title: "이어 보기", id: "panorama", action: .panoramaChanged(true))
-            } else {
-                modeButton(.single, title: "한 컷", id: "single", action: .stripModeChanged(false))
-                modeButton(.strip, title: store.frameCount == 2 ? "두 컷" : "세 컷", id: "strip", action: .stripModeChanged(true))
-                modeButton(.series, title: store.frameCount == 2 ? "두 장 따로" : "세 장 따로", id: "series", action: .seriesModeChanged(true))
-            }
+            modeButton(.single, title: "한 컷", id: "single", action: .stripModeChanged(false))
+            modeButton(.strip, title: "세 컷", id: "strip", action: .stripModeChanged(true))
+            modeButton(.series, title: "세 장 따로", id: "series", action: .seriesModeChanged(true))
         }
         .padding(3)
-        .frame(minWidth: store.photoCount == 1 ? 154 : 218, maxWidth: store.photoCount == 1 ? 206 : 258)
+        .frame(minWidth: 218, maxWidth: 258)
         .background(ChalNaColor.surface, in: RoundedRectangle(cornerRadius: ChalNaRadius.sm))
         .disabled(isSaving)
     }
@@ -141,15 +179,11 @@ public struct FilmStillView: View {
         .accessibilityIdentifier("filmStill.\(id)")
     }
 
-    @ViewBuilder private var formats: some View {
-        if store.isPanorama {
-            PanoramaCountPicker(store: store)
-        } else {
-            FilmAspectSelector(selection: store.format == .story ? .story : .feed, idPrefix: "filmStill") {
-                store.send(.formatSelected($0 == .story ? .story : .feed))
-            }
-            .disabled(isSaving)
+    private var formats: some View {
+        FilmAspectSelector(selection: store.format == .story ? .story : .feed, idPrefix: "filmStill") {
+            store.send(.formatSelected($0 == .story ? .story : .feed))
         }
+        .disabled(isBusy)
     }
 
     private func preview(height: CGFloat) -> some View {
@@ -164,30 +198,46 @@ public struct FilmStillView: View {
                     Button("다시 시도") { store.send(.retryTapped) }
                         .buttonStyle(.chalNa(.secondary, size: .md))
                 }
-            } else if store.isPanorama {
-                PanoramaPreview(store: store)
-            } else if store.isSeries && store.photoCount == 0 {
+            } else if store.isSeries {
                 FilmSeriesPreview(store: store, image: previewImage)
             } else if store.isStrip {
                 ZStack {
                     if let image = previewImage {
                         Image(uiImage: image).resizable().scaledToFit().accessibilityHidden(true)
                     }
-                    if !store.isGrading && !store.isDesigningCover {
+                    if store.photos != nil {
+                        // 완성 영상을 미리 만들지 않고 칸마다 Live Photo 영상을 반복 재생한다.
+                        PrintLiveCells(store: store, active: livePlays)
+                    } else if let page = store.motionPage {
+                        MotionPrintPlayer(page: page)
+                    }
+                    if store.photos != nil {
+                        // 칸을 고르고 `위치 조정`을 여는 것은 사진 탭에서만 한다.
+                        if store.editor == .scene {
+                            PrintLayoutOverlay(store: store, open: openAdjustment)
+                                .disabled(isBusy)
+                        }
+                    } else if !store.isGrading && !store.isDesigningCover {
                         FilmStripOverlay(store: store)
                             .disabled(isSaving)
                     }
                 }
                 .aspectRatio(CGFloat(store.format.width) / CGFloat(store.format.height), contentMode: .fit)
+                // 칸 버튼은 그대로 두고 카드 전체의 자리만 UI 테스트에 알린다.
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("filmStill.strip")
+                .overlay(alignment: .topLeading) { MotionChip(store: store) }
             } else if let image = previewImage {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFit()
+                    .overlay { if let page = store.motionPage { MotionPrintPlayer(page: page) } }
                     .clipShape(RoundedRectangle(cornerRadius: ChalNaRadius.xs))
                     .accessibilityLabel("선택한 장면")
                     .accessibilityIdentifier("filmStill.preview")
+                    .overlay(alignment: .topLeading) { MotionChip(store: store) }
             }
-            if store.isRendering && !store.isPanorama && (previewImage == nil || !store.isStrip) {
+            if store.isRendering && (previewImage == nil || !store.isStrip) {
                 ProgressView()
                     .padding(12)
                     .background(ChalNaColor.bg, in: Circle())
@@ -200,52 +250,44 @@ public struct FilmStillView: View {
     }
 
     private var controlsHeight: CGFloat {
-        if store.isPanorama { return store.isGrading ? 424 : 360 }
-        if store.isFraming { return store.photoCount > 1 ? 444 : 374 }
-        if store.photoCount > 0, !store.isGrading, !store.isDesigningCover {
-            return store.isSeries ? 356 : 312
+        if store.photos != nil {
+            // 탭마다 실제 높이. 작은 화면에서도 저장·공유 버튼이 화면 안에 있게 미리보기를 줄인다.
+            if store.isLayoutEditing { return 430 }
+            if store.isGrading { return 470 }
+            if store.isDesigningCover { return 410 }
+            return store.photoEditFailed || store.trimFailed ? 438 : 414
         }
         return store.mode == .single ? 378 : 410
     }
 
     private var controls: some View {
         VStack(spacing: 12) {
-            if store.isPanorama { PanoramaPagePicker(store: store) }
             StillTools(store: store)
-                .disabled(isSaving)
-            if store.photoCount > 1, !store.isStrip, store.isGrading || store.isDesigningCover || store.isFraming {
-                PhotoStripSelector(store: store)
+                .disabled(isBusy)
+            if !store.stillPhotoNumbers.isEmpty {
+                let numbers = store.stillPhotoNumbers.map(String.init).joined(separator: "·")
+                Text("\(numbers)번은 Live Photo 영상이 없어 멈춰 있어요")
+                    .font(ChalNaTypography.label)
+                    .foregroundStyle(ChalNaColor.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("filmStill.stillPhotos")
             }
-            if store.isFraming {
-                PrintFramingControls(store: store)
-                    .disabled(isSaving)
-                if store.saveStatus != .idle { status.font(ChalNaTypography.label) }
+            if store.isLayoutEditing {
+                PrintLayoutControls(store: store)
+                if showsStatus { status.font(ChalNaTypography.label) }
             } else if store.isDesigningCover {
                 PrintCoverControls(store: store)
-                    .disabled(isSaving)
-                if store.saveStatus != .idle { status.font(ChalNaTypography.label) }
+                    .disabled(isBusy)
+                if showsStatus { status.font(ChalNaTypography.label) }
             } else if store.isGrading {
                 FilmPrintControls(store: store)
-                    .disabled(isSaving)
-                if store.saveStatus != .idle {
+                    .disabled(isBusy)
+                if showsStatus {
                     status.font(ChalNaTypography.label)
-                } else if store.isSeries || store.isStrip {
-                    Text(store.frameCount == 2 ? LocalizedStringKey("두 컷에 같은 색감을 적용해요") : "세 컷에 같은 색감을 적용해요")
+                } else if store.photos == nil, store.isSeries || store.isStrip {
+                    Text("세 컷에 같은 색감을 적용해요")
                         .font(ChalNaTypography.label)
                         .foregroundStyle(ChalNaColor.textSecondary)
-                }
-            } else if store.isPanorama {
-                Button("가운데 맞추기") { store.send(.panoramaPositionChanged(0.5)) }
-                    .buttonStyle(.chalNa(.ghost, size: .md))
-                    .accessibilityIdentifier("panorama.center")
-                    .disabled(isSaving || store.panoramaPosition == 0.5)
-                if store.saveStatus == .idle {
-                    Text("왼쪽부터 한 장씩 나눠 저장해요")
-                        .font(ChalNaTypography.label)
-                        .foregroundStyle(ChalNaColor.textSecondary)
-                        .multilineTextAlignment(.center)
-                } else {
-                    status.font(ChalNaTypography.label)
                 }
             } else {
                 sceneControls
@@ -257,7 +299,106 @@ public struct FilmStillView: View {
         }
     }
 
+    /// 라이브 포토카드의 사진 탭. 사진 줄, 교체·빼기, 고른 칸의 `위치 조정`, Live Photo면 `길이 조절`.
+    @ViewBuilder private var photoControls: some View {
+        VStack(spacing: 8) {
+            PhotoTray(store: store)
+            if store.photoEditFailed {
+                Text("사진을 불러오지 못했어요. 다른 사진을 골라 주세요.")
+                    .font(ChalNaTypography.label)
+                    .foregroundStyle(ChalNaColor.danger)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("photoPrint.loadFailed")
+            }
+            if store.trimFailed {
+                Text("Live Photo 영상을 불러오지 못했어요. 연결을 확인해 주세요.")
+                    .font(ChalNaTypography.label)
+                    .foregroundStyle(ChalNaColor.danger)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("photoPrint.trimFailed")
+            }
+            // 한 줄에 다 들어가지 않으면(작은 화면, 큰 글자의 영어 등) 교체·빼기 아래 줄에 조정 버튼을 둔다.
+            // 버튼 글자가 단어 중간에서 줄바꿈되지 않게 한 줄 배치는 버튼을 제 크기로 잰다.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    photoEditButtons
+                    Spacer(minLength: 8)
+                    adjustButtons(fillWidth: false)
+                }
+                VStack(spacing: 8) {
+                    HStack(spacing: 8) {
+                        photoEditButtons
+                        Spacer(minLength: 0)
+                    }
+                    HStack(spacing: 8) { adjustButtons(fillWidth: true) }
+                }
+            }
+            status
+                .font(ChalNaTypography.label)
+                .foregroundStyle(ChalNaColor.textSecondary)
+                .multilineTextAlignment(.center)
+                .frame(minHeight: 24)
+        }
+        // 위치 조정·사진 선택기와 다른 층에 둔다. 한 뷰에 전체 화면 표시를 둘 겹치지 않는다.
+        .fullScreenCover(item: Binding(get: { store.trimEditor }, set: { if $0 == nil { store.send(.trimDismissed) } })) { item in
+            LivePhotoTrimView(trim: item) { store.send(.trimApplied(id: item.id, $0)) }
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        }
+    }
+
+    @ViewBuilder private var photoEditButtons: some View {
+        Button("교체") { store.send(.replaceTapped) }
+            .buttonStyle(.chalNa(.secondary, size: .md))
+            .fixedSize()
+            .accessibilityIdentifier("photoPrint.replace")
+            .disabled(!store.canEditPhotos)
+        // 4장일 때만 뺄 수 있다(3장 아래로 줄지 않는다).
+        if store.canRemovePhoto {
+            Button("빼기") { store.send(.removeTapped) }
+                .buttonStyle(.chalNa(.secondary, size: .md))
+                .fixedSize()
+                .accessibilityIdentifier("photoPrint.remove")
+                .disabled(!store.canEditPhotos)
+        }
+    }
+
+    /// 고른 칸의 `위치 조정`(미리보기의 칸을 눌러도 열린다)과 Live Photo의 `길이 조절`.
+    @ViewBuilder private func adjustButtons(fillWidth: Bool) -> some View {
+        Button("위치 조정") { openAdjustment() }
+            .buttonStyle(.chalNa(.secondary, size: .md, fillWidth: fillWidth))
+            .fixedSize(horizontal: !fillWidth, vertical: false)
+            .accessibilityHint(Text("칸 안에서 사진을 옮기고 키워요"))
+            .accessibilityIdentifier("photoPrint.adjust")
+            .disabled(isBusy || store.photoAdjustment == nil)
+        if store.photos?.isLive(store.selectedIndex) == true {
+            Button {
+                store.send(.trimTapped)
+            } label: {
+                if store.trimPending != nil {
+                    ProgressView().accessibilityLabel("Live Photo 영상을 불러오는 중")
+                } else {
+                    Text("길이 조절")
+                }
+            }
+            .buttonStyle(.chalNa(.secondary, size: .md, fillWidth: fillWidth))
+            .fixedSize(horizontal: !fillWidth, vertical: false)
+            .accessibilityHint(Text("움직이는 인화에서 반복할 구간을 골라요"))
+            .accessibilityValue(store.selectedTrim.flatMap(LivePhotoTrimRange.loopSeconds)
+                                .map { Text("\(FilmStillView.loopSeconds($0))초") } ?? Text("전체"))
+            .accessibilityIdentifier("photoPrint.trim")
+            .disabled(isBusy || !store.canTrimSelected || store.trimPending != nil)
+        }
+    }
+
     @ViewBuilder private var sceneControls: some View {
+        if store.photos != nil {
+            photoControls
+        } else {
+            filmSceneControls
+        }
+    }
+
+    @ViewBuilder private var filmSceneControls: some View {
         if store.isSeries {
             Text("순서대로 한 장씩 따로 저장해요")
                 .font(ChalNaTypography.label)
@@ -270,23 +411,20 @@ public struct FilmStillView: View {
                 .multilineTextAlignment(.center)
                 .accessibilityHidden(true)
         }
-        if store.photoCount == 0 {
-            StillScrubber(seconds: store.activeSeconds, duration: store.duration, thumbnails: store.thumbnails,
-                          stripIndex: store.mode == .single ? nil : store.selectedIndex) {
-                store.send(.seek($0))
-            }
-            .disabled(isSaving)
-        } else if !store.isStrip && store.photoCount > 1 {
-            PhotoStripSelector(store: store)
+        StillScrubber(seconds: store.activeSeconds, duration: store.duration, thumbnails: store.thumbnails,
+                      stripIndex: store.mode == .single ? nil : store.selectedIndex,
+                      window: store.motionWindow) {
+            store.send(.seek($0))
         }
+        .disabled(isSaving)
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 6) {
                 status
-                if store.isStrip && store.cover.paper == .none { Spacer(minLength: 0); papers }
+                if store.isStrip && store.cover.paper == .none { Spacer(minLength: 0); PrintPaperChips(store: store).disabled(isSaving) }
             }
             VStack(spacing: 6) {
                 status
-                if store.isStrip && store.cover.paper == .none { papers }
+                if store.isStrip && store.cover.paper == .none { PrintPaperChips(store: store).disabled(isSaving) }
             }
         }
         .font(ChalNaTypography.label)
@@ -295,52 +433,105 @@ public struct FilmStillView: View {
         .frame(minHeight: 24)
     }
 
-    private var papers: some View {
-        HStack(spacing: 4) {
-            ForEach(FilmStripPaper.allCases, id: \.self) { paper in
-                let selected = store.strip?.paper == paper
-                Button { store.send(.paperChanged(paper)) } label: {
-                    HStack(spacing: 8) {
-                        RoundedRectangle(cornerRadius: ChalNaRadius.xxs)
-                            .fill(paper.color)
-                            .overlay(RoundedRectangle(cornerRadius: ChalNaRadius.xxs).stroke(ChalNaColor.border))
-                            .frame(width: 18, height: 18)
-                        Text(paper == .light ? LocalizedStringKey("흰색") : "검정")
-                            .foregroundStyle(selected ? ChalNaColor.accent : ChalNaColor.textPrimary)
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(minWidth: 78, minHeight: 44)
-                    .background(selected ? ChalNaColor.selection : .clear,
-                                in: RoundedRectangle(cornerRadius: ChalNaRadius.sm))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .accessibilityIdentifier("filmStill.paper.\(paper.rawValue)")
-            }
-        }
-        .disabled(isSaving)
+    /// 편집 도구에서는 저장 결과가 있거나 움직임 상태를 알려야 할 때만 상태 줄을 보인다.
+    private var showsStatus: Bool {
+        store.saveStatus != .idle || store.isMotionOutput || store.motion.loadFailed || store.isExporting
     }
 
+    // 여러 장은 필름의 세 장 따로뿐이다.
     private var shareTitle: LocalizedStringKey {
-        guard store.outputCount > 1 else { return "사진 공유" }
-        return store.outputCount == 2 ? "두 장 공유" : "세 장 공유"
+        if store.isMotionOutput { return store.outputCount > 1 ? "영상 3개 공유" : "영상 공유" }
+        return store.outputCount > 1 ? "세 장 공유" : "사진 공유"
     }
 
     private var saveTitle: LocalizedStringKey {
-        guard store.outputCount > 1 else { return "사진 저장" }
-        return store.outputCount == 2 ? "두 장 저장" : "세 장 저장"
+        if store.isMotionOutput { return store.outputCount > 1 ? "영상 3개 저장" : "영상 저장" }
+        return store.outputCount > 1 ? "세 장 저장" : "사진 저장"
+    }
+
+    private var motionOutput: MotionPrintOutput? {
+        guard store.isMotionOutput, !store.isRendering, !store.motion.isRendering,
+              let output = store.motion.output, output.pages.count == store.outputCount else { return nil }
+        return output
     }
 
     private var savedMessage: LocalizedStringKey {
-        if store.isPanorama { return "인스타그램에서 1번부터 선택해 주세요." }
-        guard store.isSeries else { return "사진 앱에 저장했어요" }
-        return store.frameCount == 2 ? "사진 앱에 두 장을 저장했어요" : "사진 앱에 세 장을 저장했어요"
+        if store.isMotionOutput {
+            return store.outputCount > 1 ? "사진 앱에 영상 3개를 저장했어요" : "사진 앱에 영상으로 저장했어요"
+        }
+        return store.isSeries ? "사진 앱에 세 장을 저장했어요" : "사진 앱에 저장했어요"
+    }
+
+    /// 완성 알림의 안내. 공유로 마쳤으면 공유했다고 쓴다.
+    private var doneMessage: LocalizedStringKey {
+        if store.saveStatus == .saved { return savedMessage }
+        return store.isMotionOutput ? "영상을 공유했어요" : "사진을 공유했어요"
+    }
+
+    /// 라이브 포토카드의 공유·저장. 영상은 누른 순간 만들고, 다 만들면 이어서 공유 화면을 띄우거나 저장한다.
+    @ViewBuilder private var photocardButtons: some View {
+        let ready = store.jpeg != nil && !store.isRendering && store.photoEdit == nil && !store.motion.isLoading
+        Button {
+            store.send(.shareTapped)
+        } label: {
+            if store.motion.pending == .share {
+                ProgressView().tint(ChalNaColor.onAccent).accessibilityLabel("영상 만드는 중…")
+            } else {
+                Text(shareTitle)
+            }
+        }
+        .buttonStyle(.chalNa(.primary, size: .lg, fillWidth: true))
+        .accessibilityIdentifier("filmStill.share")
+        .disabled(!ready || isBusy || store.sharing != nil)
+        // 보냈으면(`completed`) 완성 알림이 뜬다.
+        .background {
+            PhotocardShareSheet(sharing: store.sharing) { store.send(.shareFinished(completed: $0)) }
+                .accessibilityHidden(true)
+        }
+
+        Button {
+            store.send(.saveTapped)
+        } label: {
+            if store.saveStatus == .saving || store.motion.pending == .save {
+                ProgressView().accessibilityLabel(store.isExporting ? "영상 만드는 중…" : "저장 중…")
+            } else {
+                switch store.saveStatus {
+                case .saved: Label("저장 완료", systemImage: "checkmark")
+                case .failed: Text("다시 저장")
+                default: Text(saveTitle)
+                }
+            }
+        }
+        .buttonStyle(.chalNa(.secondary, size: .lg, fillWidth: true))
+        .accessibilityIdentifier("filmStill.save")
+        .disabled(!ready || isBusy || store.sharing != nil || store.saveStatus == .saved)
     }
 
     @ViewBuilder private var actionButtons: some View {
+        if store.photos != nil {
+            photocardButtons
+        } else {
+            filmButtons
+        }
+    }
+
+    @ViewBuilder private var filmButtons: some View {
         Group {
-            if store.outputCount > 1, store.seriesJPEGs.count == store.outputCount, !store.isRendering {
+            if store.isMotionOutput {
+                if let output = motionOutput, output.pages.count > 1 {
+                    ShareLink(items: SharedMotion.items(output)) { item in
+                        SharePreview(item.filename, image: Image(uiImage: UIImage(data: item.poster) ?? UIImage()))
+                    } label: {
+                        Text(shareTitle).frame(maxWidth: .infinity)
+                    }
+                } else if let output = motionOutput, let item = SharedMotion.items(output).first {
+                    ShareLink(item: item, preview: SharePreview("찰나", image: Image(uiImage: UIImage(data: item.poster) ?? UIImage()))) {
+                        Text(shareTitle).frame(maxWidth: .infinity)
+                    }
+                } else {
+                    Button(shareTitle) {}.disabled(true)
+                }
+            } else if store.outputCount > 1, store.seriesJPEGs.count == store.outputCount, !store.isRendering {
                 ShareLink(items: SharedStill.numbered(store.seriesJPEGs)) { item in
                     SharePreview(item.filename, image: Image(uiImage: UIImage(data: item.data) ?? UIImage()))
                 } label: {
@@ -357,7 +548,7 @@ public struct FilmStillView: View {
         }
         .buttonStyle(.chalNa(.primary, size: .lg, fillWidth: true))
         .accessibilityIdentifier("filmStill.share")
-        .disabled(isSaving)
+        .disabled(isSaving || store.photoEdit != nil)
 
         Button {
             store.send(.saveTapped)
@@ -371,17 +562,30 @@ public struct FilmStillView: View {
         }
         .buttonStyle(.chalNa(.secondary, size: .lg, fillWidth: true))
         .accessibilityIdentifier("filmStill.save")
-        .disabled(store.jpeg == nil || store.isRendering || isSaving || store.saveStatus == .saved)
+        .disabled(store.jpeg == nil || store.isRendering || isSaving || store.saveStatus == .saved
+                  || store.photoEdit != nil || (store.isMotionOutput && motionOutput == nil))
     }
 
     @ViewBuilder private var status: some View {
         switch store.saveStatus {
         case .idle, .saving:
-            let format: FilmStillFormat = store.isPanorama ? .feed : store.format
-            HStack(spacing: 4) {
-                Text(verbatim: "\(format.width) × \(format.height)")
-                    .monospacedDigit()
-                if store.outputCount > 1 { Text(store.outputCount == 2 ? LocalizedStringKey("· 2장") : "· 3장") }
+            let format = store.format
+            if store.photos != nil {
+                photocardStatus
+            } else if store.isMotionOutput, store.motion.output == nil {
+                motionProgress
+            } else if !store.isMotionOutput, store.motion.loadFailed {
+                motionRetry
+            } else {
+                HStack(spacing: 4) {
+                    Text(verbatim: "\(format.width) × \(format.height)")
+                        .monospacedDigit()
+                    if store.outputCount > 1 { Text("· 3장") }
+                    if store.isMotionOutput, let page = store.motion.output?.pages.first {
+                        Text("· \(Self.loopSeconds(page.seconds))초 영상")
+                            .accessibilityIdentifier("filmStill.motionLength")
+                    }
+                }
             }
         case .saved:
             Text(savedMessage)
@@ -396,9 +600,78 @@ public struct FilmStillView: View {
                 .buttonStyle(.chalNa(.ghost, size: .md))
             }
         case .failed:
-            Text("사진을 저장하지 못했어요. 다시 시도해 주세요.")
+            Text(store.isMotionOutput ? LocalizedStringKey("영상을 저장하지 못했어요. 다시 시도해 주세요.")
+                                      : "사진을 저장하지 못했어요. 다시 시도해 주세요.")
                 .foregroundStyle(ChalNaColor.danger)
         }
+    }
+
+    /// 라이브 포토카드의 상태 줄. 편집하는 동안에는 저장될 크기와 영상 길이를, 저장·공유를 누른 뒤에는 만드는 진행을 보인다.
+    @ViewBuilder private var photocardStatus: some View {
+        if store.isExporting {
+            HStack(spacing: 6) {
+                Text("영상 만드는 중…")
+                if store.motion.isRendering {
+                    Text(store.motion.progress, format: .percent.precision(.fractionLength(0)))
+                        .monospacedDigit()
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("filmStill.motionProgress")
+        } else if store.isMotionOutput, store.motion.failed {
+            Text("영상을 만들지 못했어요. 다시 시도해 주세요.")
+                .foregroundStyle(ChalNaColor.danger)
+                .accessibilityIdentifier("filmStill.motionFailed")
+        } else if store.isMotionOutput, store.motion.isLoading {
+            Text("움직임을 불러오는 중…")
+        } else if !store.isMotionOutput, store.motion.loadFailed {
+            motionRetry
+        } else {
+            HStack(spacing: 4) {
+                Text(verbatim: "\(store.format.width) × \(store.format.height)")
+                    .monospacedDigit()
+                if let seconds = store.plannedMotionSeconds {
+                    Text("· \(Self.loopSeconds(seconds))초 영상")
+                        .accessibilityIdentifier("filmStill.motionLength")
+                }
+            }
+        }
+    }
+
+    /// 영상을 만들거나 Live Photo 영상을 받지 못했을 때. 같은 `다시 시도`로 이어서 만든다.
+    private var motionRetry: some View {
+        VStack(spacing: 0) {
+            Text("영상을 만들지 못했어요. 다시 시도해 주세요.")
+                .foregroundStyle(ChalNaColor.danger)
+            Button("다시 시도") { store.send(.retryTapped) }
+                .buttonStyle(.chalNa(.ghost, size: .md))
+                .accessibilityIdentifier("filmStill.motionRetry")
+        }
+    }
+
+    @ViewBuilder private var motionProgress: some View {
+        if store.motion.failed {
+            motionRetry
+        } else if store.motion.isLoading {
+            Text("움직임을 불러오는 중…")
+        } else {
+            HStack(spacing: 6) {
+                Text("영상 만드는 중…")
+                if store.motion.isRendering {
+                    Text(store.motion.progress, format: .percent.precision(.fractionLength(0)))
+                        .monospacedDigit()
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("filmStill.motionProgress")
+        }
+    }
+
+    /// 정수 초는 `3`, 아니면 소수 첫째 자리(`2.6`)로 쓴다.
+    static func loopSeconds(_ seconds: Double) -> String {
+        let tenths = (seconds * 10).rounded()
+        return tenths.truncatingRemainder(dividingBy: 10) == 0
+            ? String(Int(tenths / 10)) : String(format: "%.1f", tenths / 10)
     }
 
     private var failure: some View {

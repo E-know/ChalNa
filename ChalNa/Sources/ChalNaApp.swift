@@ -59,6 +59,11 @@ struct ChalNaApp: App {
             $0.photoWriter = photos
             $0.stillWriter = photos.saveJPEGToPhotoLibrary
             $0.seriesWriter = photos.saveJPEGsToPhotoLibrary
+            $0.videoWriter = photos.saveVideoToPhotoLibrary
+            $0.videosWriter = photos.saveVideosToPhotoLibrary
+            $0.printMotionLoader = { photo, folder in
+                await PrintLivePhotoMotion.pairedVideo(from: photo.provider, in: folder)
+            }
             $0.filmVideo = FilmVideoClient(
                 availability: photos.videoAvailability,
                 loadPlayerItem: photos.loadPlayerItem,
@@ -99,6 +104,8 @@ struct ChalNaApp: App {
         Task.detached(priority: .utility) {
             try? SwiftDataFilmArchive.removeLegacyMovieFiles()
         }
+        // 이전 실행에서 남은 움직이는 인화 임시 영상을 정리한다. 편집기가 열리기 전에 끝나야 새 파일을 지우지 않는다.
+        MotionPrintFiles.removeAll()
         RemovedSettingsCleanup.run()
     }
 

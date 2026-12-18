@@ -5,6 +5,7 @@ import ExportFeature
 import MediaPickerFeature
 import HomeFeature
 import FilmDetailFeature
+import FilmStillFeature
 import AppCore
 import DesignSystem
 import SettingsFeature
@@ -50,6 +51,7 @@ public struct RootView: View {
         case let .export(s):      ExportView(store: s)
         case let .filmDetail(s):  FilmDetailView(store: s)
         case let .clipAdjust(s):    ClipAdjustView(store: s)
+        case .livePhotoGuide:       LivePhotoGuideView()
         }
     }
 }

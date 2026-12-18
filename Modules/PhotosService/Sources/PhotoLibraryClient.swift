@@ -73,6 +73,8 @@ public struct PhotoLibraryClient: Sendable {
 
     public var saveJPEGToPhotoLibrary: @Sendable (_ data: Data) async -> PhotoSaveResult = { _ in .denied }
     public var saveJPEGsToPhotoLibrary: @Sendable (_ data: [Data]) async -> FilmPhotoBatchResult = { _ in .denied }
+    /// 움직이는 연작의 영상 2~3개를 `ChalNa-0N.mp4` 순서로 저장한다.
+    public var saveVideosToPhotoLibrary: @Sendable (_ urls: [URL]) async -> FilmPhotoBatchResult = { _ in .denied }
 
     public var videoAvailability: @Sendable (_ assetID: String) -> PhotoVideoAvailability = { _ in .accessRequired }
     public var loadPlayerItem: @Sendable (_ assetID: String) async -> AVPlayerItem? = { _ in nil }
@@ -190,6 +192,18 @@ extension PhotoLibraryClient: DependencyKey {
                         let options = PHAssetResourceCreationOptions()
                         options.originalFilename = photo.filename
                         request.addResource(with: .photo, data: photo.data, options: options)
+                    }
+                }
+            }
+        },
+        saveVideosToPhotoLibrary: { urls in
+            await VideoBatchWriter.save(urls, hasAccess: { await hasPhotoAddAccess() }) { batch in
+                try await PHPhotoLibrary.shared().performChanges {
+                    for video in batch {
+                        let request = PHAssetCreationRequest.forAsset()
+                        let options = PHAssetResourceCreationOptions()
+                        options.originalFilename = video.filename
+                        request.addResource(with: .video, fileURL: video.url, options: options)
                     }
                 }
             }

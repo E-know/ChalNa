@@ -25,11 +25,13 @@ public struct HomeFeature {
         case newVlogButtonTapped
         case settingsButtonTapped
         case filmTapped(filmID: UUID)
+        case livePhotoGuideTapped
         case delegate(Delegate)
 
         public enum Delegate: Equatable {
             case newVlogRequested
             case settingsRequested
+            case livePhotoGuideRequested
             case filmDetailRequested(filmID: UUID)
         }
     }
@@ -74,6 +76,9 @@ public struct HomeFeature {
                 return .send(.delegate(.settingsRequested))
             case let .filmTapped(filmID):
                 return .send(.delegate(.filmDetailRequested(filmID: filmID)))
+            case .livePhotoGuideTapped:
+                analyticsTracker.log(.livePhotoGuideOpened(source: state.films.isEmpty ? .homeEmpty : .home))
+                return .send(.delegate(.livePhotoGuideRequested))
             case .delegate:
                 return .none
             }

@@ -17,7 +17,7 @@ struct ClipTrimView: View {
     @State private var draft: Clip
     @State private var player = AVPlayer()
     @State private var item: AVPlayerItem?
-    @State private var thumbnails = Array<CGImage?>(repeating: nil, count: TrimFilmstrip.frameCount)
+    @State private var thumbnails = Array<CGImage?>(repeating: nil, count: ChalNaTrimStrip.frameCount)
     private let fallbackThumbnail: CGImage?
     @State private var aspect: CGFloat = 9.0 / 16
     @State private var ready = false
@@ -137,11 +137,11 @@ struct ClipTrimView: View {
                 .accessibilityIdentifier("trim.play")
                 Text("선택 길이").font(ChalNaTypography.label).foregroundStyle(ChalNaColor.textSecondary)
                 Spacer(minLength: 4)
-                Text(verbatim: timelineClock(draft.duration)).font(ChalNaTypography.title).monospacedDigit()
+                Text(verbatim: chalNaClock(draft.duration)).font(ChalNaTypography.title).monospacedDigit()
                     .accessibilityIdentifier("trim.duration")
                 if inlineAdd { addClipButton(fillWidth: false) }
             }
-            TrimFilmstrip(range: draft.trimRange, duration: draft.sourceDuration, playhead: playhead,
+            ChalNaTrimStrip(range: draft.trimRange, duration: draft.sourceDuration, playhead: playhead,
                           thumbnails: thumbnails, fallbackThumbnail: fallbackThumbnail, onScrub: scrub) { edge, time in
                 switch edge {
                 case .start: draft.setTrimStart(time)
@@ -188,7 +188,7 @@ struct ClipTrimView: View {
             let generator = AVAssetImageGenerator(asset: asset)
             generator.appliesPreferredTrackTransform = true
             generator.maximumSize = CGSize(width: 144, height: 144)
-            let count = TrimFilmstrip.frameCount
+            let count = ChalNaTrimStrip.frameCount
             // Bound the allowed seek error to one tile, so neighboring tiles represent different moments.
             let tolerance = cmTime(clip.sourceDuration / Double(count * 2))
             generator.requestedTimeToleranceBefore = tolerance
@@ -232,7 +232,7 @@ struct ClipTrimView: View {
         playing = false
     }
 
-    private func scrub(to time: TimeInterval, phase: TrimFilmstrip.ScrubPhase) {
+    private func scrub(to time: TimeInterval, phase: ChalNaTrimStrip.ScrubPhase) {
         if phase == .cancelled {
             resumeAfterScrub = nil
             return
