@@ -9813,40 +9813,6 @@
         }
       }
     },
-    "누르기 전 1.5초도 함께 담겨요. 구도를 잡고 하나, 둘 센 뒤 눌러 보세요." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The 1.5 seconds before you tap are captured too. Frame the shot, count one, two, then tap."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "押す前の1.5秒も一緒に記録されます。構図を決めて、いち、に、と数えてから押してみましょう。"
-          }
-        }
-      }
-    },
-    "누르기 전에도 잠깐 멈추기" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pause before you tap, too"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "押す前にも少し止まる"
-          }
-        }
-      }
-    },
     "누른 뒤 1.5초" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10102,36 +10068,104 @@
         }
       }
     },
-    "셔터를 누르면 화면 위에 노란 LIVE 표시가 떠요. 표시가 떠 있는 동안은 아직 녹화 중이에요. 사라질 때까지 카메라를 내리지 마세요." : {
+    "구도를 잡고 하나, 둘 센 뒤 아래 셔터로 연습해 보세요. 사진은 저장되지 않아요." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "When you tap the shutter, a yellow LIVE badge appears at the top of the screen. While it's showing, the camera is still recording. Keep the camera up until it's gone."
+            "value" : "Frame the shot, count to two, then try the shutter below. No photo will be saved."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "シャッターを押すと、画面上部に黄色いLIVE表示が出ます。表示が出ている間はまだ録画中です。消えるまでカメラを下ろさないでください。"
+            "value" : "構図を決めて、いち、に、と数えてから下のシャッターで練習してみましょう。写真は保存されません。"
           }
         }
       }
     },
-    "셔터를 누르면 화면 위에 노란 LIVE 표시가 1.5초 동안 떠 있다가 사라지는 그림." : {
+    "연습용 셔터" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Illustration: after the shutter is tapped, a yellow LIVE badge stays at the top of the screen for 1.5 seconds, then disappears."
+            "value" : "Practice shutter"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "シャッターを押すと、画面上部に黄色いLIVE表示が1.5秒間出てから消えるイラスト。"
+            "value" : "練習用シャッター"
+          }
+        }
+      }
+    },
+    "가운데 셔터를 눌러 보세요" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tap the shutter in the middle"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中央のシャッターを押してみましょう"
+          }
+        }
+      }
+    },
+    "그대로 잠깐 멈춰요" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hold still for a moment"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "そのまま動かさずに"
+          }
+        }
+      }
+    },
+    "이제 카메라를 내려도 돼요" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can lower the camera now"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カメラを下ろしても大丈夫です"
+          }
+        }
+      }
+    },
+    "셔터를 누르기 전 1.5초도 함께 담겨요. 누른 뒤에는 노란 LIVE 표시가 사라질 때까지 카메라를 가만히 잡아 주세요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The 1.5 seconds before you tap are captured too. After you tap, hold the camera steady until the yellow LIVE badge disappears."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "シャッターを押す前の1.5秒間も記録されます。押した後は黄色いLIVE表示が消えるまでカメラを動かさないでください。"
           }
         }
       }
