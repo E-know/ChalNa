@@ -12,7 +12,8 @@ public struct ExportView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     @Dependency(\.filmComposer) private var composer
-    @State private var posterFrame: (request: PosterRequest, image: UIImage)?
+    // 요청이 끝났지만 이미지가 없으면 기존 필름 아이콘을 표시한다.
+    @State private var posterFrame: (request: PosterRequest, image: UIImage?)?
     @State private var showsColors = false
     @State private var showsStillEditor = false
     @State private var returningFromSettings = false
@@ -185,15 +186,29 @@ public struct ExportView: View {
         let data: Data?
         switch request {
         case let .preview(aspect, grade, stamp):
-            guard let clip = session.clips.first else { return }
+            guard let clip = session.clips.first else {
+                posterFrame = (request, nil)
+                return
+            }
             data = await composer.firstFrame(clip: clip, rotations: session.rotations, transforms: session.transforms,
                                              clipLabels: session.labels, lyrics: session.lyrics, aspect: aspect, grade: grade, stamp: stamp)
         case let .movie(url):
             // 사진 저장을 거절한 경우에도 완성된 파일로 보여 준다.
             data = await FilmCover.firstFrameJPEG(fromMovieAt: url)
         }
-        guard !Task.isCancelled, request == posterRequest, let data, let image = UIImage(data: data) else { return }
-        posterFrame = (request, image)
+        guard !Task.isCancelled, request == posterRequest else { return }
+        posterFrame = (request, data.flatMap(UIImage.init(data:)))
+    }
+
+    @ViewBuilder
+    private func posterImage(mode: ContentMode, iconSize: CGFloat) -> some View {
+        if let request = posterRequest, posterFrame?.request != request {
+            ChalNaSkeleton()
+        } else if let image = posterFrame?.image, posterFrame?.request == posterRequest {
+            Image(uiImage: image).resizable().aspectRatio(contentMode: mode)
+        } else {
+            ChalNaIcon(.film, size: iconSize).foregroundStyle(ChalNaColor.textSecondary)
+        }
     }
 
     @ViewBuilder
@@ -202,12 +217,8 @@ public struct ExportView: View {
         let cover = Group {
             if let data = store.cover, let image = UIImage(data: data) {
                 Image(uiImage: image).resizable().scaledToFit()
-            } else if let posterFrame, posterFrame.request == posterRequest {
-                Image(uiImage: posterFrame.image).resizable().scaledToFit()
             } else {
-                ChalNaColor.surface.overlay {
-                    ChalNaIcon(.film, size: 26).foregroundStyle(ChalNaColor.textSecondary)
-                }
+                ChalNaColor.surface.overlay { posterImage(mode: .fit, iconSize: 26) }
             }
         }
         .frame(width: width, height: h)
@@ -287,13 +298,7 @@ public struct ExportView: View {
                 RoundedRectangle(cornerRadius: ChalNaRadius.xs)
                     .fill(ChalNaColor.surfaceRaised)
                     .frame(width: 46, height: 39)
-                    .overlay {
-                        if let posterFrame, posterFrame.request == posterRequest {
-                            Image(uiImage: posterFrame.image).resizable().scaledToFill()
-                        } else {
-                            ChalNaIcon(.film, size: 20).foregroundStyle(ChalNaColor.textSecondary)
-                        }
-                    }
+                    .overlay { posterImage(mode: .fill, iconSize: 20) }
                     .clipShape(RoundedRectangle(cornerRadius: ChalNaRadius.xs))
                     .accessibilityHidden(true)
                 Text("필름 색감")

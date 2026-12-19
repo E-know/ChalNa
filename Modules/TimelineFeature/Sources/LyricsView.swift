@@ -66,7 +66,21 @@ struct LyricsView: View {
                 .font(ChalNaTypography.label)
                 .foregroundStyle(ChalNaColor.textSecondary)
         case .loading:
-            ProgressView().frame(maxWidth: .infinity)
+            VStack(spacing: 0) {
+                ForEach(0..<3) { index in
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ChalNaSkeleton().frame(maxWidth: index == 1 ? 112 : 156).frame(height: 16)
+                            ChalNaSkeleton().frame(maxWidth: index == 1 ? 184 : 124).frame(height: 12)
+                        }
+                        Spacer()
+                        ChalNaSkeleton().frame(width: 40, height: 12)
+                    }
+                    .padding(.vertical, 14)
+                    Divider()
+                }
+            }
+            .chalNaLoading()
         case .limited:
             Text("잠시 후 다시 검색해 주세요.")
         case .failed:

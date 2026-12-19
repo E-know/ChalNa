@@ -12,7 +12,12 @@ public struct HomeFeature {
         public var films: [ArchivedFilm] = []
         /// 완성한 라이브 포토카드. 최신순이다.
         public var photocards: [ArchivedPhotocard] = []
-        public var isLoading = true
+        var waitingForFilms = true
+        var waitingForPhotocards = true
+        // 한쪽의 빈 목록이 먼저 도착해도 다른 쪽의 첫 결과까지 빈 보관함 안내를 미룬다.
+        public var isLoading: Bool {
+            films.isEmpty && photocards.isEmpty && !readFailed && (waitingForFilms || waitingForPhotocards)
+        }
         public var readFailed = false
         public init() {}
     }
@@ -22,6 +27,7 @@ public struct HomeFeature {
         case task
         case filmsLoaded([ArchivedFilm])
         case photocardsLoaded([ArchivedPhotocard])
+        case photocardReadEnded
         case photocardDeleteConfirmed(id: UUID)
         case readFailed
         case retryTapped
@@ -53,7 +59,7 @@ public struct HomeFeature {
                 analyticsTracker.log(.homeViewed)
                 return .none
             case .task, .retryTapped:
-                state.isLoading = state.films.isEmpty
+                if state.readFailed { state.waitingForFilms = true }
                 state.readFailed = false
                 let films = Effect<Action>.run { send in
                     do {
@@ -71,21 +77,26 @@ public struct HomeFeature {
                             await send(.photocardsLoaded(cards))
                         }
                     } catch {}
+                    if !Task.isCancelled { await send(.photocardReadEnded) }
                 }.cancellable(id: CancelID.photocards, cancelInFlight: true)
                 return .merge(films, cards)
             case let .filmsLoaded(films):
                 state.films = films
-                state.isLoading = false
+                state.waitingForFilms = false
                 state.readFailed = false
                 return .none
             case let .photocardsLoaded(cards):
                 state.photocards = cards
+                state.waitingForPhotocards = false
+                return .none
+            case .photocardReadEnded:
+                state.waitingForPhotocards = false
                 return .none
             case let .photocardDeleteConfirmed(id):
                 state.photocards.removeAll { $0.id == id }
                 return .run { _ in try? await photocardRemoval.removePhotocard(id: id) }
             case .readFailed:
-                state.isLoading = false
+                state.waitingForFilms = false
                 state.readFailed = true
                 return .none
             case .disappeared:

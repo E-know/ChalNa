@@ -236,6 +236,8 @@ public struct FilmStillFeature {
         var editor: Editor = .scene
         public var isGrading: Bool { editor == .grading }
         public var isDesigningCover: Bool { editor == .cover }
+        var isLoadingSwatches = false
+        var isLoadingThumbnails = false
         public var swatches: [Data] = []
         public var thumbnails: [Data] = []
         // 모든 페이지의 렌더링에 성공한 결과만 게시한다.
@@ -519,12 +521,14 @@ public struct FilmStillFeature {
                     return .none
                 }
                 state.duration = duration
+                state.isLoadingThumbnails = true
                 state.seconds = min(state.seconds, duration)
                 return render(&state)
 
             case let .thumbnailsLoaded(images):
                 // 썸네일은 전체 영상의 탐색 보조 자료라 선택한 사진과 독립적이다.
                 guard state.url != nil, state.duration > 0 else { return .none }
+                state.isLoadingThumbnails = false
                 state.thumbnails = images
                 return .none
 
@@ -573,8 +577,9 @@ public struct FilmStillFeature {
                 return render(&state, delay: .milliseconds(100))
 
             case let .swatchesLoaded(id, images):
-                guard state.isGrading, state.swatchID == id, images.count == FilmPrint.allCases.count,
-                      images.allSatisfy({ !$0.isEmpty }) else { return .none }
+                guard state.isGrading, state.swatchID == id else { return .none }
+                state.isLoadingSwatches = false
+                guard images.count == FilmPrint.allCases.count, images.allSatisfy({ !$0.isEmpty }) else { return .none }
                 state.swatches = images
                 return .none
 
@@ -1024,13 +1029,14 @@ public struct FilmStillFeature {
         let cancel = Effect<Action>.cancel(id: CancelID.swatches(state.swatchID))
         state.swatchID &+= 1
         state.swatches = []
+        state.isLoadingSwatches = state.isGrading && state.source != nil
         guard state.isGrading, let source = state.source else { return cancel }
         let effect = Effect<Action>.run { [id = state.swatchID, key = state.frameKey, photos = state.photos] send in
             try Task.checkCancellation()
             if let photos { await source.update(photos) }
             // 견본을 만들지 못해도 현재 사진의 저장과 공유는 유지한다.
-            guard let images = try? await source.swatches(key) else { return }
-            await send(.swatchesLoaded(id, images))
+            let images = try? await source.swatches(key)
+            if !Task.isCancelled { await send(.swatchesLoaded(id, images ?? [])) }
         }
         .cancellable(id: CancelID.swatches(state.swatchID))
         return .merge(cancel, effect)
@@ -1056,9 +1062,8 @@ public struct FilmStillFeature {
             let duration = try? await source.duration()
             await send(.durationLoaded(id, duration))
             guard !Task.isCancelled, let duration, duration.isFinite, duration > 0 else { return }
-            if let images = try? await source.thumbnails(8) {
-                await send(.thumbnailsLoaded(images))
-            }
+            let images = try? await source.thumbnails(8)
+            if !Task.isCancelled { await send(.thumbnailsLoaded(images ?? [])) }
         }
         .cancellable(id: CancelID.load, cancelInFlight: true)
     }

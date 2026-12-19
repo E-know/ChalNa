@@ -208,6 +208,13 @@ let project = Project(
             ]
         ),
         Module.unitTests(
+            for: "HomeFeature",
+            dependencies: [
+                .target(name: "AppCore"),
+                .external(name: "ComposableArchitecture"),
+            ]
+        ),
+        Module.unitTests(
             for: "ExportFeature",
             dependencies: [
                 .target(name: "FilmLibrary"),

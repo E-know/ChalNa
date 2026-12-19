@@ -71,6 +71,7 @@ struct FilmPrintControls: View {
         VStack(spacing: 8) {
             if store.photos != nil { GradeScopeControls(store: store) }
             FilmColorPicker(grade: store.activeGrade, swatches: store.swatches, idPrefix: "filmStill",
+                            isLoading: store.isLoadingSwatches,
                             select: { store.send(.printSelected($0)) },
                             intensityChanged: { store.send(.intensityChanged($0)) })
         }
@@ -147,14 +148,16 @@ struct GradeScopeControls: View {
 public struct FilmColorPicker: View {
     private let grade: FilmGrade
     private let swatches: [Data]
+    private let isLoading: Bool
     private let idPrefix: String
     private let select: (FilmPrint) -> Void
     private let intensityChanged: (Int) -> Void
 
-    public init(grade: FilmGrade, swatches: [Data], idPrefix: String,
+    public init(grade: FilmGrade, swatches: [Data], idPrefix: String, isLoading: Bool = false,
                 select: @escaping (FilmPrint) -> Void, intensityChanged: @escaping (Int) -> Void) {
         self.grade = grade
         self.swatches = swatches
+        self.isLoading = isLoading
         self.idPrefix = idPrefix
         self.select = select
         self.intensityChanged = intensityChanged
@@ -206,6 +209,8 @@ public struct FilmColorPicker: View {
                     .overlay {
                         if swatches.indices.contains(index), let image = UIImage(data: swatches[index]) {
                             Image(uiImage: image).resizable().scaledToFill().accessibilityHidden(true)
+                        } else if isLoading {
+                            ChalNaSkeleton()
                         }
                     }
                     .clipShape(outline)

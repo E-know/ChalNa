@@ -6,6 +6,7 @@ struct StillScrubber: View {
     let seconds: Double
     let duration: Double
     let thumbnails: [Data]
+    let isLoading: Bool
     var stripIndex: Int? = nil
     /// 움직이는 인화가 읽는 원본 구간(초). 화면에만 있고 출력에 그리지 않는다.
     var window: ClosedRange<Double>? = nil
@@ -44,7 +45,10 @@ struct StillScrubber: View {
                         }
                     }
                     .frame(width: width, height: 52)
-                    .background(ChalNaColor.surface)
+                    .background {
+                        if isLoading { ChalNaSkeleton(radius: ChalNaRadius.sm) }
+                        else { ChalNaColor.surface }
+                    }
                     .clipShape(RoundedRectangle(cornerRadius: ChalNaRadius.sm))
                     if let window {
                         let start = min(1, max(0, window.lowerBound / max(0.001, duration))) * width

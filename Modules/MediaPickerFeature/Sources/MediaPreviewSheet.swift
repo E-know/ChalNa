@@ -78,7 +78,7 @@ struct MediaPreviewSheet: View {
             if media.didFailTimelinePreparation {
                 failureContent
             } else if media.isLoading {
-                loadingContent
+                thumbnailImage.chalNaLoading("장면을 불러오는 중이에요")
             } else if media.kind == .image {
                 thumbnailImage
                     .accessibilityLabel("사진")
@@ -95,8 +95,8 @@ struct MediaPreviewSheet: View {
             }
         }
         .aspectRatio(stageAspectRatio, contentMode: .fit)
-        .frame(maxWidth: .infinity, maxHeight: 380)
         .clipShape(RoundedRectangle(cornerRadius: ChalNaRadius.md, style: .continuous))
+        .frame(maxWidth: .infinity, maxHeight: 380)
     }
 
     private var pausedOverlay: some View {
@@ -116,17 +116,15 @@ struct MediaPreviewSheet: View {
         .padding(16)
     }
 
-    private var loadingContent: some View {
-        ZStack {
-            thumbnailImage
-            ProgressView().tint(ChalNaColor.accent)
-        }
-    }
-
     @ViewBuilder
     private var thumbnailImage: some View {
         if let data = media.thumbnail, let ui = UIImage(data: data) {
             Image(uiImage: ui).resizable().scaledToFit()
+                .overlay {
+                    if media.isLoading { ProgressView().tint(ChalNaColor.accent) }
+                }
+        } else if media.isLoading {
+            ChalNaSkeleton(radius: 0)
         } else {
             ChalNaColor.surface
         }
@@ -146,6 +144,9 @@ struct MediaPreviewSheet: View {
     private var stageAspectRatio: CGFloat {
         if let size = media.displaySize, size.width > 0, size.height > 0 {
             return size.width / size.height
+        }
+        if asset.pixelSize.width > 0, asset.pixelSize.height > 0 {
+            return asset.pixelSize.width / asset.pixelSize.height
         }
         return 3.0 / 4.0
     }

@@ -277,7 +277,7 @@ private struct PrintConfirmTile: View {
             .multilineTextAlignment(.center)
             .padding(8)
         } else if entry.photo == nil {
-            ProgressView()
+            ChalNaSkeleton(radius: ChalNaRadius.sm)
         } else if entry.clip == .loading {
             ProgressView()
                 .padding(10)

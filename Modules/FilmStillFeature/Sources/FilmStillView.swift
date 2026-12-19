@@ -33,17 +33,13 @@ public struct FilmStillView: View {
                 let size = proxy.size
                 if store.loadFailed && !store.isReady {
                     failure
-                } else if !store.isReady {
-                    ProgressView("장면을 불러오는 중이에요")
-                        .font(ChalNaTypography.label)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if ChalNaLayout.isSplit(size) {
                     HStack(spacing: 24) {
                         preview(height: size.height - 24)
                         ScrollView {
                             VStack(spacing: 16) {
-                                formats
-                                controls
+                                formatRow
+                                editorControls
                             }
                             .padding(.vertical, 12)
                         }
@@ -53,9 +49,9 @@ public struct FilmStillView: View {
                 } else {
                     ScrollView {
                         VStack(spacing: 16) {
-                            formats
+                            formatRow
                             preview(height: min((size.width - 48) * 1.25, max(220, size.height - controlsHeight)))
-                            controls
+                            editorControls
                         }
                         .padding(.horizontal, 24)
                         .padding(.vertical, 10)
@@ -179,6 +175,32 @@ public struct FilmStillView: View {
         .accessibilityIdentifier("filmStill.\(id)")
     }
 
+    @ViewBuilder private var formatRow: some View {
+        if store.isReady {
+            formats
+        } else {
+            ChalNaSkeleton(radius: ChalNaRadius.sm).frame(height: 50)
+        }
+    }
+
+    @ViewBuilder private var editorControls: some View {
+        if store.isReady {
+            controls
+        } else {
+            VStack(spacing: 16) {
+                HStack(spacing: 8) {
+                    ForEach(0..<3) { _ in ChalNaSkeleton().frame(height: 44) }
+                }
+                ChalNaSkeleton(radius: ChalNaRadius.sm).frame(height: 52)
+                HStack(spacing: 8) {
+                    ChalNaSkeleton(radius: ChalNaRadius.sm)
+                    ChalNaSkeleton(radius: ChalNaRadius.sm)
+                }
+                .frame(height: 52)
+            }
+        }
+    }
+
     private var formats: some View {
         FilmAspectSelector(selection: store.format == .story ? .story : .feed, idPrefix: "filmStill") {
             store.send(.formatSelected($0 == .story ? .story : .feed))
@@ -204,6 +226,8 @@ public struct FilmStillView: View {
                 ZStack {
                     if let image = previewImage {
                         Image(uiImage: image).resizable().scaledToFit().accessibilityHidden(true)
+                    } else {
+                        stripSkeleton
                     }
                     if store.photos != nil {
                         // 완성 영상을 미리 만들지 않고 칸마다 Live Photo 영상을 반복 재생한다.
@@ -236,8 +260,12 @@ public struct FilmStillView: View {
                     .accessibilityLabel("선택한 장면")
                     .accessibilityIdentifier("filmStill.preview")
                     .overlay(alignment: .topLeading) { MotionChip(store: store) }
+            } else {
+                ChalNaSkeleton()
+                    .aspectRatio(CGFloat(store.format.width) / CGFloat(store.format.height), contentMode: .fit)
+                    .chalNaLoading("장면을 불러오는 중이에요")
             }
-            if store.isRendering && (previewImage == nil || !store.isStrip) {
+            if store.isRendering && previewImage != nil && !store.isStrip {
                 ProgressView()
                     .padding(12)
                     .background(ChalNaColor.bg, in: Circle())
@@ -247,6 +275,30 @@ public struct FilmStillView: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: max(1, height))
+    }
+
+    // 첫 렌더 전에도 선택선과 Live Photo가 실제 사진 칸 위에 놓이도록 같은 배치를 쓴다.
+    private var stripSkeleton: some View {
+        GeometryReader { proxy in
+            let scale = proxy.size.width / CGFloat(store.format.width)
+            ForEach(Array(stripRects.enumerated()), id: \.offset) { _, rect in
+                ChalNaSkeleton(radius: 0)
+                    .frame(width: rect.width * scale, height: rect.height * scale)
+                    .position(x: rect.midX * scale, y: rect.midY * scale)
+            }
+        }
+        .background(ChalNaColor.surfaceRaised)
+        .chalNaLoading("사진 만드는 중")
+    }
+
+    private var stripRects: [CGRect] {
+        if let photos = store.photos {
+            let area = PrintLayoutGeometry.area(format: store.format, paper: store.cover.paper)
+            return PrintLayoutGeometry.rects(store.layout.shape, aspects: photos.aspects,
+                                             area: area, style: store.layout.style)
+        }
+        let geometry = FilmStripGeometry(format: store.format, paper: store.cover.paper, count: store.frameCount)
+        return (0..<store.frameCount).map { geometry.rect(for: $0) }
     }
 
     private var controlsHeight: CGFloat {
@@ -412,6 +464,7 @@ public struct FilmStillView: View {
                 .accessibilityHidden(true)
         }
         StillScrubber(seconds: store.activeSeconds, duration: store.duration, thumbnails: store.thumbnails,
+                      isLoading: store.isLoadingThumbnails,
                       stripIndex: store.mode == .single ? nil : store.selectedIndex,
                       window: store.motionWindow) {
             store.send(.seek($0))

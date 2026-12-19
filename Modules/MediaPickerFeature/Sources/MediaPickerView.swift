@@ -297,8 +297,8 @@ public struct MediaPickerView: View {
             .overlay {
                 if let data = media?.thumbnail ?? store.assetThumbnails[asset.id], let image = UIImage(data: data) {
                     Image(uiImage: image).resizable().scaledToFill()
-                } else if media?.thumbnailFailed != true {
-                    ProgressView().tint(ChalNaColor.accent)
+                } else if media?.isLoading == true {
+                    ChalNaSkeleton(radius: ChalNaRadius.xxs)
                 }
                 if media?.didFailTimelinePreparation == true {
                     ChalNaIcon(.close, size: 16)
