@@ -228,6 +228,20 @@ final class PhotoPrintUITests: XCTestCase {
         home.tap()
         XCTAssertTrue(app.buttons["home.printPhotos"].firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 8),
                       file: file, line: line)
+        // 만든 카드는 홈의 `라이브 포토카드` 줄 맨 앞에 보이고, 누르면 크게 열린다.
+        let card = app.buttons["home.photocard"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 15), file: file, line: line)
+        saveScreenshot(screenshot + "-home", in: app)
+        card.tap()
+        let close = app.buttons["photocardViewer.close"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 8), file: file, line: line)
+        XCTAssertTrue(app.descendants(matching: .any)
+                        .matching(NSPredicate(format: "label == %@", "완성한 라이브 포토카드")).firstMatch.exists,
+                      file: file, line: line)
+        saveScreenshot(screenshot + "-viewer", in: app)
+        close.tap()
+        XCTAssertTrue(app.buttons["home.printPhotos"].firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 8),
+                      file: file, line: line)
     }
 
     func testPaletteAndTitleSurviveOnAFeedCard() throws {

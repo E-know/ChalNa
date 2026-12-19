@@ -342,6 +342,35 @@
         }
       }
     },
+    "%lld장" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld card"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld cards"
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld枚"
+          }
+        }
+      }
+    },
     "▶ NOW PLAYING · CLIP %lld" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -5515,6 +5544,23 @@
         }
       }
     },
+    "포토카드를 삭제할까요?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete this photocard?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フォトカードを削除しますか？"
+          }
+        }
+      }
+    },
     "필름을 찾을 수 없어요" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -5698,6 +5744,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ホームからフィルムの記録を削除します。写真アプリの動画は残ります。"
+          }
+        }
+      }
+    },
+    "홈에서 포토카드를 삭제해요. 사진 앱에 저장한 포토카드는 그대로예요." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The photocard will be removed from Home. Copies saved to Photos will remain."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホームからフォトカードを削除します。写真アプリに保存したフォトカードは残ります。"
           }
         }
       }

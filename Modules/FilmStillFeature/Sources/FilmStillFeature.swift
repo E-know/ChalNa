@@ -1,3 +1,4 @@
+import AppCore
 import ComposableArchitecture
 import Foundation
 import Models
@@ -463,6 +464,7 @@ public struct FilmStillFeature {
     @Dependency(\.printPhotoLoader) private var photoLoader
     @Dependency(\.savedPrintStyle) private var styles
     @Dependency(\.continuousClock) private var clock
+    @Dependency(\.photocardArchive) private var photocardArchive
     private enum CancelID: Hashable { case load, frame(Int), swatches(Int), motion, motionLoad, motionFrames, photoLoad }
 
     public var body: some ReducerOf<Self> {
@@ -862,7 +864,9 @@ public struct FilmStillFeature {
             case let .saveFinished(id, result):
                 guard state.outputCount == 1, state.requestID == id, state.saveStatus == .saving else { return .none }
                 switch result {
-                case .ok: state.saveStatus = .saved
+                case .ok:
+                    state.saveStatus = .saved
+                    return archivePhotocard(state)
                 case .denied: state.saveStatus = .denied
                 case .failed: state.saveStatus = .failed
                 }
@@ -978,8 +982,9 @@ public struct FilmStillFeature {
             case let .shareFinished(completed):
                 guard state.sharing != nil else { return .none }
                 state.sharing = nil
-                if completed { state.shared = true }
-                return .none
+                guard completed, !state.shared else { return .none }
+                state.shared = true
+                return archivePhotocard(state)
             }
         }
     }
@@ -1131,6 +1136,26 @@ public struct FilmStillFeature {
         state.shareID &+= 1
         state.sharing = Sharing(id: state.shareID, videos: [], photo: jpeg)
         return .none
+    }
+
+    /// 사진 앱에 저장했거나 공유한 라이브 포토카드를 앱 보관함에도 남겨 홈에 보인다.
+    /// 저장·공유한 것과 같은 결과다 — 영상이면 만든 영상, 사진이면 정지 인화(JPEG).
+    private func archivePhotocard(_ state: State) -> Effect<Action> {
+        guard state.photos != nil else { return .none }
+        let file: PhotocardFile
+        if state.isMotionOutput {
+            guard let url = state.motion.output?.pages.first?.url else { return .none }
+            file = .video(url)
+        } else {
+            guard let jpeg = state.jpeg else { return .none }
+            file = .photo(jpeg)
+        }
+        // 영상은 렌더러의 임시 폴더에 있고 렌더러가 해제되면 폴더째 지워진다. `홈으로` 가 편집기를 바로 닫아도
+        // 복사가 끝날 때까지 렌더러를 붙잡아 둔다(소스의 클로저가 렌더러를 잡고 있다).
+        return .run { [archive = photocardArchive, count = state.photoCount, source = state.source] _ in
+            try? await archive.archive(file, photoCount: count)
+            withExtendedLifetime(source) {}
+        }
     }
 
     /// 받아 둔 쌍 영상의 프레임 수를 읽는다. 저장될 영상의 길이를 미리 보여 주는 데만 쓴다.
