@@ -9,11 +9,12 @@ public struct StudioView: View {
     @Environment(\.dismiss) private var dismiss
     @Dependency(\.exportQuotaClient) private var quota
     private let studio: StudioStore
-    private let image: UIImage?
+    private let image: Image
 
     public init(cover: Data?, studio: StudioStore? = nil) {
         self.studio = studio ?? .shared
-        self.image = cover.flatMap { UIImage(data: $0) }
+        self.image = cover.flatMap { UIImage(data: $0) }.map { Image(uiImage: $0) }
+            ?? Image(decorative: "studio_cover")
     }
 
     public var body: some View {
@@ -142,7 +143,7 @@ public struct StudioView: View {
         .frame(maxWidth: .infinity)
     }
 
-    /// 사용자의 최근 표지만 기기 안에서 두 가지 비율로 보여 준다.
+    /// 최근 필름 표지가 없으면 예시 사진을 두 가지 비율로 보여 준다.
     private func examples(width: CGFloat) -> some View {
         let height = max(1, (width - 16) / (FilmOutputAspect.story.ratio + FilmOutputAspect.feed.ratio))
         return HStack(alignment: .top, spacing: 16) {
@@ -157,27 +158,14 @@ public struct StudioView: View {
         let storyWidth = FilmOutputAspect.story.ratio * height
         return VStack(spacing: 10) {
             ZStack {
-                if let image {
-                    if aspect == .feed {
-                        Image(uiImage: image).resizable().scaledToFill()
-                            .frame(width: width, height: height)
-                            .blur(radius: 12)
-                    }
-                    Image(uiImage: image).resizable().scaledToFill()
-                        .frame(width: storyWidth, height: height)
-                        .clipped()
-                } else {
-                    ChalNaColor.selection
-                    Circle().fill(ChalNaColor.bg)
-                        .frame(width: height * 0.16, height: height * 0.16)
-                        .position(x: width * 0.68, y: height * 0.30)
-                    VStack(spacing: 0) {
-                        Spacer()
-                        ChalNaColor.accent.frame(height: height * 0.02)
-                        ChalNaColor.bg.frame(height: 1)
-                        ChalNaColor.accent.frame(height: height * 0.30)
-                    }
+                if aspect == .feed {
+                    image.resizable().scaledToFill()
+                        .frame(width: width, height: height)
+                        .blur(radius: width * 10 / 270, opaque: true)
                 }
+                image.resizable().scaledToFill()
+                    .frame(width: storyWidth, height: height)
+                    .clipped()
             }
             .frame(width: width, height: height)
             .clipShape(RoundedRectangle(cornerRadius: ChalNaRadius.xs))

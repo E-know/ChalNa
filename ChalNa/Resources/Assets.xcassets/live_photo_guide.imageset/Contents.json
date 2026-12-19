@@ -1,0 +1,12 @@
+{
+  "images" : [
+    {
+      "filename" : "live_photo_guide.jpg",
+      "idiom" : "universal"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}

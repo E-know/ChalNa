@@ -1,5 +1,4 @@
 import DesignSystem
-import Models
 import SwiftUI
 
 /// ‘찍는 법’ 그림. 카메라 화면 위쪽의 Live Photo 버튼 자리와 켜짐·꺼짐 모양을 보여 준다.
@@ -119,37 +118,23 @@ private struct LivePhotoCameraCard<Footer: View>: View {
 
     private var viewfinder: some View {
         GeometryReader { proxy in
-            let drift = CGFloat(moment?.progress ?? 0) * 28
-            ZStack(alignment: .top) {
-                ThumbnailPreset.jejuSea.view()
-                Circle()
-                    .fill(ChalNaColor.onMedia)
-                    .opacity(0.85)
-                    .frame(width: 26, height: 26)
-                    .position(x: proxy.size.width * 0.76, y: 35)
-                LivePhotoWave(shift: drift)
-                    .stroke(ChalNaColor.onMedia, lineWidth: 1.5)
-                    .opacity(0.55)
-                    .frame(height: 8)
-                    .position(x: proxy.size.width / 2, y: 80)
-                LivePhotoWave(shift: -drift * 0.6 + 30)
-                    .stroke(ChalNaColor.onMedia, lineWidth: 1.5)
-                    .opacity(0.55)
-                    .frame(height: 8)
-                    .position(x: proxy.size.width / 2, y: 102)
-                if moment?.isRecordingTail == true {
-                    Text(verbatim: "LIVE")
-                        .font(ChalNaTypography.fixed(11))
-                        .foregroundStyle(ChalNaColor.onMediaDark)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(ChalNaColor.liveIndicator, in: RoundedRectangle(cornerRadius: ChalNaRadius.xs))
-                        .padding(.top, 10)
-                }
-            }
-            .frame(width: proxy.size.width, height: proxy.size.height)
+            Image(decorative: "live_photo_guide")
+                .resizable()
+                .scaledToFill()
+                .frame(width: proxy.size.width, height: proxy.size.height)
+                .clipped()
         }
-        .clipped()
+        .overlay(alignment: .top) {
+            if moment?.isRecordingTail == true {
+                Text(verbatim: "LIVE")
+                    .font(ChalNaTypography.fixed(11))
+                    .foregroundStyle(ChalNaColor.onMediaDark)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(ChalNaColor.liveIndicator, in: RoundedRectangle(cornerRadius: ChalNaRadius.xs))
+                    .padding(.top, 10)
+            }
+        }
     }
 
     private var shutter: some View {
@@ -214,27 +199,6 @@ private struct LivePhotoCameraSymbol: View {
             .scaledToFit()
             .frame(width: size, height: size)
             .accessibilityHidden(true)
-    }
-}
-
-/// 잔물결 한 줄. `shift`만큼 가로로 흘러간다.
-private struct LivePhotoWave: Shape {
-    var shift: CGFloat
-
-    func path(in rect: CGRect) -> Path {
-        let wavelength: CGFloat = 92
-        let amplitude = rect.height / 2
-        func point(_ x: CGFloat) -> CGPoint {
-            CGPoint(x: x, y: rect.midY + sin((x - shift) / wavelength * 2 * .pi) * amplitude)
-        }
-        var path = Path()
-        var x = rect.minX
-        path.move(to: point(x))
-        while x < rect.maxX {
-            x = min(x + 3, rect.maxX)
-            path.addLine(to: point(x))
-        }
-        return path
     }
 }
 
