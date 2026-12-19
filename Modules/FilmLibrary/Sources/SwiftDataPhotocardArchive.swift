@@ -17,7 +17,7 @@ public struct SwiftDataPhotocardArchive: PhotocardArchiving, PhotocardLibraryRea
     }
 
     public func archive(_ file: PhotocardFile, photoCount: Int) async throws {
-        // 편집기를 닫으면 영상 임시 파일이 지워진다. 화면과 무관하게 끝까지 복사하고 기록한다.
+        // 부른 쪽이 취소되어도 복사와 기록은 끝까지 한다. 원본 임시 파일은 부른 쪽(편집기)이 끝날 때까지 살려 둔다.
         let job = Task.detached(priority: .utility) { [container, documents] in
             let id = UUID()
             let filename: String

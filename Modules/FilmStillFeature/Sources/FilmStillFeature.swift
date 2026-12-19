@@ -1150,8 +1150,11 @@ public struct FilmStillFeature {
             guard let jpeg = state.jpeg else { return .none }
             file = .photo(jpeg)
         }
-        return .run { [archive = photocardArchive, count = state.photoCount] _ in
+        // 영상은 렌더러의 임시 폴더에 있고 렌더러가 해제되면 폴더째 지워진다. `홈으로` 가 편집기를 바로 닫아도
+        // 복사가 끝날 때까지 렌더러를 붙잡아 둔다(소스의 클로저가 렌더러를 잡고 있다).
+        return .run { [archive = photocardArchive, count = state.photoCount, source = state.source] _ in
             try? await archive.archive(file, photoCount: count)
+            withExtendedLifetime(source) {}
         }
     }
 
