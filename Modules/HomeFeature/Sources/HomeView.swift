@@ -19,20 +19,20 @@ public struct HomeView: View {
 
     public var body: some View {
         GeometryReader { proxy in
-            let split = ChalNaLayout.isSplit(proxy.size) && !films.isEmpty
+            let split = ChalNaLayout.isSplit(proxy.size) && (!films.isEmpty || store.isLoading)
             VStack(alignment: .leading, spacing: 16) {
                 header
                 if store.readFailed && !films.isEmpty { retryLoad }
-                if let latest = films.first {
+                if !films.isEmpty || store.isLoading {
                     if split {
                         HStack(alignment: .top, spacing: 32) {
-                            coverButton(latest)
+                            featuredCover
                                 .frame(width: max(1, (proxy.size.width - 80) * 0.51))
                                 .frame(maxHeight: .infinity)
                             VStack(spacing: 12) {
                                 ScrollView {
                                     LazyVStack(alignment: .leading, spacing: Self.rowGap) {
-                                        featuredInfo(latest)
+                                        featuredDetails
                                         photocards(sectionGap: 32)
                                         archive(sectionGap: 32)
                                     }
@@ -45,9 +45,9 @@ public struct HomeView: View {
                     } else {
                         ScrollView {
                             LazyVStack(alignment: .leading, spacing: Self.rowGap) {
-                                coverButton(latest)
+                                featuredCover
                                     .frame(height: max(0, min((proxy.size.width - 48) * 0.78, proxy.size.height * 0.40)))
-                                featuredInfo(latest).padding(.top, 16 - Self.rowGap)
+                                featuredDetails.padding(.top, 16 - Self.rowGap)
                                 photocards(sectionGap: 16)
                                 archive(sectionGap: 16)
                             }
@@ -69,8 +69,6 @@ public struct HomeView: View {
                     .frame(maxHeight: .infinity, alignment: .top)
                 } else if store.readFailed {
                     retryLoad.frame(maxHeight: .infinity, alignment: .topLeading)
-                } else if store.isLoading {
-                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     emptyLibrary
                 }
@@ -166,6 +164,28 @@ public struct HomeView: View {
             .padding(.vertical, 48)
         }
         .scrollIndicators(.hidden)
+    }
+
+    @ViewBuilder private var featuredCover: some View {
+        if let latest = films.first {
+            coverButton(latest)
+        } else {
+            ChalNaSkeleton(radius: ChalNaRadius.xxs)
+        }
+    }
+
+    @ViewBuilder private var featuredDetails: some View {
+        if let latest = films.first {
+            featuredInfo(latest)
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                ChalNaSkeleton().frame(width: 92, height: 14)
+                ChalNaSkeleton().frame(maxWidth: 210).frame(height: 24)
+                ChalNaSkeleton().frame(width: 132, height: 12)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .chalNaLoading()
+        }
     }
 
     private func coverButton(_ film: ArchivedFilm) -> some View {

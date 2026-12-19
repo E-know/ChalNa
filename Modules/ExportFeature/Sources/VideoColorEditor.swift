@@ -85,6 +85,7 @@ struct VideoColorEditor: View {
                 .multilineTextAlignment(.center)
                 .foregroundStyle(ChalNaColor.textSecondary)
             FilmColorPicker(grade: draft, swatches: swatches, idPrefix: "videoColor",
+                            isLoading: original == nil && !failed,
                             select: { draft.style = $0 }, intensityChanged: { draft.intensity = $0 })
         }
     }
@@ -107,7 +108,9 @@ struct VideoColorEditor: View {
                     .accessibilityLabel("첫 장면 미리보기")
                     .accessibilityIdentifier("videoColor.image")
             } else {
-                ProgressView().accessibilityLabel("장면을 불러오는 중이에요")
+                ChalNaSkeleton(radius: ChalNaRadius.sm)
+                    .aspectRatio(aspect.ratio, contentMode: .fit)
+                    .chalNaLoading("장면을 불러오는 중이에요")
             }
         }
         .frame(maxWidth: .infinity)

@@ -183,11 +183,9 @@ struct PhotoTray: View {
     }
 
     private var placeholder: some View {
-        RoundedRectangle(cornerRadius: ChalNaRadius.xs)
-            .fill(ChalNaColor.surface)
+        ChalNaSkeleton()
             .frame(width: 48, height: Self.height)
-            .overlay { ProgressView() }
-            .accessibilityLabel("사진을 불러오는 중")
+            .chalNaLoading("사진을 불러오는 중")
     }
 
     private var addTile: some View {

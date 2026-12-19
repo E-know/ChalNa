@@ -66,7 +66,7 @@ struct ClipTrimView: View {
                     failed = true
                 }
             } else {
-                ProgressView()
+                ChalNaTrimSkeleton(aspect: aspect, horizontal: verticalSizeClass == .compact)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

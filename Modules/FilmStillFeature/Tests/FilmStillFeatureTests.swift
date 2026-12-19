@@ -50,10 +50,10 @@ struct FilmStillFeatureTests {
         await store.receive(\.frameRendered)
         #expect(store.state.duration == 3)
         #expect(store.state.jpeg == Data([1]) && !store.state.isRendering)
-        #expect(store.state.thumbnails.isEmpty)
+        #expect(store.state.thumbnails.isEmpty && store.state.isLoadingThumbnails)
         completion.finish()
         await store.receive(\.thumbnailsLoaded)
-        #expect(store.state.thumbnails.count == 8)
+        #expect(store.state.thumbnails.count == 8 && !store.state.isLoadingThumbnails)
         #expect(store.state.jpeg == Data([1]))
         await store.finish()
     }
@@ -81,7 +81,8 @@ struct FilmStillFeatureTests {
         await store.receive(\.durationLoaded)
         await store.receive(\.frameRendered)
         #expect(!store.state.loadFailed && store.state.jpeg == Data([1]))
-        #expect(store.state.thumbnails.isEmpty)
+        if store.state.isLoadingThumbnails { await store.receive(\.thumbnailsLoaded) }
+        #expect(store.state.thumbnails.isEmpty && !store.state.isLoadingThumbnails)
         await store.finish()
     }
 
@@ -459,7 +460,9 @@ struct FilmStillFeatureTests {
         store.exhaustivity = .off
         await store.send(.gradingChanged(true))
         let oldID = store.state.swatchID
+        #expect(store.state.isLoadingSwatches)
         await store.send(.gradingChanged(false))
+        #expect(!store.state.isLoadingSwatches)
         await store.send(.swatchesLoaded(oldID, FilmPrint.allCases.map { _ in Data([1]) }))
         await store.finish()
         #expect(store.state.swatches.isEmpty && store.state.jpeg == Data([1]))
@@ -479,8 +482,10 @@ struct FilmStillFeatureTests {
         }
         store.exhaustivity = .off
         await store.send(.gradingChanged(true))
+        await store.receive(\.swatchesLoaded)
         await store.finish()
         #expect(store.state.swatches.isEmpty && !store.state.loadFailed)
+        #expect(!store.state.isLoadingSwatches)
         await store.send(.saveTapped)
         store.exhaustivity = .on
         await store.send(.gradingChanged(false))

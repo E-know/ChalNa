@@ -19,9 +19,8 @@ public struct FilmDetailView: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let film = store.film { content(for: film) }
-            else if store.isLoading {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            if store.film != nil || store.isLoading {
+                content
             } else if let error = store.loadError {
                 ChalNaEmptyState(icon: .film, title: "필름을 불러오지 못했어요",
                                  message: "\(error)", actionTitle: "다시 시도") { store.send(.task) }
@@ -107,30 +106,59 @@ public struct FilmDetailView: View {
         }
     }
 
-    private func content(for film: ArchivedFilm) -> some View {
+    private var content: some View {
         GeometryReader { proxy in
             let split = ChalNaLayout.isSplit(proxy.size)
-            let playable = store.isPlayable
-            let ratio = FilmCover.aspect(for: film.thumbnailData).ratio
+            let reservesActions = store.film == nil || store.isPlayable
+            let ratio = FilmCover.aspect(for: store.film?.thumbnailData).ratio
             ScrollView {
                 if split {
                     HStack(spacing: 30) {
-                        poster(film, width: min(proxy.size.width * 0.42, max(80, proxy.size.height - 24) * ratio), ratio: ratio, playable: playable)
+                        poster(width: min(proxy.size.width * 0.42, max(80, proxy.size.height - 24) * ratio), ratio: ratio)
                             .frame(maxWidth: .infinity)
-                        information(film, playable: playable)
+                        information
                             .frame(width: proxy.size.width * 0.42)
                     }
                 } else {
-                    let posterHeight = playable ? proxy.size.height - 238 : proxy.size.height * 0.55
+                    let posterHeight = reservesActions ? proxy.size.height - 238 : proxy.size.height * 0.55
                     VStack(alignment: .leading, spacing: 24) {
-                        poster(film, width: min(max(1, proxy.size.width - 48), max(100, posterHeight) * ratio), ratio: ratio, playable: playable)
+                        poster(width: min(max(1, proxy.size.width - 48), max(100, posterHeight) * ratio), ratio: ratio)
                             .frame(maxWidth: .infinity)
-                        information(film, playable: playable)
+                        information
                     }
                 }
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 10)
+        }
+    }
+
+    @ViewBuilder
+    private func poster(width: CGFloat, ratio: CGFloat) -> some View {
+        if let film = store.film {
+            poster(film, width: width, ratio: ratio, playable: store.isPlayable)
+        } else {
+            ChalNaSkeleton(radius: ChalNaRadius.sm)
+                .frame(width: width, height: width / ratio)
+        }
+    }
+
+    @ViewBuilder
+    private var information: some View {
+        if let film = store.film {
+            information(film, playable: store.isPlayable)
+        } else {
+            VStack(alignment: .leading, spacing: 12) {
+                ChalNaSkeleton().frame(maxWidth: 220).frame(height: 30)
+                ChalNaSkeleton().frame(width: 132, height: 14)
+                ChalNaSkeleton(radius: ChalNaRadius.sm).frame(height: 52).padding(.top, 12)
+                HStack(spacing: 8) {
+                    ChalNaSkeleton(radius: ChalNaRadius.sm)
+                    ChalNaSkeleton(radius: ChalNaRadius.sm)
+                }
+                .frame(height: 52)
+            }
+            .chalNaLoading()
         }
     }
 

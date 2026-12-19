@@ -74,7 +74,7 @@ struct LivePhotoTrimView: View {
             Group {
                 switch phase {
                 case .loading:
-                    ProgressView()
+                    ChalNaTrimSkeleton(aspect: aspect)
                 case .failed:
                     Text("영상을 불러올 수 없어요.").multilineTextAlignment(.center)
                 case .tooShort:

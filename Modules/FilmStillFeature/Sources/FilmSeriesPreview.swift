@@ -22,7 +22,9 @@ struct FilmSeriesPreview: View {
                         .accessibilityIdentifier("filmStill.seriesPreview")
                         .overlay(alignment: .topLeading) { MotionChip(store: store) }
                 } else {
-                    Color.clear.aspectRatio(CGFloat(store.format.width) / CGFloat(store.format.height), contentMode: .fit)
+                    ChalNaSkeleton()
+                        .aspectRatio(CGFloat(store.format.width) / CGFloat(store.format.height), contentMode: .fit)
+                        .chalNaLoading("사진 만드는 중")
                 }
             }
             VStack(spacing: 12) {
@@ -54,6 +56,8 @@ struct FilmSeriesPreview: View {
                         Image(decorative: thumbnails[index], scale: 1)
                             .resizable()
                             .scaledToFill()
+                    } else if store.isRendering {
+                        ChalNaSkeleton()
                     }
                 }
                 .clipShape(outline)
