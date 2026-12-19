@@ -2,7 +2,7 @@ import XCTest
 
 /// 홈 오른쪽 위의 촬영 팁 버튼 → 안내 화면(스택에 올림) → 뒤로 가기까지의 도달성.
 /// devMock 은 사진 권한 없이 홈에 도달하기 위한 것일 뿐 시각 검증 채널이 아니다.
-/// 그림의 시간표는 `FilmStillFeatureTests/LivePhotoGuideTests` 가 숫자로 검사한다.
+/// 셔터의 진행 시간은 `FilmStillFeatureTests/LivePhotoGuideTests` 가 숫자로 검사한다.
 @MainActor
 final class LivePhotoGuideUITests: XCTestCase {
     private func launch(language: String = "ko", largeType: Bool = false) -> XCUIApplication {
@@ -41,6 +41,12 @@ final class LivePhotoGuideUITests: XCTestCase {
         XCTAssertTrue(illustration(in: app).waitForExistence(timeout: 5), app.debugDescription)
     }
 
+    private func revealPractice(in app: XCUIApplication) {
+        let shutter = app.buttons["livePhotoGuide.shutter"]
+        for _ in 0..<4 where !shutter.isHittable { app.swipeUp() }
+        XCTAssertTrue(shutter.isHittable)
+    }
+
     private func attach(_ name: String, _ app: XCUIApplication) {
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = name
@@ -59,7 +65,7 @@ final class LivePhotoGuideUITests: XCTestCase {
         let keyTip = app.descendants(matching: .any)["livePhotoGuide.keyTip"]
         for _ in 0..<4 where !keyTip.isHittable { app.swipeUp() }
         XCTAssertTrue(keyTip.isHittable, "LIVE 표시 요령까지 스크롤로 닿아야 한다")
-        XCTAssertTrue(app.descendants(matching: .any)["livePhotoGuide.captureIllustration"].exists)
+        XCTAssertTrue(app.buttons["livePhotoGuide.shutter"].isHittable)
         attach("live-photo-guide-tips", app)
 
         let back = backButton(in: app)
@@ -67,6 +73,28 @@ final class LivePhotoGuideUITests: XCTestCase {
         back.tap()
         XCTAssertTrue(tipButton(in: app).waitForExistence(timeout: 5), "뒤로 가면 홈으로 돌아온다")
         XCTAssertTrue(app.buttons["home.newFilm"].isHittable)
+    }
+
+    func testPracticeWaitsForTapThenFinishesAndCanRepeat() {
+        let app = launch()
+        openGuide(in: app)
+        let shutter = app.buttons["livePhotoGuide.shutter"]
+        let live = app.staticTexts["livePhotoGuide.live"]
+        app.swipeUp()
+        XCTAssertTrue(shutter.isHittable)
+        XCTAssertEqual(shutter.value as? String, "가운데 셔터를 눌러 보세요")
+        XCTAssertFalse(live.exists)
+
+        for _ in 0..<2 {
+            shutter.tap()
+            XCTAssertTrue(live.waitForExistence(timeout: 1))
+            XCTAssertFalse(shutter.isEnabled)
+            attach("live-photo-guide-hold", app)
+            XCTAssertTrue(live.waitForNonExistence(timeout: 3))
+            XCTAssertTrue(shutter.isEnabled)
+            XCTAssertEqual(shutter.value as? String, "이제 카메라를 내려도 돼요")
+        }
+        attach("live-photo-guide-finished", app)
     }
 
     /// 스택에 올린 화면은 루트의 글자 크기 상한을 물려받는다.
@@ -79,6 +107,8 @@ final class LivePhotoGuideUITests: XCTestCase {
         XCTAssertTrue(app.windows.firstMatch.frame.contains(back.frame))
         XCTAssertTrue(illustration(in: app).isHittable)
         attach("live-photo-guide-largest-text", app)
+        revealPractice(in: app)
+        attach("live-photo-practice-largest-text", app)
         back.tap()
         XCTAssertTrue(tipButton(in: app).waitForExistence(timeout: 5))
     }
@@ -90,6 +120,8 @@ final class LivePhotoGuideUITests: XCTestCase {
             XCTAssertTrue(app.navigationBars[title].exists || app.staticTexts[title].exists,
                           "\(language): \(app.debugDescription)")
             attach("live-photo-guide-\(language)", app)
+            revealPractice(in: app)
+            attach("live-photo-practice-\(language)", app)
             app.terminate()
         }
     }

@@ -91,12 +91,15 @@ public struct LivePhotoGuideView: View {
     private var howToShootWell: some View {
         VStack(alignment: .leading, spacing: 16) {
             header("잘 찍는 법")
-            LivePhotoCaptureIllustration(style: style)
+            Text("구도를 잡고 하나, 둘 센 뒤 아래 셔터로 연습해 보세요. 사진은 저장되지 않아요.")
+                .font(ChalNaTypography.body)
+                .foregroundStyle(ChalNaColor.textPrimary)
+            LivePhotoCapturePractice()
             VStack(alignment: .leading, spacing: 6) {
                 Text("LIVE 표시가 사라질 때까지 그대로")
                     .font(ChalNaTypography.headline)
                     .foregroundStyle(ChalNaColor.accent)
-                Text("셔터를 누르면 화면 위에 노란 LIVE 표시가 떠요. 표시가 떠 있는 동안은 아직 녹화 중이에요. 사라질 때까지 카메라를 내리지 마세요.")
+                Text("셔터를 누르기 전 1.5초도 함께 담겨요. 누른 뒤에는 노란 LIVE 표시가 사라질 때까지 카메라를 가만히 잡아 주세요.")
                     .font(ChalNaTypography.body)
                     .foregroundStyle(ChalNaColor.textPrimary)
             }
@@ -105,8 +108,6 @@ public struct LivePhotoGuideView: View {
             .background(ChalNaColor.selection, in: RoundedRectangle(cornerRadius: ChalNaRadius.sm))
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("livePhotoGuide.keyTip")
-            tip("누르기 전에도 잠깐 멈추기",
-                "누르기 전 1.5초도 함께 담겨요. 구도를 잡고 하나, 둘 센 뒤 눌러 보세요.")
             tip("움직임이 있는 순간 고르기",
                 "파도, 바람에 날리는 머리카락, 웃는 얼굴처럼 움직이는 장면이 잘 어울려요. 이 3초가 찰나의 움직이는 사진이 돼요.")
             tip("소리도 함께 담겨요", "셔터 앞뒤의 소리가 같이 녹음돼요.")

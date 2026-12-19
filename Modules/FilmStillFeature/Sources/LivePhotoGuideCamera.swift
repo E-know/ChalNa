@@ -6,83 +6,21 @@ struct LivePhotoButtonIllustration: View {
     let style: LivePhotoGuide.CameraStyle
 
     var body: some View {
-        LivePhotoCameraCard(style: style, marksLiveButton: true, moment: nil) {
+        VStack(spacing: 0) {
+            topBar.frame(height: 40)
+            LivePhotoViewfinder()
             HStack(spacing: 28) {
                 state("켜짐", symbol: "livephoto", tint: style.liveTint, dimmed: false)
                 state("꺼짐", symbol: "livephoto.slash", tint: ChalNaColor.onMedia, dimmed: true)
             }
             .frame(maxWidth: .infinity, minHeight: 48)
+            .background(ChalNaColor.onMedia.opacity(0.1))
         }
+        .cameraCard()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("카메라 화면 그림. 화면 위쪽에 Live Photo 버튼이 있어요. 켜져 있으면 빗금이 없고, 꺼져 있으면 빗금이 있어요."))
         .accessibilityAddTraits(.isImage)
         .accessibilityIdentifier("livePhotoGuide.buttonIllustration")
-    }
-
-    private func state(_ title: LocalizedStringKey, symbol: String, tint: Color, dimmed: Bool) -> some View {
-        HStack(spacing: 6) {
-            LivePhotoCameraSymbol(name: symbol, size: 18)
-                .foregroundStyle(tint)
-                .opacity(dimmed ? 0.6 : 1)
-            Text(title)
-                .font(ChalNaTypography.fixed(13))
-                .foregroundStyle(ChalNaColor.onMedia)
-                .opacity(dimmed ? 0.7 : 1)
-        }
-    }
-}
-
-/// ‘잘 찍는 법’ 그림. 셔터를 누르면 노란 `LIVE` 표시가 떠서 1.5초 뒤 사라지는 모습을 반복한다.
-struct LivePhotoCaptureIllustration: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var start = Date()
-    let style: LivePhotoGuide.CameraStyle
-
-    var body: some View {
-        Group {
-            if reduceMotion {
-                card(at: LivePhotoGuide.CaptureLoop.stillTime)
-            } else {
-                TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
-                    card(at: max(0, context.date.timeIntervalSince(start)))
-                }
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("셔터를 누르면 화면 위에 노란 LIVE 표시가 1.5초 동안 떠 있다가 사라지는 그림."))
-        .accessibilityAddTraits(.isImage)
-        .accessibilityIdentifier("livePhotoGuide.captureIllustration")
-    }
-
-    private func card(at elapsed: TimeInterval) -> some View {
-        let moment = LivePhotoGuide.CaptureLoop.moment(at: elapsed)
-        return LivePhotoCameraCard(style: style, marksLiveButton: false, moment: moment) {
-            LivePhotoCaptureTrack(progress: moment.progress)
-                .padding(.horizontal, 20)
-                .frame(maxWidth: .infinity, minHeight: 62)
-        }
-    }
-}
-
-/// 위 줄(플래시·Live Photo 버튼) → 뷰파인더 → 셔터 → 설명 띠. 치수는 Figma `319:3065`와 같다.
-/// 글자 크기 설정에 따라 커지지 않는다. 같은 내용을 그림 아래 글이 설명한다.
-private struct LivePhotoCameraCard<Footer: View>: View {
-    let style: LivePhotoGuide.CameraStyle
-    let marksLiveButton: Bool
-    let moment: LivePhotoGuide.CaptureLoop.Moment?
-    @ViewBuilder let footer: Footer
-
-    var body: some View {
-        VStack(spacing: 0) {
-            topBar.frame(height: 40)
-            viewfinder.frame(height: 124)
-            shutter.frame(height: 56)
-            footer.background(ChalNaColor.onMedia.opacity(0.1))
-        }
-        .frame(maxWidth: 420)
-        .background(ChalNaColor.canvas)
-        .clipShape(RoundedRectangle(cornerRadius: ChalNaRadius.md))
-        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder private var topBar: some View {
@@ -110,13 +48,34 @@ private struct LivePhotoCameraCard<Footer: View>: View {
             .foregroundStyle(style.liveTint)
             .padding(5)
             .overlay {
-                if marksLiveButton {
-                    Circle().stroke(ChalNaColor.onMedia, lineWidth: 1.5)
-                }
+                Circle().stroke(ChalNaColor.onMedia, lineWidth: 1.5)
             }
     }
 
-    private var viewfinder: some View {
+    private func state(_ title: LocalizedStringKey, symbol: String, tint: Color, dimmed: Bool) -> some View {
+        HStack(spacing: 6) {
+            LivePhotoCameraSymbol(name: symbol, size: 18)
+                .foregroundStyle(tint)
+                .opacity(dimmed ? 0.6 : 1)
+            Text(title)
+                .font(ChalNaTypography.fixed(13))
+                .foregroundStyle(ChalNaColor.onMedia)
+                .opacity(dimmed ? 0.7 : 1)
+        }
+    }
+}
+
+private extension View {
+    func cameraCard() -> some View {
+        frame(maxWidth: 420)
+            .background(ChalNaColor.canvas)
+            .clipShape(RoundedRectangle(cornerRadius: ChalNaRadius.md))
+            .frame(maxWidth: .infinity)
+    }
+}
+
+private struct LivePhotoViewfinder: View {
+    var body: some View {
         GeometryReader { proxy in
             Image(decorative: "live_photo_guide")
                 .resizable()
@@ -124,67 +83,101 @@ private struct LivePhotoCameraCard<Footer: View>: View {
                 .frame(width: proxy.size.width, height: proxy.size.height)
                 .clipped()
         }
-        .overlay(alignment: .top) {
-            if moment?.isRecordingTail == true {
-                Text(verbatim: "LIVE")
-                    .font(ChalNaTypography.fixed(11))
-                    .foregroundStyle(ChalNaColor.onMediaDark)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(ChalNaColor.liveIndicator, in: RoundedRectangle(cornerRadius: ChalNaRadius.xs))
-                    .padding(.top, 10)
-            }
-        }
-    }
-
-    private var shutter: some View {
-        let pressed = moment?.shutterPressed == true
-        return ZStack {
-            Circle().stroke(ChalNaColor.onMedia, lineWidth: 3).frame(width: 42, height: 42)
-            Circle()
-                .fill(ChalNaColor.onMedia)
-                .opacity(pressed ? 0.75 : 1)
-                .frame(width: pressed ? 26 : 32, height: pressed ? 26 : 32)
-        }
-        .frame(maxWidth: .infinity)
+        .frame(height: 124)
     }
 }
 
-/// `누르기 전 1.5초 · 셔터 · 누른 뒤 1.5초` 띠. 가운데 눈금이 셔터이고 뒤 절반이 `LIVE` 표시가 떠 있는 구간이다.
-private struct LivePhotoCaptureTrack: View {
-    let progress: Double
+/// 카메라나 사진 보관함에 접근하지 않는 셔터 연습.
+struct LivePhotoCapturePractice: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var phase = LivePhotoGuide.CapturePractice.ready
 
     var body: some View {
-        VStack(spacing: 8) {
-            GeometryReader { proxy in
-                let half = max(0, (proxy.size.width - 6) / 2)
-                ZStack {
-                    HStack(spacing: 6) {
-                        Capsule().fill(ChalNaColor.onMedia).opacity(0.4).frame(width: half, height: 6)
-                        Capsule().fill(ChalNaColor.liveIndicator).frame(width: half, height: 6)
+        VStack(spacing: 0) {
+            LivePhotoViewfinder()
+                .overlay(alignment: .top) {
+                    if phase.isRecording {
+                        Text(verbatim: "LIVE")
+                            .font(ChalNaTypography.fixed(12))
+                            .foregroundStyle(ChalNaColor.onMediaDark)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(ChalNaColor.liveIndicator, in: RoundedRectangle(cornerRadius: ChalNaRadius.xs))
+                            .padding(.top, 10)
+                            .accessibilityIdentifier("livePhotoGuide.live")
                     }
-                    Rectangle().fill(ChalNaColor.onMedia).frame(width: 2, height: 16)
-                    Circle()
-                        .fill(ChalNaColor.onMedia)
-                        .overlay { Circle().stroke(ChalNaColor.onMediaDark, lineWidth: 2) }
-                        .frame(width: 14, height: 14)
-                        .position(x: proxy.size.width * CGFloat(progress), y: proxy.size.height / 2)
                 }
-                .frame(width: proxy.size.width, height: proxy.size.height)
+            HStack(spacing: 14) {
+                segment("누르기 전 1.5초", before: true)
+                Button {
+                    phase.press(at: .now)
+                } label: {
+                    Circle().fill(ChalNaColor.onMedia)
+                        .frame(width: 48, height: 48)
+                        .padding(5)
+                        .overlay(Circle().strokeBorder(ChalNaColor.onMedia, lineWidth: 3))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .disabled(phase.isRecording)
+                .accessibilityLabel("연습용 셔터")
+                .accessibilityValue(Text(instruction))
+                .accessibilityIdentifier("livePhotoGuide.shutter")
+                segment("누른 뒤 1.5초", before: false)
             }
-            .frame(height: 16)
-            HStack(spacing: 8) {
-                Text("누르기 전 1.5초")
-                    .foregroundStyle(ChalNaColor.onMedia)
-                    .opacity(0.7)
-                Spacer(minLength: 0)
-                Text("누른 뒤 1.5초")
-                    .foregroundStyle(ChalNaColor.liveIndicator)
-            }
-            .font(ChalNaTypography.fixed(11))
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
+            .padding(.horizontal, 18)
+            .padding(.top, 16)
+            Text(instruction)
+                .font(ChalNaTypography.label)
+                .foregroundStyle(phase.isRecording ? ChalNaColor.liveIndicator : ChalNaColor.onMedia)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 12)
+                .padding(.top, 10)
+                .padding(.bottom, 16)
+                .accessibilityHidden(true)
         }
+        .cameraCard()
+        .task(id: phase) {
+            guard phase.isRecording else { return }
+            do {
+                try await Task.sleep(for: .seconds(LivePhotoGuide.CapturePractice.duration))
+                phase = .finished
+            } catch { return }
+        }
+        .onDisappear { phase = .ready }
+    }
+
+    private var instruction: LocalizedStringKey {
+        switch phase {
+        case .ready: "가운데 셔터를 눌러 보세요"
+        case .recording: "그대로 잠깐 멈춰요"
+        case .finished: "이제 카메라를 내려도 돼요"
+        }
+    }
+
+    private func segment(_ title: LocalizedStringKey, before: Bool) -> some View {
+        VStack(spacing: 8) {
+            Text(title)
+                .font(ChalNaTypography.caption)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(ChalNaColor.onMedia)
+            Capsule()
+                .fill(ChalNaColor.onMedia.opacity(0.25))
+                .frame(height: 5)
+                .overlay(alignment: .leading) {
+                    if before {
+                        Capsule().fill(ChalNaColor.onMedia)
+                    } else if phase.isRecording && !reduceMotion {
+                        TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+                            Capsule().fill(ChalNaColor.liveIndicator)
+                                .scaleEffect(x: phase.progress(at: context.date), anchor: .leading)
+                        }
+                    } else if phase != .ready {
+                        Capsule().fill(ChalNaColor.liveIndicator)
+                    }
+                }
+        }
+        .frame(maxWidth: .infinity)
     }
 }
 
