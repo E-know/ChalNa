@@ -42,7 +42,7 @@ struct ChalNaApp: App {
         }
         let languages = AppLanguageStore()
         languageStore = languages
-        let library = Result { try ModelContainer(for: Film.self) }
+        let library = Result { try ModelContainer(for: Film.self, Photocard.self) }
         self.library = library
 
         if Self.usesAnalytics,
@@ -99,6 +99,10 @@ struct ChalNaApp: App {
                 $0.filmArchive = archive
                 $0.filmRemoval = archive
                 $0.filmReader = archive
+                let photocards = SwiftDataPhotocardArchive(container: container)
+                $0.photocardArchive = photocards
+                $0.photocardReader = photocards
+                $0.photocardRemoval = photocards
             }
         }
         Task.detached(priority: .utility) {

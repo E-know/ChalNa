@@ -8,6 +8,7 @@ public struct HomeView: View {
     @Environment(AppLanguageStore.self) private var languageStore
     @State private var pickingPhotos = false
     @State private var waitingForStudio = false
+    @State private var viewingPhotocard: ArchivedPhotocard?
     @Dependency(\.exportQuotaClient) private var quota
     private var films: [ArchivedFilm] { store.films }
     let store: StoreOf<HomeFeature>
@@ -32,10 +33,12 @@ public struct HomeView: View {
                                 ScrollView {
                                     LazyVStack(alignment: .leading, spacing: Self.rowGap) {
                                         featuredInfo(latest)
+                                        photocards(sectionGap: 32)
                                         archive(sectionGap: 32)
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 }
+                                .scrollIndicators(.hidden)
                                 primaryAction
                             }
                         }
@@ -45,11 +48,25 @@ public struct HomeView: View {
                                 coverButton(latest)
                                     .frame(height: max(0, min((proxy.size.width - 48) * 0.78, proxy.size.height * 0.40)))
                                 featuredInfo(latest).padding(.top, 16 - Self.rowGap)
+                                photocards(sectionGap: 16)
                                 archive(sectionGap: 16)
                             }
                             .padding(.bottom, 8)
                         }
+                        .scrollIndicators(.hidden)
                     }
+                } else if !store.photocards.isEmpty {
+                    // 필름은 없고 라이브 포토카드만 있다.
+                    if store.readFailed { retryLoad }
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: Self.rowGap) {
+                            photocards(sectionGap: 0, divider: false)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.bottom, 8)
+                    }
+                    .scrollIndicators(.hidden)
+                    .frame(maxHeight: .infinity, alignment: .top)
                 } else if store.readFailed {
                     retryLoad.frame(maxHeight: .infinity, alignment: .topLeading)
                 } else if store.isLoading {
@@ -87,6 +104,10 @@ public struct HomeView: View {
             }
         }
         .modifier(PhotoPrintPresentation(picking: $pickingPhotos))
+        .fullScreenCover(item: $viewingPhotocard) { card in
+            PhotocardViewer(card: card) { store.send(.photocardDeleteConfirmed(id: card.id)) }
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        }
         .onAppear { store.send(.onAppear) }
         .task { await store.send(.task).finish() }
         .onDisappear {
@@ -144,6 +165,7 @@ public struct HomeView: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 48)
         }
+        .scrollIndicators(.hidden)
     }
 
     private func coverButton(_ film: ArchivedFilm) -> some View {
@@ -183,6 +205,72 @@ public struct HomeView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(Text(verbatim: "\(film.title), \(film.metaLabel)"))
     }
+
+    /// 완성한 라이브 포토카드 줄. 카드는 가로로 넘겨 보고, 누르면 크게 연다.
+    @ViewBuilder
+    private func photocards(sectionGap: CGFloat, divider: Bool = true) -> some View {
+        if !store.photocards.isEmpty {
+            if divider { Divider().padding(.top, sectionGap - Self.rowGap) }
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("라이브 포토카드")
+                    .font(ChalNaTypography.headline)
+                    .foregroundStyle(ChalNaColor.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                Text("\(store.photocards.count)장")
+                    .font(ChalNaTypography.label)
+                    .foregroundStyle(ChalNaColor.textSecondary)
+            }
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 10) {
+                    ForEach(store.photocards) { card in
+                        Button {
+                            waitingForStudio = false
+                            viewingPhotocard = card
+                        } label: {
+                            photocardThumb(card)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text("라이브 포토카드"))
+                        .accessibilityValue(Text(card.createdAt, format: .dateTime.year().month().day()))
+                        .accessibilityIdentifier("home.photocard")
+                    }
+                }
+            }
+            .scrollIndicators(.hidden)
+            .scrollClipDisabled()
+        }
+    }
+
+    private func photocardThumb(_ card: ArchivedPhotocard) -> some View {
+        let image = card.thumbnailData.flatMap(UIImage.init(data:))
+        let size = image?.size ?? CGSize(width: 9, height: 16)
+        let height = Self.photocardHeight
+        let shape = RoundedRectangle(cornerRadius: ChalNaRadius.xs, style: .continuous)
+        return Rectangle().fill(ChalNaColor.surface)
+            .frame(width: height * size.width / max(size.height, 1), height: height)
+            .overlay {
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else {
+                    ChalNaIcon(.livePhoto, size: 20).foregroundStyle(ChalNaColor.textSecondary)
+                }
+            }
+            .overlay(alignment: .topLeading) {
+                if card.isVideo {
+                    ChalNaIcon(.play, size: 10)
+                        .foregroundStyle(ChalNaColor.textPrimary)
+                        .frame(width: 22, height: 22)
+                        .background(ChalNaColor.bg.opacity(0.85), in: Circle())
+                        .padding(6)
+                        .accessibilityHidden(true)
+                }
+            }
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(ChalNaColor.border, lineWidth: 1))
+            .contentShape(shape)
+    }
+
+    private static let photocardHeight: CGFloat = 168
 
     /// 줄 사이 간격. 구역 사이(16 또는 32)는 줄마다 위쪽 여백으로 더한다.
     private static let rowGap: CGFloat = 12
