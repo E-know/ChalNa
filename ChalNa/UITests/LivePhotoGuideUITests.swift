@@ -35,6 +35,8 @@ final class LivePhotoGuideUITests: XCTestCase {
     private func openGuide(in app: XCUIApplication) {
         let tip = tipButton(in: app)
         XCTAssertTrue(tip.waitForExistence(timeout: 12), app.debugDescription)
+        // iOS 18에서는 부팅 화면 뒤의 전구도 탭 가능한 것으로 보고된다.
+        XCTAssertTrue(app.staticTexts["splash.title"].waitForNonExistence(timeout: 5))
         XCTAssertTrue(tip.isHittable, "홈 오른쪽 위의 촬영 팁 버튼을 누를 수 있어야 한다")
         attach("home-live-photo-tip-button", app)
         tip.tap()
@@ -80,14 +82,13 @@ final class LivePhotoGuideUITests: XCTestCase {
         openGuide(in: app)
         let shutter = app.buttons["livePhotoGuide.shutter"]
         let live = app.staticTexts["livePhotoGuide.live"]
-        app.swipeUp()
-        XCTAssertTrue(shutter.isHittable)
+        revealPractice(in: app)
         XCTAssertEqual(shutter.value as? String, "가운데 셔터를 눌러 보세요")
         XCTAssertFalse(live.exists)
 
         for _ in 0..<2 {
             shutter.tap()
-            XCTAssertTrue(live.waitForExistence(timeout: 1))
+            XCTAssertTrue(live.waitForExistence(timeout: 0.4))
             XCTAssertFalse(shutter.isEnabled)
             attach("live-photo-guide-hold", app)
             XCTAssertTrue(live.waitForNonExistence(timeout: 3))

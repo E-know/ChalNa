@@ -90,21 +90,17 @@ private struct LivePhotoViewfinder: View {
 /// 카메라나 사진 보관함에 접근하지 않는 셔터 연습.
 struct LivePhotoCapturePractice: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var viewfinderVisible = false
     @State private var phase = LivePhotoGuide.CapturePractice.ready
 
     var body: some View {
         VStack(spacing: 0) {
             LivePhotoViewfinder()
+                .onScrollVisibilityChange(threshold: 0.99) { viewfinderVisible = $0 }
                 .overlay(alignment: .top) {
-                    if phase.isRecording {
-                        Text(verbatim: "LIVE")
-                            .font(ChalNaTypography.fixed(12))
-                            .foregroundStyle(ChalNaColor.onMediaDark)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(ChalNaColor.liveIndicator, in: RoundedRectangle(cornerRadius: ChalNaRadius.xs))
-                            .padding(.top, 10)
-                            .accessibilityIdentifier("livePhotoGuide.live")
+                    if phase.isRecording && viewfinderVisible {
+                        liveBadge.padding(.top, 10)
                     }
                 }
             HStack(spacing: 14) {
@@ -114,11 +110,8 @@ struct LivePhotoCapturePractice: View {
                 } label: {
                     Circle().fill(ChalNaColor.onMedia)
                         .frame(width: 48, height: 48)
-                        .padding(5)
-                        .overlay(Circle().strokeBorder(ChalNaColor.onMedia, lineWidth: 3))
-                        .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PracticeShutterStyle())
                 .disabled(phase.isRecording)
                 .accessibilityLabel("연습용 셔터")
                 .accessibilityValue(Text(instruction))
@@ -127,14 +120,21 @@ struct LivePhotoCapturePractice: View {
             }
             .padding(.horizontal, 18)
             .padding(.top, 16)
-            Text(instruction)
-                .font(ChalNaTypography.label)
-                .foregroundStyle(phase.isRecording ? ChalNaColor.liveIndicator : ChalNaColor.onMedia)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 12)
-                .padding(.top, 10)
-                .padding(.bottom, 16)
-                .accessibilityHidden(true)
+            HStack(spacing: 6) {
+                // 사진 위쪽이 가려져도 셔터 옆에서 녹화가 끝나는 순간을 확인할 수 있다.
+                if phase.isRecording && !viewfinderVisible {
+                    liveBadge
+                }
+                Text(instruction)
+                    .font(ChalNaTypography.label)
+                    .foregroundStyle(phase.isRecording ? ChalNaColor.liveIndicator : ChalNaColor.onMedia)
+                    .multilineTextAlignment(.center)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 22)
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
+            .padding(.bottom, 14)
         }
         .cameraCard()
         .task(id: phase) {
@@ -145,6 +145,16 @@ struct LivePhotoCapturePractice: View {
             } catch { return }
         }
         .onDisappear { phase = .ready }
+    }
+
+    private var liveBadge: some View {
+        Text(verbatim: "LIVE")
+            .font(ChalNaTypography.fixed(12))
+            .foregroundStyle(ChalNaColor.onMediaDark)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(ChalNaColor.liveIndicator, in: RoundedRectangle(cornerRadius: ChalNaRadius.xs))
+            .accessibilityIdentifier("livePhotoGuide.live")
     }
 
     private var instruction: LocalizedStringKey {
@@ -159,6 +169,7 @@ struct LivePhotoCapturePractice: View {
         VStack(spacing: 8) {
             Text(title)
                 .font(ChalNaTypography.caption)
+                .lineLimit(2, reservesSpace: typeSize.isAccessibilitySize)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(ChalNaColor.onMedia)
             Capsule()
@@ -178,6 +189,22 @@ struct LivePhotoCapturePractice: View {
                 }
         }
         .frame(maxWidth: .infinity)
+    }
+}
+
+/// 바깥 고리는 고정하고 손가락이 닿아 있는 동안만 안쪽 원을 눌러 보인다.
+private struct PracticeShutterStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.75 : 1)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.92 : 1)
+            .animation(reduceMotion || configuration.isPressed ? nil : ChalNaMotion.fast,
+                       value: configuration.isPressed)
+            .padding(5)
+            .overlay(Circle().strokeBorder(ChalNaColor.onMedia, lineWidth: 3))
+            .contentShape(Circle())
     }
 }
 
